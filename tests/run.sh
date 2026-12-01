@@ -3,7 +3,10 @@
 # agent loaded with jcmd, then we check load, chat, hot reload, removal and unload.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-GAME=""; W="$(mktemp -d)"; trap 'kill $GAME 2>/dev/null || true; rm -rf "$W"' EXIT
+GAME=""; W="$(mktemp -d)"
+# stop the game and let it finish writing before removing its folder (else rm can race its last writes)
+cleanup() { local s=$?; if [ -n "$GAME" ]; then kill $GAME 2>/dev/null || true; wait $GAME 2>/dev/null || true; fi; rm -rf "$W" || true; exit $s; }
+trap cleanup EXIT
 fail() { echo "FAIL: $1"; echo "--- game output"; cat "$W/out.txt"; echo "--- prism.log"; cat "$W/home/logs/prism.log" 2>/dev/null; exit 1; }
 say() { printf '%s\n' "$@" > "$W/net/say.tmp"; mv "$W/net/say.tmp" "$W/net/say"; for _ in $(seq 1 50); do [ -e "$W/net/say" ] || return 0; sleep 0.1; done; fail "chat lines not typed"; }
 flag() { printf '%s\n' "$2" > "$W/net/$1.tmp"; mv "$W/net/$1.tmp" "$W/net/$1"; for _ in $(seq 1 50); do [ -e "$W/net/$1" ] || return 0; sleep 0.1; done; fail "flag $1 not picked up"; }
