@@ -89,7 +89,7 @@ public class ExamplePlugin implements Plugin {
                 return;
             }
             List<Player> others = new ArrayList<>(world.players());
-            others.removeIf(p -> p.uuid().equals(me.uuid()));
+            others.removeIf(p -> p.uuid().equals(me.uuid()) || !p.inTabList());   // not you, not the server's NPCs
             others.sort(Comparator.comparingDouble(p -> p.distanceTo(me)));
             if (others.isEmpty()) call.reply("Nobody nearby.");
             for (Player p : others) {

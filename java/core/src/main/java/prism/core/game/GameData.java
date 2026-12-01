@@ -6,11 +6,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
 import prism.api.Logger;
+import prism.api.game.Block;
+import prism.api.game.Entity;
 import prism.api.game.GameMode;
 import prism.api.game.Item;
 import prism.api.game.LocalPlayer;
@@ -19,6 +25,8 @@ import prism.api.game.Sidebar;
 import prism.api.game.TabEntry;
 import prism.api.game.Team;
 import prism.api.game.World;
+import prism.core.game.Snapshots.BlockSnap;
+import prism.core.game.Snapshots.EntitySnap;
 import prism.core.game.Snapshots.ItemSnap;
 import prism.core.game.Snapshots.LocalSnap;
 import prism.core.game.Snapshots.PlayerSnap;
@@ -35,12 +43,15 @@ public final class GameData {
     private final Mapped m;
     private final Supplier<Object> minecraft;
     private final Logger log;
+    private final Runnable checkThread;
     private final java.util.Set<String> failed = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    public GameData(String mappings, ClassLoader loader, Supplier<Object> minecraft, Logger log) {
+    /** {@code checkThread} throws if a block is read off the client thread (blocks are read when asked for). */
+    public GameData(String mappings, ClassLoader loader, Supplier<Object> minecraft, Logger log, Runnable checkThread) {
         this.m = new Mapped(mappings, loader);
         this.minecraft = minecraft;
         this.log = log;
+        this.checkThread = checkThread;
     }
 
     public LocalPlayer player() {
@@ -50,14 +61,19 @@ public final class GameData {
             Object world = m.get("Minecraft#theWorld", mc);
             if (p == null || world == null) return null;
             LocalSnap s = new LocalSnap();
-            fill(s, p, m.call("World#getScoreboard", world));
+            fill(s, p, m.call("World#getScoreboard", world), tabIds(mc));
             s.maxHealth = (Float) m.call("EntityLivingBase#getMaxHealth", p);
             s.absorption = (Float) m.call("EntityLivingBase#getAbsorptionAmount", p);
             Object food = m.call("EntityPlayer#getFoodStats", p);
             s.food = (Integer) m.call("FoodStats#getFoodLevel", food);
             s.saturation = (Float) m.call("FoodStats#getSaturationLevel", food);
             s.xpLevel = (Integer) m.get("EntityPlayer#experienceLevel", p);
-            s.hotbarSlot = (Integer) m.get("InventoryPlayer#currentItem", m.get("EntityPlayer#inventory", p));
+            Object inv = m.get("EntityPlayer#inventory", p);
+            s.hotbarSlot = (Integer) m.get("InventoryPlayer#currentItem", inv);
+            Object main = m.get("InventoryPlayer#mainInventory", inv);
+            Item[] items = new Item[36];
+            for (int i = 0; main != null && i < 36 && i < Array.getLength(main); i++) items[i] = item(Array.get(main, i));
+            s.inventory = Collections.unmodifiableList(Arrays.asList(items));
             s.gameMode = mode(m.call("PlayerControllerMP#getCurrentGameType", m.get("Minecraft#playerController", mc)));
             return s;
         });
@@ -65,18 +81,54 @@ public final class GameData {
 
     public World world() {
         return safe("world", null, () -> {
-            Object world = m.get("Minecraft#theWorld", minecraft.get());
+            Object mc = minecraft.get();
+            Object world = m.get("Minecraft#theWorld", mc);
             if (world == null) return null;
             Object scoreboard = m.call("World#getScoreboard", world);
+            Set<UUID> tab = tabIds(mc);
+            Map<Object, PlayerSnap> seen = new IdentityHashMap<>();
             List<Player> players = new ArrayList<>();
             for (Object e : ((List<?>) m.get("World#playerEntities", world)).toArray()) {
                 PlayerSnap s = new PlayerSnap();
-                fill(s, e, scoreboard);
+                fill(s, e, scoreboard, tab);
+                seen.put(e, s);
                 players.add(s);
+            }
+            List<Entity> entities = new ArrayList<>();
+            Class<?> playerClass = m.cls("EntityPlayer");
+            for (Object e : ((List<?>) m.get("World#loadedEntityList", world)).toArray()) {
+                EntitySnap s = seen.get(e);
+                if (s == null) {
+                    if (playerClass.isInstance(e)) {
+                        PlayerSnap p = new PlayerSnap();
+                        fill(p, e, scoreboard, tab);
+                        s = p;
+                    } else {
+                        s = new EntitySnap();
+                        fillEntity(s, e);
+                    }
+                }
+                entities.add(s);
             }
             Object provider = m.get("World#provider", world);
             int dimension = provider == null ? 0 : (Integer) m.call("WorldProvider#getDimensionId", provider);
-            return new WorldSnap(players, dimension, (Long) m.call("World#getWorldTime", world));
+            java.lang.ref.WeakReference<Object> ref = new java.lang.ref.WeakReference<>(world);
+            return new WorldSnap(players, entities, dimension, (Long) m.call("World#getWorldTime", world),
+                    (x, y, z) -> blockAt(ref.get(), x, y, z));
+        });
+    }
+
+    private Block blockAt(Object world, int x, int y, int z) {
+        checkThread.run();
+        Block air = new BlockSnap("minecraft:air", 0, x, y, z);
+        if (world == null || world != m.get("Minecraft#theWorld", minecraft.get())) return air;   // that world is gone
+        return safe("blocks", air, () -> {
+            Object pos = m.construct("BlockPos", new Class<?>[] {int.class, int.class, int.class}, x, y, z);
+            Object state = m.call("World#getBlockState", world, pos);
+            Object block = m.call("IBlockState#getBlock", state);
+            if (block == null) return air;
+            Object id = m.call("RegistryNamespaced#getNameForObject", m.getStatic("Block#blockRegistry"), block);
+            return new BlockSnap(String.valueOf(id), (Integer) m.call("Block#getMetaFromState", block, state), x, y, z);
         });
     }
 
@@ -132,9 +184,7 @@ public final class GameData {
 
     // ------------------------------------------------------------------ pieces
 
-    private void fill(PlayerSnap s, Object e, Object scoreboard) {
-        Object profile = m.call("EntityPlayer#getGameProfile", e);
-        s.name = profileName(profile);
+    private void fillEntity(EntitySnap s, Object e) {
         s.uuid = (UUID) m.call("Entity#getUniqueID", e);
         s.entityId = (Integer) m.call("Entity#getEntityId", e);
         s.x = (Double) m.get("Entity#posX", e);
@@ -142,17 +192,41 @@ public final class GameData {
         s.z = (Double) m.get("Entity#posZ", e);
         s.yaw = (Float) m.get("Entity#rotationYaw", e);
         s.pitch = (Float) m.get("Entity#rotationPitch", e);
+        s.invisible = (Boolean) m.call("Entity#isInvisible", e);
+        s.customName = str(m.call("Entity#getCustomNameTag", e));
+        String type = (String) m.callStatic("EntityList#getEntityString", e);
+        if (type == null) type = m.cls("EntityPlayer").isInstance(e) ? "Player" : "Unknown";
+        s.type = type;
+        if (m.cls("EntityItem").isInstance(e)) s.item = item(m.call("EntityItem#getEntityItem", e));
+    }
+
+    private void fill(PlayerSnap s, Object e, Object scoreboard, Set<UUID> tab) {
+        fillEntity(s, e);
+        Object profile = m.call("EntityPlayer#getGameProfile", e);
+        s.name = profileName(profile);
+        s.inTabList = tab.contains(s.uuid);
         s.onGround = (Boolean) m.get("Entity#onGround", e);
         s.health = (Float) m.call("EntityLivingBase#getHealth", e);
         s.sneaking = (Boolean) m.call("Entity#isSneaking", e);
         s.sprinting = (Boolean) m.call("Entity#isSprinting", e);
-        s.invisible = (Boolean) m.call("Entity#isInvisible", e);
         s.heldItem = item(m.call("EntityLivingBase#getHeldItem", e));
         Object armor = m.get("InventoryPlayer#armorInventory", m.get("EntityPlayer#inventory", e));
         Item[] a = new Item[4];   // the game keeps boots first
         for (int i = 0; armor != null && i < 4 && i < Array.getLength(armor); i++) a[3 - i] = item(Array.get(armor, i));
         s.armor = Collections.unmodifiableList(Arrays.asList(a));
         s.team = scoreboard == null || s.name == null ? null : team(m.call("Scoreboard#getPlayersTeam", scoreboard, s.name));
+    }
+
+    /** The UUIDs in the tab list. */
+    private Set<UUID> tabIds(Object mc) {
+        Set<UUID> ids = new HashSet<>();
+        Object net = m.get("EntityPlayerSP#sendQueue", m.get("Minecraft#thePlayer", mc));
+        if (net == null) return ids;
+        for (Object info : ((Collection<?>) m.call("NetHandlerPlayClient#getPlayerInfoMap", net)).toArray()) {
+            UUID id = profileId(m.call("NetworkPlayerInfo#getGameProfile", info));
+            if (id != null) ids.add(id);
+        }
+        return ids;
     }
 
     private Item item(Object stack) {

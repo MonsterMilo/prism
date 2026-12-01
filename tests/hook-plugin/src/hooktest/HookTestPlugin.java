@@ -93,6 +93,19 @@ public class HookTestPlugin implements Plugin {
                             + " health=" + p.health() + " held=" + p.heldItem() + " armor=" + p.armor()
                             + String.format(" dist=%.1f", p.distanceTo(me)));
                 }
+                StringBuilder ents = new StringBuilder();
+                for (prism.api.game.Entity e : w.entities()) {
+                    ents.append(e.type());
+                    if (!e.customName().isEmpty()) ents.append("[").append(e.customName()).append("]");
+                    if (e.item() != null) ents.append("[").append(e.item()).append("]");
+                    if (e instanceof prism.api.game.Player) ents.append("[").append(((prism.api.game.Player) e).name())
+                            .append(((prism.api.game.Player) e).inTabList() ? " listed" : " fake").append("]");
+                    ents.append(" ");
+                }
+                ctx.log().info("data entities " + ents);
+                ctx.log().info("data blocks " + w.blockAt(10, 64, 0) + " | " + w.blockAt(0, 0, 0));
+                java.util.List<prism.api.game.Item> inv = me.inventory();
+                ctx.log().info("data inventory size=" + inv.size() + " 0=" + inv.get(0) + " 2=" + inv.get(2) + " 35=" + inv.get(35) + " 1=" + inv.get(1));
                 prism.api.game.Player alice = w.player("alice");
                 if (alice != null && alice.heldItem() != null) {
                     prism.api.game.Item i = alice.heldItem();
@@ -104,12 +117,18 @@ public class HookTestPlugin implements Plugin {
             ctx.log().info("data tab " + tab);
             prism.api.game.Sidebar side = ctx.game().sidebar();
             ctx.log().info("data sidebar " + (side == null ? "null" : side.title() + " " + side.lines()));
+            prism.api.game.World snapshot = w;
             Thread other = new Thread(() -> {
                 try {
                     ctx.game().player();
                     ctx.log().info("data off-thread allowed");
                 } catch (IllegalStateException ex) {
-                    ctx.log().info("data off-thread refused");
+                    try {
+                        if (snapshot != null) snapshot.blockAt(10, 64, 0);
+                        ctx.log().info("data off-thread blocks allowed");
+                    } catch (IllegalStateException ex2) {
+                        ctx.log().info("data off-thread refused");
+                    }
                 }
             });
             other.start();

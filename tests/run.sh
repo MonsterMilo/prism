@@ -3,7 +3,10 @@
 # agent loaded with jcmd, then we check load, chat, hot reload, removal and unload.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-GAME=""; W="$(mktemp -d)"; trap 'kill $GAME 2>/dev/null || true; rm -rf "$W"' EXIT
+GAME=""; W="$(mktemp -d)"
+# stop the game and let it finish writing before removing its folder (else rm can race its last writes)
+cleanup() { local s=$?; if [ -n "$GAME" ]; then kill $GAME 2>/dev/null || true; wait $GAME 2>/dev/null || true; fi; rm -rf "$W" || true; exit $s; }
+trap cleanup EXIT
 fail() { echo "FAIL: $1"; echo "--- game output"; cat "$W/out.txt"; echo "--- prism.log"; cat "$W/home/logs/prism.log" 2>/dev/null; exit 1; }
 say() { printf '%s\n' "$@" > "$W/net/say.tmp"; mv "$W/net/say.tmp" "$W/net/say"; for _ in $(seq 1 50); do [ -e "$W/net/say" ] || return 0; sleep 0.1; done; fail "chat lines not typed"; }
 flag() { printf '%s\n' "$2" > "$W/net/$1.tmp"; mv "$W/net/$1.tmp" "$W/net/$1"; for _ in $(seq 1 50); do [ -e "$W/net/$1" ] || return 0; sleep 0.1; done; fail "flag $1 not picked up"; }
@@ -113,7 +116,10 @@ say "/gamedata"
 wait_for "$L" "data off-thread"
 grep -q "data off-thread refused" "$L" || fail "game data was read off the client thread"
 grep -q "data me Tester 00000000-0000-0000-0000-000000000001 at 1.5,64.0,-2.5 health=18.0/20.0 food=17 xp=7 slot=2 mode=SURVIVAL held=1x minecraft:stone_sword stone sword team=Red/c" "$L" || fail "wrong local player"
-grep -q "data world dim=0 time=6000 players=3" "$L" || fail "wrong world"
+grep -q "data world dim=0 time=6000 players=4" "$L" || fail "wrong world"
+grep -q "data entities Player\[Tester listed\] Player\[Alice listed\] Player\[Bob listed\] Player\[x8f2ka91 fake\] ArmorStand\[§bDiamond Generator\] Item\[4x minecraft:diamond diamond\] " "$L" || fail "wrong entities"
+grep -q "data blocks minecraft:bed:2 at 10,64,0 | minecraft:air at 0,0,0" "$L" || fail "wrong blocks"
+grep -q "data inventory size=36 0=48x minecraft:wool:14 wool 2=1x minecraft:stone_sword stone sword 35=1x minecraft:ender_pearl ender pearl 1=null" "$L" || fail "wrong inventory"
 grep -q "data player Alice team=Red/c sneaking=true health=20.0 held=1x minecraft:diamond_sword Blade armor=\[1x minecraft:leather_helmet leather helmet, null, null, 1x minecraft:iron_boots iron boots\] dist=5.0" "$L" || fail "wrong other player"
 grep -q "data player Bob team=Blue/9 sneaking=false health=6.0 held=null" "$L" || fail "wrong second player"
 grep -q "data item minecraft:diamond_sword name=§bBlade enchanted=true lore=\[§7Sharp, §7Shiny\]" "$L" || fail "wrong item"
@@ -122,7 +128,8 @@ grep -q "data sidebar §e§lBED WARS \[§7Map: Lighthouse, §fDiamonds, §c§lR 
 say "/nearby"   # the example plugin, sorted by distance, in team colours
 wait_for "$O" "§cAlice §75 blocks, 20 hp"
 wait_for "$O" "§9Bob §729 blocks, 6 hp"
-echo "ok  game data: you, players, items, tab list order, sidebar, client thread only, example /nearby"
+grep -q "x8f2ka91 §7" "$O" && fail "/nearby listed a server NPC"
+echo "ok  game data: you, inventory, players, entities, blocks, items, tab list order, sidebar, client thread only, example /nearby"
 
 # settings
 C="$W/home/config"

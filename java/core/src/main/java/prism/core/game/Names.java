@@ -31,6 +31,11 @@ final class Names {
         {"RegistryNamespaced", "net.minecraft.util.RegistryNamespaced", "cx"},
         {"NBTTagCompound", "net.minecraft.nbt.NBTTagCompound", "dn"},
         {"NBTTagList", "net.minecraft.nbt.NBTTagList", "du"},
+        {"EntityList", "net.minecraft.entity.EntityList", "pm"},
+        {"EntityItem", "net.minecraft.entity.item.EntityItem", "uz"},
+        {"BlockPos", "net.minecraft.util.BlockPos", "cj"},
+        {"IBlockState", "net.minecraft.block.state.IBlockState", "alz"},
+        {"Block", "net.minecraft.block.Block", "afh"},
     };
 
     /** key, MCP, SRG, vanilla */
@@ -54,6 +59,8 @@ final class Names {
         {"World#provider", "provider", "field_73011_w", "t"},
         {"ItemStack#stackSize", "stackSize", "field_77994_a", "b"},
         {"Item#itemRegistry", "itemRegistry", "field_150901_e", "e"},
+        {"World#loadedEntityList", "loadedEntityList", "field_72996_f", "f"},
+        {"Block#blockRegistry", "blockRegistry", "field_149771_c", "c"},
     };
 
     /** key, descriptor (MCP and Forge), MCP, SRG, vanilla, vanilla descriptor */
@@ -103,5 +110,11 @@ final class Names {
         {"NBTTagCompound#getTagList", "(Ljava/lang/String;I)Lnet/minecraft/nbt/NBTTagList;", "getTagList", "func_150295_c", "c", "(Ljava/lang/String;I)Ldu;"},
         {"NBTTagList#tagCount", "()I", "tagCount", "func_74745_c", "c", "()I"},
         {"NBTTagList#getStringTagAt", "(I)Ljava/lang/String;", "getStringTagAt", "func_150307_f", "f", "(I)Ljava/lang/String;"},
+        {"World#getBlockState", "(Lnet/minecraft/util/BlockPos;)Lnet/minecraft/block/state/IBlockState;", "getBlockState", "func_180495_p", "p", "(Lcj;)Lalz;"},
+        {"Entity#getCustomNameTag", "()Ljava/lang/String;", "getCustomNameTag", "func_95999_t", "aM", "()Ljava/lang/String;"},
+        {"EntityList#getEntityString", "(Lnet/minecraft/entity/Entity;)Ljava/lang/String;", "getEntityString", "func_75621_b", "b", "(Lpk;)Ljava/lang/String;"},
+        {"EntityItem#getEntityItem", "()Lnet/minecraft/item/ItemStack;", "getEntityItem", "func_92059_d", "l", "()Lzx;"},
+        {"IBlockState#getBlock", "()Lnet/minecraft/block/Block;", "getBlock", "func_177230_c", "c", "()Lafh;"},
+        {"Block#getMetaFromState", "(Lnet/minecraft/block/state/IBlockState;)I", "getMetaFromState", "func_176201_c", "c", "(Lalz;)I"},
     };
 }

@@ -7,6 +7,8 @@ public class Entity {
     public float rotationYaw, rotationPitch;
     public boolean onGround = true;
     public boolean sneaking, sprinting, invisible;
+    protected String customName = "";
+    public String getCustomNameTag() { return customName; }
     public int getEntityId() { return entityId; }
     public java.util.UUID getUniqueID() { return entityUniqueID; }
     public boolean isSneaking() { return sneaking; }

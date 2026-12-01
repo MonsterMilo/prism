@@ -87,3 +87,17 @@ M net/minecraft/nbt/NBTTagCompound getTagList
 C net/minecraft/nbt/NBTTagList
 M net/minecraft/nbt/NBTTagList tagCount
 M net/minecraft/nbt/NBTTagList getStringTagAt
+# 0.9.0: entities, inventory, blocks
+F net/minecraft/world/World loadedEntityList
+M net/minecraft/world/World getBlockState
+M net/minecraft/entity/Entity getCustomNameTag
+C net/minecraft/entity/EntityList
+M net/minecraft/entity/EntityList getEntityString
+C net/minecraft/entity/item/EntityItem
+M net/minecraft/entity/item/EntityItem getEntityItem
+C net/minecraft/util/BlockPos
+C net/minecraft/block/state/IBlockState
+M net/minecraft/block/state/IBlockState getBlock
+C net/minecraft/block/Block
+F net/minecraft/block/Block blockRegistry
+M net/minecraft/block/Block getMetaFromState

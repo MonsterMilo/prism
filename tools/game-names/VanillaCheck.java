@@ -95,6 +95,27 @@ public class VanillaCheck {
         call(tag, "net/minecraft/nbt/NBTTagCompound", "setTag", "ench", ench);
         Array.set(get(aliceInv, "net/minecraft/entity/player/InventoryPlayer", "mainInventory"), 0, sword);
         Object bob = player(world, "Bob", 30, 70, 0);
+        player(world, "x8f2ka91", 0, 64, 10);   // a server NPC: not in the tab list
+        Object stand = cls("net/minecraft/entity/item/EntityArmorStand").getConstructor(cls("net/minecraft/world/World")).newInstance(world);
+        call(stand, "net/minecraft/entity/Entity", "setCustomNameTag", "§bDiamond Generator");
+        call(stand, "net/minecraft/entity/Entity", "setInvisible", true);
+        Object drop = cls("net/minecraft/entity/item/EntityItem").getConstructor(cls("net/minecraft/world/World"),
+                double.class, double.class, double.class, cls("net/minecraft/item/ItemStack")).newInstance(world, 20.0, 64.0, 20.0, stack("diamond"));
+        call(call(drop, "net/minecraft/entity/item/EntityItem", "getEntityItem"), "net/minecraft/item/ItemStack", "setItemDamage", 0);
+        set(call(drop, "net/minecraft/entity/item/EntityItem", "getEntityItem"), "net/minecraft/item/ItemStack", "stackSize", 4);
+        @SuppressWarnings("unchecked") List<Object> loaded = (List<Object>) get(world, "net/minecraft/world/World", "loadedEntityList");
+        loaded.add(stand);
+        loaded.add(drop);
+
+        // a bed at 10,64,0 in a loaded chunk
+        Object chunks = cls("net/minecraft/client/multiplayer/ChunkProviderClient").getConstructor(cls("net/minecraft/world/World")).newInstance(world);
+        set(world, "net/minecraft/world/World", "chunkProvider", chunks);
+        Object chunk = call(chunks, "net/minecraft/client/multiplayer/ChunkProviderClient", "loadChunk", 0, 0);
+        Object storage = cls("net/minecraft/world/chunk/storage/ExtendedBlockStorage").getConstructor(int.class, boolean.class).newInstance(64, true);
+        Array.set(get(chunk, "net/minecraft/world/chunk/Chunk", "storageArrays"), 4, storage);
+        Object bed = call(null, "net/minecraft/block/Block", "getBlockFromName", "bed");
+        call(storage, "net/minecraft/world/chunk/storage/ExtendedBlockStorage", "set", 10, 0, 0,
+                call(bed, "net/minecraft/block/Block", "getStateFromMeta", 2));
         call(bob, "net/minecraft/entity/EntityLivingBase", "setHealth", 6f);
 
         Object template = player(world, "Tester", 1.5, 64, -2.5);
@@ -107,12 +128,14 @@ public class VanillaCheck {
         @SuppressWarnings("unchecked") List<Object> players = (List<Object>) get(world, "net/minecraft/world/World", "playerEntities");
         players.remove(template);
         players.add(0, me);
+        loaded.addAll(players);
         call(me, "net/minecraft/entity/EntityLivingBase", "setHealth", 18f);
         set(me, "net/minecraft/entity/player/EntityPlayer", "experienceLevel", 7);
         Object myInv = get(me, "net/minecraft/entity/player/EntityPlayer", "inventory");
         set(myInv, "net/minecraft/entity/player/InventoryPlayer", "player", me);
         set(myInv, "net/minecraft/entity/player/InventoryPlayer", "currentItem", 2);
         Array.set(get(myInv, "net/minecraft/entity/player/InventoryPlayer", "mainInventory"), 2, stack("stone_sword"));
+        Array.set(get(myInv, "net/minecraft/entity/player/InventoryPlayer", "mainInventory"), 35, stack("ender_pearl"));
         set(mc, "net/minecraft/client/Minecraft", "thePlayer", me);
         Object controller = alloc("net/minecraft/client/multiplayer/PlayerControllerMP");
         Object survival = getStatic("net/minecraft/world/WorldSettings$GameType", "SURVIVAL");
@@ -142,7 +165,7 @@ public class VanillaCheck {
             public void info(String s) { System.out.println(s); }
             public void warn(String s) { System.out.println("WARN " + s); }
             public void error(String s, Throwable t) { System.out.println("ERROR " + s); if (t != null) t.printStackTrace(System.out); }
-        });
+        }, () -> { });
         prism.api.game.LocalPlayer p = data.player();
         System.out.println("me " + (p == null ? null : p.name() + " " + p + " health=" + p.health() + "/" + p.maxHealth()
                 + " food=" + p.food() + " xp=" + p.xpLevel() + " slot=" + p.hotbarSlot() + " mode=" + p.gameMode()
@@ -152,6 +175,18 @@ public class VanillaCheck {
         for (prism.api.game.Player o : w.players())
             System.out.println("player " + o + " uuid=" + o.uuid() + " team=" + team(o.team()) + " sneaking=" + o.sneaking()
                     + " health=" + o.health() + " held=" + o.heldItem() + " armor=" + o.armor());
+        StringBuilder ents = new StringBuilder();
+        for (prism.api.game.Entity e : w.entities()) {
+            ents.append(e.type());
+            if (!e.customName().isEmpty()) ents.append("[").append(e.customName()).append("]");
+            if (e.item() != null) ents.append("[").append(e.item()).append("]");
+            if (e instanceof prism.api.game.Player) ents.append("[").append(((prism.api.game.Player) e).name())
+                    .append(((prism.api.game.Player) e).inTabList() ? " listed" : " fake").append("]");
+            ents.append(" ");
+        }
+        System.out.println("entities " + ents);
+        System.out.println("blocks " + w.blockAt(10, 64, 0) + " | " + w.blockAt(11, 64, 0) + " | " + w.blockAt(500, 64, 500));
+        System.out.println("inventory " + p.inventory().size() + " 2=" + p.inventory().get(2) + " 35=" + p.inventory().get(35) + " 0=" + p.inventory().get(0));
         prism.api.game.Item i = w.player("alice").heldItem();
         System.out.println("item " + i.id() + " name=" + i.name() + " enchanted=" + i.enchanted() + " lore=" + i.lore());
         StringBuilder tab = new StringBuilder();

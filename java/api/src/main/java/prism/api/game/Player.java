@@ -1,30 +1,12 @@
 package prism.api.game;
 
 import java.util.List;
-import java.util.UUID;
 
 /** A player in the world (or you, see {@link LocalPlayer}), as they were when read. */
-public interface Player {
+public interface Player extends Entity {
     String name();
 
-    UUID uuid();
-
-    /** The id the server gave this entity; it changes on every world change. */
-    int entityId();
-
-    double x();
-
-    double y();
-
-    double z();
-
-    /** Where they look: degrees, 0 = south, 90 = west. */
-    float yaw();
-
-    /** Where they look: degrees, -90 = straight up, 90 = straight down. */
-    float pitch();
-
-    /** Health in half hearts (20 = full). Servers may not send other players' real health. */
+    /** Health in half hearts (20 = full). Servers may not send other players' real health (Hypixel doesn't). */
     float health();
 
     boolean onGround();
@@ -32,8 +14,6 @@ public interface Player {
     boolean sneaking();
 
     boolean sprinting();
-
-    boolean invisible();
 
     /** The item in their hand, or null. */
     Item heldItem();
@@ -44,11 +24,11 @@ public interface Player {
     /** Their scoreboard team, or null. */
     Team team();
 
-    /** Distance to a point, in blocks. */
-    default double distanceTo(double x, double y, double z) {
-        double dx = x() - x, dy = y() - y, dz = z() - z;
-        return Math.sqrt(dx * dx + dy * dy + dz * dz);
-    }
+    /**
+     * Whether they're in the tab list. Servers add fake players for NPCs and holograms, which aren't;
+     * use this to tell real players apart.
+     */
+    boolean inTabList();
 
     /** Distance to another player, in blocks. */
     default double distanceTo(Player other) { return distanceTo(other.x(), other.y(), other.z()); }
