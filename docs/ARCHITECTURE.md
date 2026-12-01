@@ -78,6 +78,9 @@ Prism patches a few game methods to raise its events:
 - New connections are caught by the `NetworkManager.channelActive` hook; the connection already
   open when Prism starts is found through `Minecraft → NetHandlerPlayClient → NetworkManager`.
   Singleplayer's server-side NetworkManager (direction SERVERBOUND) is skipped.
+- A connection only counts once Minecraft's connection state (the channel's `protocol` attribute)
+  is PLAY. Server list pings (STATUS) and the login phase pass through with no events, so
+  `ConnectEvent` means a real join and `Network` always points at the game's connection.
 - `PacketReceiveEvent` / `PacketSendEvent` can be cancelled or replaced. `Network.send()` writes from
   the handler's own context (straight to the encoder) and `receive()` fires from it (straight to the
   game), so neither raises an event. Events run on the Netty thread.
