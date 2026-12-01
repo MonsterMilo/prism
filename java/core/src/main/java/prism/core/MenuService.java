@@ -15,18 +15,20 @@ final class MenuService implements MenuModel {
     private final PluginSettings core;
     private final Catalog catalog;
     private final prism.api.settings.Setting<Integer> menuKey, opacity;
-    private final prism.api.settings.Setting<String> theme;
+    private final prism.api.settings.Setting<String> theme, layout;
     private final Menus menus;
     private final Logger log = CoreLog.forSource("menu");
 
     MenuService(PluginManager plugins, PluginSettings core, Catalog catalog, prism.api.settings.Setting<Integer> menuKey,
-                prism.api.settings.Setting<Integer> opacity, prism.api.settings.Setting<String> theme, String mappings, Class<?> minecraftClass) {
+                prism.api.settings.Setting<Integer> opacity, prism.api.settings.Setting<String> theme,
+                prism.api.settings.Setting<String> layout, String mappings, Class<?> minecraftClass) {
         this.plugins = plugins;
         this.core = core;
         this.catalog = catalog;
         this.menuKey = menuKey;
         this.opacity = opacity;
         this.theme = theme;
+        this.layout = layout;
         this.menus = new Menus(this, mappings, minecraftClass, log);
     }
 
@@ -97,6 +99,7 @@ final class MenuService implements MenuModel {
     @Override public int menuKey() { return menuKey.get(); }
     @Override public float opacity() { return opacity.get() / 100f; }
     @Override public String theme() { return theme.get(); }
+    @Override public String layout() { return layout.get(); }
 
     @Override
     public List<Page> pages() {
@@ -111,7 +114,7 @@ final class MenuService implements MenuModel {
 
     /** Get plugins: the plugins approved on the website, to install or update in one click. */
     private final class CatalogPage implements Page {
-        @Override public String id() { return "catalog"; }
+        @Override public String id() { return CATALOG; }
         @Override public String title() { return "Get plugins"; }
         @Override public String subtitle() { return "Plugins approved on the Prism website."; }
         @Override public boolean toggleable() { return false; }

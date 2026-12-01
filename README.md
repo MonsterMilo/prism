@@ -16,7 +16,7 @@ An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running g
 3. Prism injects on its own (or press **Inject**). You'll see `[Prism] Loaded` in chat.
 4. Drop plugin `.jar` files into the plugins folder (**Open folder** in the app).
    Plugins reload by themselves when a jar changes.
-5. Press **Right Ctrl** in game (or type `/prism`) to open the menu: switch plugins on or off and
+5. Press **Right Ctrl** in game (or type `/prism`) to open the menu (a window, or a drawer on the right: Prism → Layout): switch plugins on or off and
    change their settings. Pick the menu's colours under **Prism → Theme** (Frost, Classic, Neon,
    Midnight, Cozy or Mono). The app can do the same, even while the game is closed. Commands work too:
    `/prism plugins`, `/prism off <plugin>`, `/prism settings <plugin>`, `/prism set <plugin> <setting> <value>`.

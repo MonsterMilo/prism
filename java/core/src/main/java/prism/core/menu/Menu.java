@@ -32,6 +32,9 @@ public final class Menu {
     private Object minecraft;
 
     private static String selected = "prism";   // kept between opens
+    /** Drawer: the page whose settings are open under its row (null: none), and whether the catalog shows. */
+    private static String expanded;
+    private static boolean drawerCatalog;
     private long openedAt;
     private float scroll, maxScroll;
 
@@ -59,6 +62,8 @@ public final class Menu {
     /** Shows this page next time the menu draws. */
     void show(String pageId) {
         select(pageId);
+        drawerCatalog = MenuModel.CATALOG.equals(pageId);
+        if (!drawerCatalog) expanded = pageId;
     }
 
     void open(Object mc) throws Exception {
@@ -142,6 +147,11 @@ public final class Menu {
 
     private void drawAll(int W, int H) {
         T = Theme.named(model.theme());
+        if ("Drawer".equals(model.layout())) {
+            drawDrawer(W, H);
+            drawPalette();
+            return;
+        }
         float opacity = model.opacity();
         Paint.rect(0, 0, W, H, T.dim);
         float ww = clamp(W * 0.8f, 300, 520), wh = clamp(H * 0.84f, 190, 320);
@@ -294,6 +304,166 @@ public final class Menu {
     }
 
     private float bodyTop, bodyBottom, bodyX, bodyW;
+
+    // ------------------------------------------------------------------ drawer layout
+
+    /**
+     * The drawer: a full-height panel on the right, the game still visible beside it. Every page is a
+     * row (name, switch); clicking one opens its settings under it. Get plugins is in the footer.
+     */
+    private void drawDrawer(int W, int H) {
+        float opacity = model.opacity();
+        float pw = Math.round(clamp(W * 0.36f, 210, 300));
+        float slide = (1 - Paint.fade) * 24;
+        float px = W - pw + slide, ph = H;
+        Paint.rect(0, 0, W - pw, H, Paint.alpha(T.dim, 0.5f));
+        if (T.shadow != 0) Paint.shadow(px, 0, pw + 20, ph, 0, 18, T.shadow);
+        Paint.blurBehind(px, 0, pw, ph, 0);
+        Paint.rect(px, 0, pw, ph, Paint.alpha(T.window, opacity));
+        Paint.rect(px, 0, Math.max(Paint.pixel, 0.5f), ph, T.border != 0 ? T.border : (T.light ? 0x140F1A2A : 0x14FFFFFF));
+        if (T.topLine != null) Paint.hGradient(px + 12, 0, pw - 24, Math.max(Paint.pixel, 0.75f), T.topLine);
+
+        // header: gem, name and version, close
+        float x = px + 12, w = pw - 24;
+        Paint.gem(x + 5, 17, 11, T.gem != null ? T.gem : new int[] {T.accent, T.accent, T.accent, T.accent});
+        Text.draw("Prism", x + 15, 8, 9.5f, T.text, true);
+        Text.draw("v" + model.version(), x + 15, 19, SMALL, T.muted, false);
+        float cx = x + w - 14, cyy = 9;
+        boolean ch = hover(cx, cyy, 14, 14);
+        control(cx, cyy, 14, 14, ch ? T.ctrlHover : T.ctrl);
+        Text.draw("\u00D7", cx + (14 - Text.width("\u00D7", BODY, true)) / 2, cyy + (14 - Text.height(BODY)) / 2, BODY, T.muted, true);
+        hit("close", cx, cyy, 14, 14, this::close);
+
+        float top = 34, footer = 26;
+        float bodyH = ph - top - footer;
+        // footer: Get plugins (or Back from it) and Done
+        float fy = ph - footer + 6, half = (w - 6) / 2;
+        String left = drawerCatalog ? "Back" : "Get plugins";
+        boolean lh = hover(x, fy, half, 14);
+        control(x, fy, half, 14, lh ? T.ctrlHover : T.ctrl);
+        Text.draw(left, x + (half - Text.width(left, BODY, true)) / 2, fy + (14 - Text.height(BODY)) / 2, BODY, T.text, true);
+        hit("drawer:catalog", x, fy, half, 14, () -> {
+            commitText();
+            drawerCatalog = !drawerCatalog;
+            scroll = 0;
+            colorOpen = capturing = null;
+        });
+        float dx = x + half + 6;
+        boolean dh = hover(dx, fy, half, 14);
+        if (T.glow != 0) Paint.shadow(dx, fy, half, 14, R_CTRL, 5, Paint.alpha(T.glow, 0.45f));
+        Paint.round(dx, fy, half, 14, R_CTRL, dh ? T.accentHover : T.accent);
+        Text.draw("Done", dx + (half - Text.width("Done", BODY, true)) / 2, fy + (14 - Text.height(BODY)) / 2, BODY, T.accentText, true);
+        hit("done", dx, fy, half, 14, this::close);
+
+        List<MenuModel.Page> pages = model.pages();
+        if (drawerCatalog) {
+            for (MenuModel.Page p : pages) {
+                if (!MenuModel.CATALOG.equals(p.id())) continue;
+                Text.draw(p.title(), x, top - 2, BODY, T.text, true);
+                List<MenuModel.Card> cards = p.cards();
+                drawCards(p, cards == null ? new ArrayList<>() : cards, x, top + Text.height(BODY) + 4, w, bodyH - Text.height(BODY) - 4);
+            }
+            return;
+        }
+
+        Paint.clip(px, top, pw, bodyH);
+        inBody = true;
+        float y = top - scroll;
+        for (MenuModel.Page p : pages) {
+            if (MenuModel.CATALOG.equals(p.id())) continue;
+            y = drawDrawerRow(p, x, y, w, top, bodyH) + 3;
+        }
+        Paint.unclip();
+        inBody = false;
+        maxScroll = Math.max(0, (y + scroll) - top - bodyH);
+        scroll = clamp(scroll, 0, maxScroll);
+        if (maxScroll > 0) {
+            float barH = Math.max(14, bodyH * bodyH / (bodyH + maxScroll));
+            float barY = top + (bodyH - barH) * (scroll / maxScroll);
+            Paint.round(px + pw - 4, barY, 2, barH, 1, T.light ? 0x40000000 : 0x66FFFFFF);
+        }
+        bodyTop = top;
+        bodyBottom = top + bodyH;
+        bodyX = px;
+        bodyW = pw;
+    }
+
+    /** One page in the drawer: its row, and its settings under it when open. Returns the bottom. */
+    private float drawDrawerRow(MenuModel.Page p, float x, float y, float w, float clipTop, float clipH) {
+        boolean open = p.id().equals(expanded);
+        float rowH = 18;
+        float contentH = open ? drawerContent(p, x, y + rowH, w, clipTop, clipH, false) : 0;
+        float h = rowH + contentH;
+        boolean visibleRow = y + rowH > clipTop && y < clipTop + clipH;
+        boolean hov = hover(x, y, w, rowH) && mouseY >= clipTop && mouseY < clipTop + clipH;
+        if (open) {
+            if (T.light && T.shadow != 0) Paint.shadow(x, y, w, h, R_CARD, 4, 1, Paint.alpha(T.shadow, 0.35f));
+            Paint.round(x, y, w, h, R_CARD, T.card);
+            if (T.cardBorder != 0) Paint.ring(x, y, w, h, R_CARD, Math.max(Paint.pixel, 0.5f), T.cardBorder);
+        } else if (hov) {
+            Paint.round(x, y, w, rowH, R_CTRL, T.rowHover);
+        }
+        int dot = p.error() != null ? T.bad : !p.enabled() ? T.faint : p.toggleable() ? T.good : T.accent;
+        Paint.circle(x + 7, y + rowH / 2, 1.8f, dot);
+        float nameW = w - 46;
+        Text.draw(Text.fit(p.title(), nameW, BODY, true), x + 13, y + (rowH - Text.height(BODY)) / 2, BODY,
+                p.enabled() ? T.text : T.muted, true);
+        // chevron: open / closed
+        String chev = open ? "-" : "+";
+        Text.draw(chev, x + w - 9 - Text.width(chev, BODY, true) / 2, y + (rowH - Text.height(BODY)) / 2, BODY, T.muted, true);
+        String id = p.id();
+        if (visibleRow) hit("page:" + id, x, y, w, rowH, () -> {
+            commitText();
+            expanded = id.equals(expanded) ? null : id;
+            selected = id;
+            capturing = colorOpen = null;
+        });
+        if (p.toggleable()) {
+            boolean on = p.enabled();
+            float sx = x + w - 40, sy = y + (rowH - 10) / 2;
+            drawSwitch(sx, sy, on);
+            if (visibleRow) hit("toggle:" + id, sx - 2, sy - 2, 22, 14, () -> p.setEnabled(!on));
+        }
+        if (open) drawerContent(p, x, y + rowH, w, clipTop, clipH, true);
+        return y + h;
+    }
+
+    /** An open page's settings in the drawer (or why there are none). Measures only unless `draw`. */
+    private float drawerContent(MenuModel.Page p, float x, float y, float w, float clipTop, float clipH, boolean draw) {
+        String msg = null;
+        Settings settings = p.settings();
+        if (p.error() != null) msg = "\u00A7c" + p.error();
+        else if (!p.enabled() || settings == null) msg = p.title() + " is off. Turn it on to change its settings.";
+        else if (settings.sections().isEmpty()) msg = "No settings.";
+        if (msg != null) {
+            if (draw) Text.draw(Text.fit(msg, w - 16, SMALL, false), x + 8, y + 1, SMALL, T.muted, false);
+            return Text.height(SMALL) + 7;
+        }
+        float cy = y;
+        String sub = p.subtitle() == null ? "" : p.subtitle();
+        if (!sub.isEmpty()) {
+            if (draw) Text.draw(Text.fit(sub, w - 16, SMALL, false), x + 8, cy, SMALL, T.muted, false);
+            cy += Text.height(SMALL) + 3;
+        }
+        for (Section sec : settings.sections()) {
+            List<Setting<?>> items = new ArrayList<>();
+            for (Setting<?> s : settings.all()) if (s.key().startsWith(sec.key() + ".")) items.add(s);
+            if (items.isEmpty()) continue;
+            if (draw) Text.draw(sec.label().toUpperCase(Locale.ROOT), x + 8, cy + 3, SMALL, T.section, true);
+            cy += 11;
+            String desc = sec.description();
+            if (!desc.isEmpty()) {
+                if (draw) Text.draw(Text.fit(desc, w - 16, SMALL, false), x + 8, cy, SMALL, T.muted, false);
+                cy += 8;
+            }
+            for (Setting<?> s : items) {
+                float rh = rowHeight(s);
+                if (draw) drawRow(p, s, x, cy, w, rh, cy + rh > clipTop && cy < clipTop + clipH, clipTop, clipH);
+                cy += rh;
+            }
+        }
+        return cy - y + 4;
+    }
 
     /** A page of cards (the plugin catalog): title, subtitle and text on the left, a button on the right. */
     private void drawCards(MenuModel.Page page, List<MenuModel.Card> cards, float x, float top, float w, float bodyH) {
@@ -651,6 +821,19 @@ public final class Menu {
         }
         if (key == 1 || (key != 0 && key == model.menuKey())) {
             close();
+            return;
+        }
+        if ((key == 200 || key == 208) && "Drawer".equals(model.layout())) {
+            if (drawerCatalog) return;
+            List<String> ids = new ArrayList<>();
+            for (MenuModel.Page p : model.pages()) if (!MenuModel.CATALOG.equals(p.id())) ids.add(p.id());
+            int i = ids.indexOf(expanded);
+            int j = i < 0 ? 0 : Math.max(0, Math.min(ids.size() - 1, i + (key == 200 ? -1 : 1)));
+            if (!ids.isEmpty()) {
+                commitText();
+                expanded = ids.get(j);
+                capturing = colorOpen = null;
+            }
             return;
         }
         if (key == 200 || key == 208) {                  // Up / Down: previous / next page
