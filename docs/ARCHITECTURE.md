@@ -126,8 +126,9 @@ Prism patches a few game methods to raise its events:
 - `ScreenFactory` generates `PrismScreen extends GuiScreen` with ASM at runtime (Prism isn't built
   against Minecraft) in a child of the core's loader; its methods call the static `MenuBridge`,
   which forwards to `Menu`. Opened with `displayGuiScreen` on the next tick (so a `/prism` typed in
-  chat opens it after the chat has closed); the menu key (default Right Shift, a Prism setting) is
-  a cancelled `KeyEvent`. Unloading Prism closes it and frees its textures.
+  chat opens it after the chat has closed); the menu key (default Right Ctrl, a Prism setting) is
+  read from the keyboard every tick, since clients may keep keys from the game (Lunar opens its own
+  menu on Right Shift and never passes it on), and cancelled as a `KeyEvent` when it does arrive. Unloading Prism closes it and frees its textures.
 - Drawing is plain GL11 inside `glPushAttrib(GL_ALL_ATTRIB_BITS)`/`glPopAttrib`, so the game's
   GlStateManager cache stays right. `Paint` draws anti-aliased (feathered) rounded shapes at the real
   pixel scale; `Text` rasterises Inter with Java2D into a texture per pixel size, so text stays sharp

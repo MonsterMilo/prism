@@ -45,6 +45,16 @@ final class ScreenFactory {
         ctor = cls.getConstructor();
     }
 
+    /** True if any screen (chat, inventory, a menu) is open. */
+    boolean anyScreen(Object minecraft) {
+        try {
+            init();
+            return current.get(minecraft) != null;
+        } catch (Exception e) {
+            return true;   // can't tell: don't open over something
+        }
+    }
+
     boolean isOpen(Object minecraft) {
         try {
             Object s = current.get(minecraft);

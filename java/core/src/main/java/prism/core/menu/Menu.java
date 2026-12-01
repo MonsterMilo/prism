@@ -69,6 +69,8 @@ public final class Menu {
 
     boolean isOpen(Object mc) { return screens.isOpen(mc); }
 
+    boolean anyScreen(Object mc) { return screens.anyScreen(mc); }
+
     void close() {
         commitText();
         try {

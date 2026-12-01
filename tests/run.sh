@@ -160,10 +160,14 @@ wait_for "$C/prism.settings.json" '"chat.pluginMessages": false'
 grep -q '"key": "menu.key"' "$C/prism.settings.schema.json" || fail "no schema for Prism's own settings"
 flag key 1   # Esc
 screen_is null
-flag bind 54   # the menu key (right shift) while playing
+flag bind 157   # the menu key (right ctrl) while playing
 screen_is prism.core.menu.PrismScreen
-grep -q "GAME KEY 54 true" "$O" && fail "the menu key reached the game's keybinds"
-flag key 54   # the menu key again closes it
+grep -q "GAME KEY 157 true" "$O" && fail "the menu key reached the game's keybinds"
+flag key 157   # the menu key again closes it
+screen_is null
+flag hold 157   # a client that keeps the key from the game's keybinds: read from the keyboard
+screen_is prism.core.menu.PrismScreen
+flag key 1
 screen_is null
 echo '{"disabled": ["hooktest"]}' > "$C/prism.json"   # the app turns it off: only the log hears about it
 wait_for "$L" "\] Disabled HookTest"
@@ -173,7 +177,7 @@ sleep 1.5
 echo '{"disabled": []}' > "$C/prism.json"
 for _ in $(seq 1 50); do [ "$(grep -c 'Enabled HookTest' "$O")" = 2 ] && break; sleep 0.1; done
 [ "$(grep -c 'Enabled HookTest' "$O")" = 2 ] || fail "plugin messages not back on after the app turned them on"
-echo "ok  in-game menu: /prism beats a Forge mod's /prism, pages, switches, Esc, menu key, Prism settings"
+echo "ok  in-game menu: /prism beats a Forge mod's /prism, pages, switches, Esc, menu key (also when the client hides it), Prism settings"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"
@@ -200,7 +204,7 @@ rm "$W/home/plugins/example.jar" "$W/home/plugins/hooktest.jar"
 wait_for "$W/home/logs/prism.log" "disabled Example 1.0.1"
 echo "ok  plugin removed"
 
-flag bind 54   # leave the menu open: unloading must close it
+flag bind 157   # leave the menu open: unloading must close it
 screen_is prism.core.menu.PrismScreen
 touch "$W/home/bin/unload-$GAME"
 wait_for "$W/home/logs/agent.log" "unloaded"

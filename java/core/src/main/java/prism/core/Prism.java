@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.6.0";
+    public static final String VERSION = "0.6.1";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     private static Bus bus;
@@ -78,7 +78,7 @@ public final class Prism {
             coreSettings = new PluginSettings(new PluginInfo("prism", "Prism", VERSION, ""), dir.resolve("config"),
                     CoreLog.forSource("settings"), PluginManager.CORE_SETTINGS);
             prism.api.settings.Section menuSection = coreSettings.section("menu", "Menu");
-            Setting<Integer> menuKey = menuSection.key("key", "Menu key", 54).describe("Opens this menu");
+            Setting<Integer> menuKey = menuSection.key("key", "Menu key", 157).describe("Opens this menu");
             Setting<Integer> opacity = menuSection.slider("opacity", "Background opacity", 94, 50, 100)
                     .describe("How see-through the menu is");
             Setting<Boolean> pluginMessages = coreSettings.section("chat", "Chat")
@@ -89,7 +89,9 @@ public final class Prism {
             plugins.showMessages(pluginMessages::get);
             MenuService m = new MenuService(plugins, coreSettings, menuKey, opacity, mappings, minecraft);
             menu = m;
-            bus.owned("prism").on(KeyEvent.class, m::onKey);
+            Bus.Owned own = bus.owned("prism");
+            own.on(KeyEvent.class, m::onKey);
+            own.on(prism.api.event.TickEvent.class, e -> m.tick());
             PrismCommand.register(commands, plugins, VERSION, mappings, m::open);   // before plugins can claim /prism
             plugins.start();
             shutdownHook = new Thread(Prism::stop, "Prism Shutdown");
