@@ -12,6 +12,14 @@ pub struct GameProcess {
     pub title: String,
     /// True when a prism_agent DLL is loaded in it.
     pub injected: bool,
+    /// The build of the loaded agent (from its file name, prism_agent-<build>.dll), if known.
+    pub build: Option<String>,
+}
+
+/// The build in an agent DLL's file name: "prism_agent-0123abcd4567.dll" -> "0123abcd4567".
+pub fn agent_build(module: &str) -> Option<String> {
+    let b = module.strip_prefix("prism_agent-")?.strip_suffix(".dll")?;
+    (!b.is_empty() && b.chars().all(|c| c.is_ascii_hexdigit())).then(|| b.to_lowercase())
 }
 
 impl GameProcess {
@@ -40,4 +48,15 @@ pub fn inject(_pid: u32, _dll: &Path) -> Result<(), String> {
 /// Asks the agent in `pid` to unload (it polls for this file next to its core jar).
 pub fn request_unload(bin_dir: &Path, pid: u32) -> std::io::Result<()> {
     std::fs::write(bin_dir.join(format!("unload-{pid}")), b"")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn agent_build() {
+        assert_eq!(super::agent_build("prism_agent-0123abcd4567.dll").as_deref(), Some("0123abcd4567"));
+        assert_eq!(super::agent_build("prism_agent.dll"), None);
+        assert_eq!(super::agent_build("prism_agent-.dll"), None);
+        assert_eq!(super::agent_build("jvm.dll"), None);
+    }
 }

@@ -5,13 +5,15 @@
 mod files;
 mod keys;
 mod settings_ui;
+mod update;
 
 use eframe::egui::{self, Color32, RichText};
 use prism_inject::GameProcess;
 use std::collections::{HashMap, HashSet};
 use serde_json::{Map, Value};
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 const ACCENT: Color32 = Color32::from_rgb(0xb3, 0x7d, 0xff);
@@ -20,10 +22,15 @@ const BAD: Color32 = Color32::from_rgb(0xff, 0x6b, 0x6b);
 const MUTED: Color32 = Color32::from_rgb(0x9a, 0x94, 0xa8);
 /// Wait after a Lunar window appears before auto-injecting (the agent also waits for the game).
 const AUTO_DELAY: Duration = Duration::from_secs(3);
+/// How often the app looks for a new release (and once at start).
+const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 fn main() -> eframe::Result<()> {
     if !single_instance() {
         return Ok(());
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        update::clean_up(exe);
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -37,6 +44,9 @@ fn main() -> eframe::Result<()> {
 
 enum Job {
     Injected(u32, Result<(), String>),
+    UpdateChecked(Result<Option<update::Release>, String>),
+    /// the new exe is in place (or why not)
+    Updated(update::Release, Result<(), String>),
 }
 
 /// What the refresh thread reads from disk and the system, so the UI never waits on it.
@@ -75,6 +85,35 @@ impl Snapshot {
         let log = files::log_tail(home, name, 200);
         Snapshot { taken, games, plugins, disabled, schemas, values, log }
     }
+}
+
+fn update_source() -> update::Source {
+    // debug builds only: a local test server instead of GitHub
+    #[cfg(debug_assertions)]
+    if let (Ok(api), Ok(downloads)) = (std::env::var("PRISM_UPDATE_API"), std::env::var("PRISM_UPDATE_DOWNLOADS")) {
+        return update::Source { api, downloads };
+    }
+    update::Source::github()
+}
+
+/// Looks for a new release now and every few hours while `enabled`; sooner when asked.
+fn spawn_update_checker(jobs: mpsc::Sender<Job>, enabled: Arc<AtomicBool>, ctx: egui::Context) -> mpsc::Sender<()> {
+    let (ask_tx, ask_rx) = mpsc::channel::<()>();
+    std::thread::spawn(move || loop {
+        if enabled.load(Ordering::Relaxed) {
+            let found = update::check(&update_source(), env!("CARGO_PKG_VERSION"));
+            if jobs.send(Job::UpdateChecked(found)).is_err() {
+                return;
+            }
+            ctx.request_repaint();
+        }
+        match ask_rx.recv_timeout(UPDATE_EVERY) {
+            Ok(()) => while ask_rx.try_recv().is_ok() {},
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+    });
+    ask_tx
 }
 
 /// Reads a snapshot every 2 seconds, or sooner when asked.
@@ -122,8 +161,22 @@ struct App {
     /// pids we already tried to auto-inject (never retried automatically)
     auto_tried: HashSet<u32>,
     busy: HashSet<u32>,
+    /// games being reloaded: unloading, then injected again with this build
+    reloading: HashSet<u32>,
     jobs_tx: mpsc::Sender<Job>,
     jobs_rx: mpsc::Receiver<Job>,
+    /// the running exe (what an update replaces)
+    exe: Option<PathBuf>,
+    check_updates: Arc<AtomicBool>,
+    check_now: mpsc::Sender<()>,
+    /// a newer release
+    update: Option<update::Release>,
+    /// bytes downloaded while updating
+    downloading: Option<Arc<AtomicU64>>,
+    /// last check failed (shown on hover only: being offline is normal)
+    update_error: Option<String>,
+    /// release notes of the version just updated to, until dismissed
+    whats_new: Option<Vec<String>>,
 }
 
 impl App {
@@ -134,6 +187,9 @@ impl App {
         let settings = files::load_settings(&home);
         let (jobs_tx, jobs_rx) = mpsc::channel();
         let (refresh_tx, snap_rx) = spawn_refresher(home.clone(), cc.egui_ctx.clone());
+        let check_updates = Arc::new(AtomicBool::new(settings.check_updates));
+        let check_now = spawn_update_checker(jobs_tx.clone(), check_updates.clone(), cc.egui_ctx.clone());
+        let whats_new = update::whats_new(&home).map(|n| update::note_lines(&n));
         App {
             home,
             install,
@@ -154,8 +210,16 @@ impl App {
             first_seen: HashMap::new(),
             auto_tried: HashSet::new(),
             busy: HashSet::new(),
+            reloading: HashSet::new(),
             jobs_tx,
             jobs_rx,
+            exe: std::env::current_exe().ok(),
+            check_updates,
+            check_now,
+            update: None,
+            downloading: None,
+            update_error: None,
+            whats_new,
         }
     }
 
@@ -176,17 +240,103 @@ impl App {
             self.first_seen.entry(g.pid).or_insert(now);
         }
         let injected: HashSet<u32> = snap.games.iter().filter(|g| g.injected).map(|g| g.pid).collect();
+        // auto-inject is for games that never had Prism while the app watched: one unloaded by hand
+        // (or injected before an update restarted the app) stays unloaded
+        self.auto_tried.extend(injected.iter().copied());
         let before = self.unloading.len();
+        let done: Vec<u32> = self.unloading.iter().copied().filter(|pid| !injected.contains(pid)).collect();
         self.unloading.retain(|pid| injected.contains(pid));
         if self.unloading.len() < before && self.unloading.is_empty() {
             self.status = Some(("Unloaded".into(), true));
         }
+        self.reloading.retain(|pid| live.contains(pid));
+        let reload: Vec<u32> = done.into_iter().filter(|pid| self.reloading.remove(pid) && live.contains(pid)).collect();
         self.games = snap.games;
         self.plugins = snap.plugins;
         self.disabled = snap.disabled;
         self.schemas = snap.schemas;
         self.values = snap.values;
         self.log = snap.log;
+        for pid in reload {
+            self.inject(pid);
+        }
+    }
+
+    /// Unloads the older Prism in a game and injects this one once it's gone.
+    fn reload(&mut self, pid: u32) {
+        self.reloading.insert(pid);
+        self.unload(pid);
+        if !self.unloading.contains(&pid) {
+            self.reloading.remove(&pid);
+        }
+    }
+
+    /// Downloads the new release and puts it in place of this exe, on a background thread.
+    fn start_update(&mut self) {
+        let (Some(rel), Some(exe)) = (self.update.clone(), self.exe.clone()) else { return };
+        let progress = Arc::new(AtomicU64::new(0));
+        self.downloading = Some(progress.clone());
+        self.status = None;
+        let tx = self.jobs_tx.clone();
+        std::thread::spawn(move || {
+            let r = update::download(&rel, &exe, &progress).and_then(|new| update::swap(&exe, &new));
+            let _ = tx.send(Job::Updated(rel, r));
+        });
+    }
+
+    /// The update section at the top: what's new after an update, or the update on offer.
+    fn show_update(&mut self, ui: &mut egui::Ui) {
+        if let Some(lines) = &self.whats_new {
+            let mut dismiss = false;
+            card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("Updated to v{}", env!("CARGO_PKG_VERSION"))).strong().color(GOOD));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        dismiss = ui.small_button("OK").clicked();
+                    });
+                });
+                for l in lines {
+                    ui.label(format!("• {l}"));
+                }
+            });
+            if dismiss {
+                update::dismiss_whats_new(&self.home);
+                self.whats_new = None;
+            }
+            ui.add_space(6.0);
+        }
+        let Some(rel) = &self.update else { return };
+        let mut go = false;
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("Prism {} is available", rel.version)).strong().color(ACCENT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if self.downloading.is_none() {
+                        go = ui
+                            .add(egui::Button::new(RichText::new("Update").strong()).fill(ACCENT.linear_multiply(0.35)))
+                            .on_hover_text("Downloads it, then restarts the app")
+                            .clicked();
+                    }
+                });
+            });
+            if let Some(p) = &self.downloading {
+                let done = p.load(Ordering::Relaxed) as f32;
+                let total = rel.exe_size.max(1) as f32;
+                ui.add(egui::ProgressBar::new((done / total).min(1.0)).show_percentage());
+            }
+            let lines = update::note_lines(&rel.notes);
+            if !lines.is_empty() {
+                egui::CollapsingHeader::new("What's new").id_salt("update-notes").show(ui, |ui| {
+                    for l in &lines {
+                        ui.label(format!("• {l}"));
+                    }
+                });
+            }
+        });
+        if go {
+            self.start_update();
+        }
+        ui.add_space(6.0);
     }
 
     fn inject(&mut self, pid: u32) {
@@ -244,6 +394,28 @@ impl eframe::App for App {
                     });
                     self.refresh();
                 }
+                Job::UpdateChecked(r) => match r {
+                    Ok(found) => {
+                        self.update_error = None;
+                        // never swap the offer while it's downloading
+                        if self.downloading.is_none() {
+                            self.update = found;
+                        }
+                    }
+                    Err(e) => self.update_error = Some(e),
+                },
+                Job::Updated(rel, r) => match r {
+                    Ok(()) => {
+                        update::save_whats_new(&self.home, &rel.version, &rel.notes);
+                        if let Some(exe) = &self.exe {
+                            restart(exe);
+                        }
+                    }
+                    Err(e) => {
+                        self.downloading = None;
+                        self.status = Some((format!("Update failed: {e}"), false));
+                    }
+                },
             }
         }
         let mut fresh = false;
@@ -266,7 +438,13 @@ impl eframe::App for App {
                         Ok(i) => format!("v{} · {}", env!("CARGO_PKG_VERSION"), &i.build[..6]),
                         Err(_) => format!("v{}", env!("CARGO_PKG_VERSION")),
                     };
-                    ui.label(RichText::new(v).color(MUTED));
+                    let hover = match (&self.update, &self.update_error) {
+                        _ if !self.settings.check_updates => "Update checks are off".to_string(),
+                        (Some(r), _) => format!("Prism {} is available", r.version),
+                        (None, Some(e)) => e.clone(),
+                        (None, None) => "Up to date".to_string(),
+                    };
+                    ui.label(RichText::new(v).color(MUTED)).on_hover_text(hover);
                 });
             });
             ui.add_space(6.0);
@@ -290,17 +468,23 @@ impl eframe::App for App {
 
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
+                self.show_update(ui);
                 section(ui, "Games");
                 if self.games.is_empty() {
                     ui.label(RichText::new("No game running").color(MUTED));
                 }
-                let mut action: Option<(u32, bool)> = None;
+                let mut action: Option<(u32, GameAction)> = None;
+                let build = self.install.as_ref().ok().map(|i| i.build.as_str());
                 for g in &self.games {
+                    // injected with another build of Prism (from before an update)
+                    let older = g.injected && build.is_some() && g.build.is_some() && g.build.as_deref() != build;
                     card(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(&g.title).strong());
-                                let (txt, col) = if g.injected {
+                                let (txt, col) = if older {
+                                    ("Injected · older version", ACCENT)
+                                } else if g.injected {
                                     ("Injected", GOOD)
                                 } else {
                                     ("Not injected", MUTED)
@@ -310,11 +494,19 @@ impl eframe::App for App {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if self.busy.contains(&g.pid) {
+                                    if self.busy.contains(&g.pid) || self.reloading.contains(&g.pid) {
                                         ui.spinner();
                                     } else if g.injected {
                                         if ui.button("Unload").clicked() {
-                                            action = Some((g.pid, false));
+                                            action = Some((g.pid, GameAction::Unload));
+                                        }
+                                        if older
+                                            && ui
+                                                .add(egui::Button::new(RichText::new("Reload").strong()).fill(ACCENT.linear_multiply(0.35)))
+                                                .on_hover_text("Switches this game to the new version")
+                                                .clicked()
+                                        {
+                                            action = Some((g.pid, GameAction::Reload));
                                         }
                                     } else if ui
                                         .add_enabled(
@@ -324,7 +516,7 @@ impl eframe::App for App {
                                         )
                                         .clicked()
                                     {
-                                        action = Some((g.pid, true));
+                                        action = Some((g.pid, GameAction::Inject));
                                     }
                                 },
                             );
@@ -332,12 +524,22 @@ impl eframe::App for App {
                     });
                 }
                 match action {
-                    Some((pid, true)) => self.inject(pid),
-                    Some((pid, false)) => self.unload(pid),
+                    Some((pid, GameAction::Inject)) => self.inject(pid),
+                    Some((pid, GameAction::Unload)) => self.unload(pid),
+                    Some((pid, GameAction::Reload)) => self.reload(pid),
                     None => {}
                 }
                 let before = self.settings.clone();
                 ui.checkbox(&mut self.settings.auto_inject, "Auto-inject Lunar 1.8.9");
+                ui.checkbox(&mut self.settings.check_updates, "Check for updates");
+                if self.settings.check_updates != before.check_updates {
+                    self.check_updates.store(self.settings.check_updates, Ordering::Relaxed);
+                    if self.settings.check_updates {
+                        let _ = self.check_now.send(());
+                    } else if self.downloading.is_none() {
+                        self.update = None;
+                    }
+                }
                 if self.settings != before {
                     if let Err(e) = files::save_settings(&self.home, &self.settings) {
                         self.status = Some((format!("Couldn't save: {e}"), false));
@@ -499,6 +701,30 @@ impl eframe::App for App {
     }
 }
 
+enum GameAction {
+    Inject,
+    Unload,
+    Reload,
+}
+
+/// The single-instance mutex, closed before restarting so the new app can take it.
+#[cfg(windows)]
+static INSTANCE: std::sync::atomic::AtomicPtr<std::ffi::c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+/// Starts the just updated `exe` and exits this one. `exe` is the path read at start: asked now,
+/// the system may name the renamed old file instead.
+fn restart(exe: &std::path::Path) -> ! {
+    #[cfg(windows)]
+    {
+        let h = INSTANCE.swap(std::ptr::null_mut(), Ordering::SeqCst);
+        if !h.is_null() {
+            unsafe { windows_sys::Win32::Foundation::CloseHandle(h) };
+        }
+    }
+    let _ = std::process::Command::new(exe).spawn();
+    std::process::exit(0);
+}
+
 /// False when another Prism window is already open (that one is brought to the front instead).
 #[cfg(windows)]
 fn single_instance() -> bool {
@@ -509,6 +735,7 @@ fn single_instance() -> bool {
     // kept open for the life of the process
     let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
     if handle.is_null() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+        INSTANCE.store(handle, Ordering::SeqCst);
         return true;
     }
     let title: Vec<u16> = "Prism".encode_utf16().chain([0]).collect();

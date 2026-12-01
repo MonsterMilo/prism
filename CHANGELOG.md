@@ -1,0 +1,53 @@
+# Changelog
+
+Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
+Keep each line short and about what changes for players or plugin authors.
+
+## 0.11.0
+- The app updates itself: it checks for new versions and installs one with one click
+- After an update, the app shows what's new
+- A game still running an older Prism shows "Reload" to switch it to the new version
+- New "Check for updates" setting in the app (on by default)
+- Plugin API: `TickEvent` is now a new event each tick (`TickEvent.INSTANCE` is gone)
+
+## 0.10.1
+- `Player.npc()`: Hypixel's NPCs and bots no longer count as players, even while they're in the tab list
+
+## 0.10.0
+- Fixes from the first outside review, including an unload crash and plugin freezes
+- Plugins only see the `prism.api` packages
+- Plugin `onEnable`/`onDisable` never run on the game's thread
+
+## 0.9.0
+- Game data: inventory, all entities, block lookups, real vs fake players
+
+## 0.8.0
+- Game data: you, other players, tab list, sidebar
+
+## 0.7.0
+- Menu themes: Frost, Classic, Neon, Midnight, Cozy, Mono
+
+## 0.6.1
+- Menu key is read from the keyboard; the default is Right Ctrl (Lunar uses Right Shift)
+
+## 0.6.0
+- In-game menu (Right Ctrl or `/prism`)
+
+## 0.5.0
+- Plugin settings, in the app and in game
+- Turn plugins on and off
+
+## 0.4.0
+- Chat events and slash commands
+
+## 0.3.1
+- Server list pings no longer count as joins
+
+## 0.3.0
+- Packets: read, send, cancel; connect and disconnect events
+
+## 0.2.0
+- Game hooks: ticks, HUD and world drawing, keys, mouse
+
+## 0.1.0
+- Injector, desktop app, auto-inject, hot-reloading plugins
