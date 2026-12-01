@@ -1,0 +1,16 @@
+package net.minecraft.scoreboard;
+import java.util.*;
+public class Scoreboard {
+    public ScoreObjective sidebar;
+    public final Map<String, Integer> scores = new HashMap<>();
+    public final Map<String, ScorePlayerTeam> teams = new HashMap<>();
+    public ScoreObjective getObjectiveInDisplaySlot(int slot) { return slot == 1 ? sidebar : null; }
+    /** Lowest score first, like the game. */
+    public Collection<Score> getSortedScores(ScoreObjective o) {
+        List<Score> out = new ArrayList<>();
+        for (Map.Entry<String, Integer> e : scores.entrySet()) out.add(new Score(e.getKey(), e.getValue()));
+        out.sort(Comparator.comparingInt(Score::getScorePoints));
+        return out;
+    }
+    public ScorePlayerTeam getPlayersTeam(String name) { return teams.get(name); }
+}

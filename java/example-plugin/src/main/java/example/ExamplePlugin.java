@@ -11,10 +11,18 @@ import prism.api.event.RenderOverlayEvent;
 import prism.api.event.TickEvent;
 import prism.api.settings.Section;
 import prism.api.settings.Setting;
+import prism.api.game.LocalPlayer;
+import prism.api.game.Player;
+import prism.api.game.Team;
+import prism.api.game.World;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 /**
  * Says hello, counts ticks, draws a small label on the HUD, logs key presses, says which server
- * you joined, counts chat messages, adds a {@code /example} command and has a few settings.
+ * you joined, counts chat messages, adds {@code /example} and {@code /nearby} commands and has a few settings.
  */
 public class ExamplePlugin implements Plugin {
     private int ticks, messages;
@@ -73,5 +81,22 @@ public class ExamplePlugin implements Plugin {
                     call.reply("Hello, " + name + "! " + messages + " chat messages in " + (ticks / 20) + "s.");
                 })
                 .build());
+        ctx.commands().register("nearby", "Lists the players near you", call -> {
+            LocalPlayer me = ctx.game().player();
+            World world = ctx.game().world();
+            if (me == null || world == null) {
+                call.reply("You're not in a world.");
+                return;
+            }
+            List<Player> others = new ArrayList<>(world.players());
+            others.removeIf(p -> p.uuid().equals(me.uuid()));
+            others.sort(Comparator.comparingDouble(p -> p.distanceTo(me)));
+            if (others.isEmpty()) call.reply("Nobody nearby.");
+            for (Player p : others) {
+                Team t = p.team();
+                String code = t != null && t.color() != 0 ? "§" + t.color() : "§f";
+                call.reply(String.format("%s%s §7%.0f blocks, %.0f hp", code, p.name(), p.distanceTo(me), p.health()));
+            }
+        });
     }
 }

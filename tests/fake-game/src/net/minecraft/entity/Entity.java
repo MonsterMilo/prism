@@ -1,0 +1,15 @@
+package net.minecraft.entity;
+public class Entity {
+    private static int nextId = 100;
+    private final int entityId = nextId++;
+    protected java.util.UUID entityUniqueID = java.util.UUID.randomUUID();
+    public double posX, posY, posZ;
+    public float rotationYaw, rotationPitch;
+    public boolean onGround = true;
+    public boolean sneaking, sprinting, invisible;
+    public int getEntityId() { return entityId; }
+    public java.util.UUID getUniqueID() { return entityUniqueID; }
+    public boolean isSneaking() { return sneaking; }
+    public boolean isSprinting() { return sprinting; }
+    public boolean isInvisible() { return invisible; }
+}
