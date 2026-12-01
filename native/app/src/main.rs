@@ -1,12 +1,15 @@
 //! Prism desktop app: finds games, injects Prism (by hand or automatically into Lunar 1.8.9),
-//! lists plugins and shows the log.
+//! lists plugins (on/off and their settings) and shows the log.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod files;
+mod keys;
+mod settings_ui;
 
 use eframe::egui::{self, Color32, RichText};
 use prism_inject::GameProcess;
 use std::collections::{HashMap, HashSet};
+use serde_json::{Map, Value};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -39,6 +42,14 @@ struct App {
     settings: files::Settings,
     games: Vec<GameProcess>,
     plugins: Vec<files::PluginFile>,
+    /// plugin ids switched off
+    disabled: Vec<String>,
+    /// plugin id -> settings layout and values (from config\)
+    schemas: HashMap<String, Vec<files::SectionSchema>>,
+    values: HashMap<String, Map<String, Value>>,
+    /// plugins whose settings are open
+    expanded: HashSet<String>,
+    edit: settings_ui::EditState,
     log: String,
     status: Option<(String, bool)>,
     last_refresh: Instant,
@@ -64,6 +75,11 @@ impl App {
             settings,
             games: Vec::new(),
             plugins: Vec::new(),
+            disabled: Vec::new(),
+            schemas: HashMap::new(),
+            values: HashMap::new(),
+            expanded: HashSet::new(),
+            edit: Default::default(),
             log: String::new(),
             status: None,
             last_refresh: Instant::now() - Duration::from_secs(60),
@@ -86,6 +102,15 @@ impl App {
             self.first_seen.entry(g.pid).or_insert(now);
         }
         self.plugins = files::plugins(&self.home);
+        self.disabled = files::disabled(&self.home);
+        self.schemas.clear();
+        self.values.clear();
+        for id in self.plugins.iter().filter_map(|p| p.id.clone()) {
+            if let Some(s) = files::schema(&self.home, &id) {
+                self.values.insert(id.clone(), files::values(&self.home, &id));
+                self.schemas.insert(id, s);
+            }
+        }
         self.log = files::log_tail(&self.home, 200);
         self.last_refresh = now;
     }
@@ -249,22 +274,84 @@ impl eframe::App for App {
                             .color(MUTED),
                     );
                 }
+                let game_running = self.games.iter().any(|g| g.injected);
+                let mut actions = Vec::new();
+                let mut toggles: Vec<(String, bool)> = Vec::new();
+                let mut open: Option<String> = None;
                 for p in &self.plugins {
+                    let id = p.id.clone().unwrap_or_default();
+                    let enabled = !self.disabled.contains(&id);
+                    let schema = self.schemas.get(&id);
                     card(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(&p.name).strong())
+                            if p.id.is_some() {
+                                let mut on = enabled;
+                                if settings_ui::switch(ui, &mut on)
+                                    .on_hover_text(if on { "On: click to turn off" } else { "Off: click to turn on" })
+                                    .changed()
+                                {
+                                    toggles.push((id.clone(), on));
+                                }
+                            }
+                            let name = RichText::new(&p.name).strong();
+                            ui.label(if enabled { name } else { name.color(MUTED) })
                                 .on_hover_text(&p.file);
                             ui.label(RichText::new(&p.version).color(MUTED));
-                            if let Some(e) = &p.error {
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if let Some(e) = &p.error {
                                         ui.label(RichText::new(e).color(BAD).small());
-                                    },
-                                );
-                            }
+                                    } else if schema.is_some() {
+                                        let shown = self.expanded.contains(&id);
+                                        if ui.small_button(if shown { "Hide settings" } else { "Settings" }).clicked() {
+                                            open = Some(id.clone());
+                                        }
+                                    }
+                                },
+                            );
                         });
+                        if let (Some(sections), true) = (schema, self.expanded.contains(&id)) {
+                            ui.separator();
+                            let empty = Map::new();
+                            let values = self.values.get(&id).unwrap_or(&empty);
+                            actions.extend(settings_ui::show(ui, &mut self.edit, &id, sections, values, game_running));
+                        }
                     });
+                }
+                if let Some(id) = open {
+                    if !self.expanded.remove(&id) {
+                        self.expanded.insert(id);
+                    }
+                }
+                for (id, on) in toggles {
+                    match files::set_enabled(&self.home, &id, on) {
+                        Ok(()) => {
+                            self.disabled.retain(|x| x != &id);
+                            if !on {
+                                self.disabled.push(id);
+                            }
+                        }
+                        Err(e) => self.status = Some((format!("Couldn't save: {e}"), false)),
+                    }
+                }
+                for a in actions {
+                    match a {
+                        settings_ui::Action::Save { id, key, value } => {
+                            match files::save_value(&self.home, &id, &key, value.clone()) {
+                                Ok(()) => {
+                                    self.values.entry(id).or_default().insert(key, value);
+                                }
+                                Err(e) => self.status = Some((format!("Couldn't save: {e}"), false)),
+                            }
+                        }
+                        settings_ui::Action::Press { id, key, label } => {
+                            self.status = Some(match files::press(&self.home, &id, &key) {
+                                Ok(()) => (format!("Pressed {label}"), true),
+                                Err(e) => (format!("Couldn't press {label}: {e}"), false),
+                            });
+                        }
+                    }
                 }
 
                 ui.add_space(10.0);

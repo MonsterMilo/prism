@@ -5,12 +5,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Supplier;
 
 import prism.api.Commands;
 import prism.api.Game;
 import prism.api.Logger;
-import prism.api.PluginInfo;
 import prism.api.Subscription;
 import prism.api.command.Command;
 import prism.api.command.CommandCall;
@@ -42,34 +40,12 @@ final class CommandRegistry {
     private final Game game;
     private final Logger log = CoreLog.forSource("commands");
 
-    CommandRegistry(Game game, Supplier<List<PluginInfo>> plugins, String version) {
+    CommandRegistry(Game game) {
         this.game = game;
-        Owned prism = owned("prism", "Prism");
-        prism.register(Command.builder("prism")
-                .description("Prism itself")
-                .usage("[help|plugins|version]")
-                .executes(call -> {
-                    String sub = call.args().isEmpty() ? "help" : call.args().get(0).toLowerCase(Locale.ROOT);
-                    switch (sub) {
-                        case "help": help(call); break;
-                        case "plugins": {
-                            List<PluginInfo> list = plugins.get();
-                            StringBuilder sb = new StringBuilder("Plugins (" + list.size() + ")");
-                            for (int i = 0; i < list.size(); i++) {
-                                PluginInfo p = list.get(i);
-                                sb.append(i == 0 ? ": " : "§f, ").append("§f").append(p.name()).append(" §7").append(p.version());
-                            }
-                            call.reply(sb.toString());
-                            break;
-                        }
-                        case "version": call.reply("Prism " + version + " §7(" + game.mappings() + " names)"); break;
-                        default: throw CommandException.usage();
-                    }
-                })
-                .build());
     }
 
-    private void help(CommandCall call) {
+    /** Lists every command in chat. */
+    void help(CommandCall call) {
         call.reply("Commands:");
         for (Entry e : entries) {
             Command c = e.command;
