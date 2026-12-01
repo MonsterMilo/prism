@@ -30,6 +30,8 @@ public final class GL11 {
     public static void glDeleteTextures(int texture) { System.out.println("GL delete texture " + texture); }
     public static void glPixelStorei(int pname, int param) {}
     public static void glTexParameteri(int target, int pname, int param) {}
+    public static void glCopyTexImage2D(int target, int level, int internalformat, int x, int y, int width, int height, int border) {}
+    public static void glTexEnvf(int target, int pname, float param) {}
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height, int border,
                                     int format, int type, ByteBuffer pixels) {}
 }

@@ -14,15 +14,17 @@ final class MenuService implements MenuModel {
     private final PluginManager plugins;
     private final PluginSettings core;
     private final prism.api.settings.Setting<Integer> menuKey, opacity;
+    private final prism.api.settings.Setting<String> theme;
     private final Menus menus;
     private final Logger log = CoreLog.forSource("menu");
 
     MenuService(PluginManager plugins, PluginSettings core, prism.api.settings.Setting<Integer> menuKey,
-                prism.api.settings.Setting<Integer> opacity, String mappings, Class<?> minecraftClass) {
+                prism.api.settings.Setting<Integer> opacity, prism.api.settings.Setting<String> theme, String mappings, Class<?> minecraftClass) {
         this.plugins = plugins;
         this.core = core;
         this.menuKey = menuKey;
         this.opacity = opacity;
+        this.theme = theme;
         this.menus = new Menus(this, mappings, minecraftClass, log);
     }
 
@@ -89,6 +91,7 @@ final class MenuService implements MenuModel {
     @Override public String version() { return Prism.VERSION; }
     @Override public int menuKey() { return menuKey.get(); }
     @Override public float opacity() { return opacity.get() / 100f; }
+    @Override public String theme() { return theme.get(); }
 
     @Override
     public List<Page> pages() {

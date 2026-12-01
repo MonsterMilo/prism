@@ -112,7 +112,7 @@ Prism patches a few game methods to raise its events:
 | `config\<id>.json` | core, app | setting values, `{"section.key": value}` (colours `"#AARRGGBB"`, choices by name) |
 | `config\<id>.schema.json` | core | sections and settings (type, label, default, range, options) so the app can show them while the game is closed |
 | `config\actions\<id>@<key>` | app | a button press; the core runs it and deletes the file |
-| `config\prism.settings.json` (+ `.schema.json`) | core, app | Prism's own settings (menu key, menu opacity, plugin messages); buttons as `prism.settings@<key>` |
+| `config\prism.settings.json` (+ `.schema.json`) | core, app | Prism's own settings (menu key, theme, menu opacity, plugin messages); buttons as `prism.settings@<key>` |
 
 - Every write is atomic (temp file, then rename). The core polls once a second: values the app
   changed are loaded (listeners fire on the client thread), dirty values are saved, the disabled
@@ -133,6 +133,10 @@ Prism patches a few game methods to raise its events:
   GlStateManager cache stays right. `Paint` draws anti-aliased (feathered) rounded shapes at the real
   pixel scale; `Text` rasterises Inter with Java2D into a texture per pixel size, so text stays sharp
   at every GUI scale.
+- Themes (`Theme`): one layout, six colour palettes (Frost is the default), picked by the core
+  setting `menu.theme`. The window is frosted glass: `Paint.blurBehind` copies the screen into a
+  mipmapped texture and draws it from a smaller mip level at nine offsets (GL 1.4, no shaders), then
+  the theme's see-through colours go on top. If the driver can't, the menu just skips the blur.
 - Pages: Prism's own settings, then one per plugin (switch in the header, settings in cards). Rows are
   built from the same `Settings` objects the app reads from the schema files.
 - Tests: `-Dprism.menu.debug=true` logs every clickable rectangle when the layout changes; `tests/run.sh`

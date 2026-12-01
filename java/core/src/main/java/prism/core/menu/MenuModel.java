@@ -16,6 +16,9 @@ public interface MenuModel {
     /** Background opacity, 0..1. */
     float opacity();
 
+    /** The colour theme's name (see {@link Theme}). */
+    default String theme() { return "Frost"; }
+
     interface Page {
         String id();
 

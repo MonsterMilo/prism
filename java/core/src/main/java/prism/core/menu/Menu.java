@@ -15,12 +15,11 @@ import prism.api.settings.Settings;
  * Changes apply and save at once. Runs on the client thread only (it's driven by the screen).
  */
 public final class Menu {
-    // colours (ARGB)
-    static final int BG = 0xFF17141F, SIDEBAR = 0xFF110F18, CARD = 0xFF211D2C, CARD_HOVER = 0xFF282336;
-    static final int TEXT = 0xFFEDEAF5, MUTED = 0xFF9A94A8, FAINT = 0xFF5E586C, ACCENT = 0xFFB37DFF;
-    static final int ACCENT_DIM = 0xFF3B2D57, GOOD = 0xFF6DD68C, BAD = 0xFFFF6B6B, TRACK = 0xFF3A3548;
-    static final int PINK = 0xFFFF7AD9, PURPLE = 0xFF9B6BFF, CYAN = 0xFF4FD1FF;
     static final float TITLE = 12f, BODY = 7.5f, SMALL = 6.2f;
+    // corner radii (GUI units): window, card, controls and sidebar items
+    private static final float R_WIN = 10, R_CARD = 7, R_CTRL = 5;
+    /** The current theme's colours; set at the start of every frame. */
+    private Theme T = Theme.FROST;
     private static final int[] PALETTE = {
         0xFFFFFFFF, 0xFFB37DFF, 0xFFFF7AD9, 0xFF4FD1FF, 0xFF6DD68C, 0xFFFFD166,
         0xFFFF9F43, 0xFFFF6B6B, 0xFF55FFFF, 0xFFAAAAAA, 0xFF555555, 0xFF000000,
@@ -137,17 +136,22 @@ public final class Menu {
     }
 
     private void drawAll(int W, int H) {
+        T = Theme.named(model.theme());
         float opacity = model.opacity();
-        Paint.rect(0, 0, W, H, 0x55000000);
+        Paint.rect(0, 0, W, H, T.dim);
         float ww = clamp(W * 0.8f, 300, 520), wh = clamp(H * 0.84f, 190, 320);
         float rise = (1 - Paint.fade) * 6;
         float wx = Math.round((W - ww) / 2), wy = Math.round((H - wh) / 2 + rise);
         float sw = Math.round(clamp(ww * 0.27f, 96, 140));
 
-        Paint.round(wx, wy, ww, wh, 8, Paint.alpha(BG, opacity));
-        Paint.round(wx, wy, sw, wh, 8, Paint.alpha(SIDEBAR, opacity));
-        Paint.rect(wx + sw - 8, wy, 8, wh, Paint.alpha(SIDEBAR, opacity));
-        Paint.hGradient(wx + 10, wy, ww - 20, Math.max(Paint.pixel, 0.75f), PINK, PURPLE, CYAN);
+        if (T.shadow != 0) Paint.shadow(wx, wy, ww, wh, R_WIN, 18, 4, T.shadow);
+        if (T.glow != 0) Paint.shadow(wx, wy, ww, wh, R_WIN, 8, Paint.alpha(T.glow, 0.3f));
+        Paint.blurBehind(wx, wy, ww, wh, R_WIN);
+        Paint.round(wx, wy, ww, wh, R_WIN, Paint.alpha(T.window, opacity));
+        Paint.round(wx, wy, sw, wh, R_WIN, 0, 0, R_WIN, Paint.alpha(T.sidebar, opacity));
+        Paint.rect(wx + sw, wy, Paint.pixel, wh, T.light ? 0x140F1A2A : 0x14FFFFFF);
+        if (T.border != 0) Paint.ring(wx, wy, ww, wh, R_WIN, Math.max(Paint.pixel, 0.5f), T.border);
+        if (T.topLine != null) Paint.hGradient(wx + 12, wy, ww - 24, Math.max(Paint.pixel, 0.75f), T.topLine);
 
         List<MenuModel.Page> pages = model.pages();
         MenuModel.Page page = null;
@@ -163,25 +167,32 @@ public final class Menu {
     }
 
     private void drawSidebar(List<MenuModel.Page> pages, float x, float y, float w, float h) {
-        Paint.gem(x + 15, y + 19, 11);
-        Text.draw("Prism", x + 25, y + 10, 9.5f, TEXT, true);
-        Text.draw("v" + model.version(), x + 25, y + 21, SMALL, MUTED, false);
+        Paint.gem(x + 15, y + 19, 11, T.gem != null ? T.gem : new int[] {T.accent, T.accent, T.accent, T.accent});
+        Text.draw("Prism", x + 25, y + 10, 9.5f, T.text, true);
+        Text.draw("v" + model.version(), x + 25, y + 21, SMALL, T.muted, false);
         float iy = y + 38;
         float listBottom = y + h - 20;
         for (MenuModel.Page p : pages) {
             if (iy + 16 > listBottom) break;
             boolean sel = p.id().equals(selected);
             boolean hov = hover(x + 6, iy, w - 12, 16);
-            if (sel || hov) Paint.round(x + 6, iy, w - 12, 16, 4, sel ? ACCENT_DIM : 0xFF1C1926);
-            int dot = p.error() != null ? BAD : !p.enabled() ? FAINT : p.toggleable() ? GOOD : ACCENT;
+            if (sel) {
+                if (T.light && T.shadow != 0) Paint.shadow(x + 6, iy, w - 12, 16, R_CTRL, 3, 0.5f, Paint.alpha(T.shadow, 0.6f));
+                if (T.glow != 0) Paint.shadow(x + 6, iy, w - 12, 16, R_CTRL, 4, Paint.alpha(T.glow, 0.35f));
+                Paint.round(x + 6, iy, w - 12, 16, R_CTRL, T.navActive);
+                if (T.navActiveBorder != 0) Paint.ring(x + 6, iy, w - 12, 16, R_CTRL, Math.max(Paint.pixel, 0.5f), T.navActiveBorder);
+            } else if (hov) {
+                Paint.round(x + 6, iy, w - 12, 16, R_CTRL, T.navHover);
+            }
+            int dot = p.error() != null ? T.bad : !p.enabled() ? T.faint : p.toggleable() ? T.good : T.accent;
             Paint.circle(x + 13, iy + 8, 1.8f, dot);
             Text.draw(Text.fit(p.title(), w - 30, BODY, sel), x + 19, iy + (16 - Text.height(BODY)) / 2, BODY,
-                    sel ? TEXT : (p.enabled() ? 0xFFCFCADB : MUTED), sel);
+                    sel ? T.navActiveText : (p.enabled() ? T.navText : T.muted), sel);
             String id = p.id();
             hit("page:" + id, x + 6, iy, w - 12, 16, () -> select(id));
             iy += 17;
         }
-        Text.draw("Esc to close", x + 10, y + h - 14, SMALL, FAINT, false);
+        Text.draw("Esc to close", x + 10, y + h - 14, SMALL, T.faint, false);
     }
 
     private void select(String id) {
@@ -194,10 +205,10 @@ public final class Menu {
 
     private void drawPage(MenuModel.Page page, float x, float y, float w, float h) {
         // header
-        Text.draw(Text.fit(page.title(), w - 40, TITLE, true), x, y, TITLE, TEXT, true);
+        Text.draw(Text.fit(page.title(), w - 40, TITLE, true), x, y, TITLE, T.text, true);
         float sub = y + Text.height(TITLE) + 1;
         String subtitle = page.subtitle() == null ? "" : page.subtitle();
-        if (!subtitle.isEmpty()) Text.draw(Text.fit(subtitle, w - 40, SMALL + 0.6f, false), x, sub, SMALL + 0.6f, MUTED, false);
+        if (!subtitle.isEmpty()) Text.draw(Text.fit(subtitle, w - 40, SMALL + 0.6f, false), x, sub, SMALL + 0.6f, T.muted, false);
         if (page.toggleable()) {
             boolean on = page.enabled();
             float sx = x + w - 20, sy = y + 3;
@@ -209,11 +220,12 @@ public final class Menu {
         float bodyH = h - (top - y) - footer;
 
         // footer
-        Text.draw("Saves instantly", x, y + h - 11, SMALL, FAINT, false);
+        Text.draw("Saves instantly", x, y + h - 11, SMALL, T.faint, false);
         float dw = 34, dx = x + w - dw, dy = y + h - 14;
         boolean dh = hover(dx, dy, dw, 13);
-        Paint.round(dx, dy, dw, 13, 4, dh ? 0xFFC293FF : ACCENT);
-        Text.draw("Done", dx + (dw - Text.width("Done", BODY, true)) / 2, dy + (13 - Text.height(BODY)) / 2, BODY, 0xFF1A1426, true);
+        if (T.glow != 0) Paint.shadow(dx, dy, dw, 13, R_CTRL, 5, Paint.alpha(T.glow, 0.45f));
+        Paint.round(dx, dy, dw, 13, R_CTRL, dh ? T.accentHover : T.accent);
+        Text.draw("Done", dx + (dw - Text.width("Done", BODY, true)) / 2, dy + (13 - Text.height(BODY)) / 2, BODY, T.accentText, true);
         hit("done", dx, dy, dw, 13, this::close);
 
         // body
@@ -242,9 +254,11 @@ public final class Menu {
             float headH = 12 + (desc.isEmpty() ? 0 : 8);
             float cardH = headH + 4;
             for (Setting<?> s : items) cardH += rowHeight(s);
-            Paint.round(x, cy, w, cardH, 6, CARD);
-            Text.draw(sec.label(), x + 8, cy + 6, BODY, ACCENT, true);
-            if (!desc.isEmpty()) Text.draw(Text.fit(desc, w - 16, SMALL, false), x + 8, cy + 15, SMALL, MUTED, false);
+            if (T.light && T.shadow != 0) Paint.shadow(x, cy, w, cardH, R_CARD, 4, 1, Paint.alpha(T.shadow, 0.35f));
+            Paint.round(x, cy, w, cardH, R_CARD, T.card);
+            if (T.cardBorder != 0) Paint.ring(x, cy, w, cardH, R_CARD, Math.max(Paint.pixel, 0.5f), T.cardBorder);
+            Text.draw(sec.label().toUpperCase(Locale.ROOT), x + 8, cy + 6.5f, SMALL, T.section, true);
+            if (!desc.isEmpty()) Text.draw(Text.fit(desc, w - 16, SMALL, false), x + 8, cy + 15, SMALL, T.muted, false);
             float ry = cy + headH + 2;
             for (Setting<?> s : items) {
                 float rh = rowHeight(s);
@@ -261,7 +275,7 @@ public final class Menu {
         if (maxScroll > 0) {   // scroll bar
             float barH = Math.max(14, bodyH * bodyH / (bodyH + maxScroll));
             float barY = top + (bodyH - barH) * (scroll / maxScroll);
-            Paint.round(x + w + 3, barY, 2, barH, 1, 0x66FFFFFF);
+            Paint.round(x + w + 3, barY, 2, barH, 1, T.light ? 0x40000000 : 0x66FFFFFF);
         }
         bodyTop = top;
         bodyBottom = top + bodyH;
@@ -272,7 +286,7 @@ public final class Menu {
     private float bodyTop, bodyBottom, bodyX, bodyW;
 
     private void message(String text, float x, float y, float w) {
-        Text.draw(Text.fit(text, w, BODY, false), x, y + 4, BODY, MUTED, false);
+        Text.draw(Text.fit(text, w, BODY, false), x, y + 4, BODY, T.muted, false);
     }
 
     private static float rowHeight(Setting<?> s) { return s.description().isEmpty() ? 17 : 24; }
@@ -281,13 +295,13 @@ public final class Menu {
                          float clipTop, float clipH) {
         String id = page.id() + "/" + s.key();
         boolean rowHover = hover(x + 3, y, w - 6, h) && mouseY >= clipTop && mouseY < clipTop + clipH;
-        if (rowHover) Paint.round(x + 3, y, w - 6, h, 4, CARD_HOVER);
+        if (rowHover) Paint.round(x + 3, y, w - 6, h, R_CTRL, T.rowHover);
         // a switch is small: its label and description may use the rest of the row
         float labelW = s.type() == SettingType.TOGGLE ? w - 52 : w * 0.5f;
         float ly = y + (s.description().isEmpty() ? (h - Text.height(BODY)) / 2 : 4);
-        Text.draw(Text.fit(s.label(), labelW, BODY, false), x + 8, ly, BODY, TEXT, false);
+        Text.draw(Text.fit(s.label(), labelW, BODY, false), x + 8, ly, BODY, T.text, false);
         if (!s.description().isEmpty()) {
-            Text.draw(Text.fit(s.description(), labelW, SMALL, false), x + 8, ly + Text.height(BODY), SMALL, MUTED, false);
+            Text.draw(Text.fit(s.description(), labelW, SMALL, false), x + 8, ly + Text.height(BODY), SMALL, T.muted, false);
         }
         float right = x + w - 8, cy = y + h / 2;
         boolean clickable = visible;
@@ -307,8 +321,8 @@ public final class Menu {
             case BUTTON: {
                 float bw = Text.width(s.label(), BODY, true) + 14;
                 boolean bh = hover(right - bw, cy - 6.5f, bw, 13);
-                Paint.round(right - bw, cy - 6.5f, bw, 13, 4, bh ? 0xFF4A3970 : ACCENT_DIM);
-                Text.draw(s.label(), right - bw + 7, cy - Text.height(BODY) / 2, BODY, TEXT, true);
+                control(right - bw, cy - 6.5f, bw, 13, bh ? T.ctrlHover : T.ctrl);
+                Text.draw(s.label(), right - bw + 7, cy - Text.height(BODY) / 2, BODY, T.text, true);
                 String key = s.key();
                 if (clickable) hit(id, right - bw, cy - 6.5f, bw, 13, () -> page.press(key));
                 break;
@@ -318,8 +332,17 @@ public final class Menu {
     }
 
     private void drawSwitch(float x, float y, boolean on) {
-        Paint.round(x, y, 18, 10, 5, on ? ACCENT : TRACK);
-        Paint.circle(on ? x + 13 : x + 5, y + 5, 3.6f, 0xFFFFFFFF);
+        if (on && T.glow != 0) Paint.shadow(x, y, 18, 10, 5, 4, Paint.alpha(T.glow, 0.45f));
+        Paint.round(x, y, 18, 10, 5, on ? T.accent : T.track);
+        float kx = on ? x + 13 : x + 5;
+        if (T.light) Paint.shadow(kx - 3.6f, y + 1.4f, 7.2f, 7.2f, 3.6f, 1.2f, 0.6f, 0x33000000);
+        Paint.circle(kx, y + 5, 3.6f, on ? T.knob : T.knobOff);
+    }
+
+    /** A control's background: fill plus the theme's thin border. */
+    private void control(float x, float y, float w, float h, int fill) {
+        Paint.round(x, y, w, h, R_CTRL, fill);
+        if (T.ctrlBorder != 0) Paint.ring(x, y, w, h, R_CTRL, Math.max(Paint.pixel, 0.5f), T.ctrlBorder);
     }
 
     private void drawSlider(String id, Setting<?> s, float right, float cy, boolean clickable) {
@@ -327,12 +350,16 @@ public final class Menu {
         String val = s.get() instanceof Integer ? String.valueOf(s.get()) : trimNumber(v, s.step());
         float valW = 26, tw = 84, tx = right - valW - tw - 4;
         double t = s.max() > s.min() ? (v - s.min()) / (s.max() - s.min()) : 0;
-        Paint.round(tx, cy - 1.5f, tw, 3, 1.5f, TRACK);
-        Paint.roundGradient(tx, cy - 1.5f, (float) (tw * t), 3, 1.5f, PURPLE, CYAN);
+        Paint.round(tx, cy - 1.5f, tw, 3, 1.5f, T.track);
+        if (T.topLine != null) Paint.roundGradient(tx, cy - 1.5f, (float) (tw * t), 3, 1.5f, T.topLine[1], T.topLine[2]);
+        else Paint.round(tx, cy - 1.5f, (float) (tw * t), 3, 1.5f, T.accent);
         float kx = tx + (float) (tw * t);
         boolean active = dragging != null && id.equals(dragging.id);
-        Paint.circle(kx, cy, active ? 4.6f : 4f, 0xFFFFFFFF);
-        Text.draw(val, right - Text.width(val, BODY, false), cy - Text.height(BODY) / 2, BODY, TEXT, false);
+        float kr = active ? 4.6f : 4f;
+        if (T.light) Paint.shadow(kx - kr, cy - kr, kr * 2, kr * 2, kr, 1.5f, 0.6f, 0x38000000);
+        if (T.glow != 0) Paint.shadow(kx - kr, cy - kr, kr * 2, kr * 2, kr, 3, Paint.alpha(T.glow, 0.5f));
+        Paint.circle(kx, cy, kr, 0xFFFFFFFF);
+        Text.draw(val, right - Text.width(val, BODY, false), cy - Text.height(BODY) / 2, BODY, T.text, false);
         if (clickable) {
             Hit h = hit(id, tx - 4, cy - 6, tw + 8, 12, null);
             h.slider = s;
@@ -368,14 +395,14 @@ public final class Menu {
         String key = s.key();
         if (opts.size() <= 4 && right - total >= minX) {   // segmented control
             float x = right - total, h = 13;
-            Paint.round(x, cy - h / 2, total, h, 5, 0xFF16131E);
+            control(x, cy - h / 2, total, h, T.ctrl);
             float ix = x + 2;
             for (int i = 0; i < opts.size(); i++) {
                 float iw = Text.width(labels.get(i), BODY, false) + 10;
                 boolean on = i == sel;
-                if (on) Paint.round(ix, cy - h / 2 + 1.5f, iw, h - 3, 4, ACCENT);
-                else if (hover(ix, cy - h / 2, iw, h)) Paint.round(ix, cy - h / 2 + 1.5f, iw, h - 3, 4, 0xFF2A2538);
-                Text.draw(labels.get(i), ix + 5, cy - Text.height(BODY) / 2, BODY, on ? 0xFF1A1426 : MUTED, on);
+                if (on) Paint.round(ix, cy - h / 2 + 1.5f, iw, h - 3, R_CTRL - 1, T.accent);
+                else if (hover(ix, cy - h / 2, iw, h)) Paint.round(ix, cy - h / 2 + 1.5f, iw, h - 3, R_CTRL - 1, T.ctrlHover);
+                Text.draw(labels.get(i), ix + 5, cy - Text.height(BODY) / 2, BODY, on ? T.accentText : T.muted, on);
                 String opt = opts.get(i);
                 if (clickable) hit(id + "#" + opt, ix, cy - h / 2, iw, h, () -> page.setText(key, opt));
                 ix += iw;
@@ -384,8 +411,8 @@ public final class Menu {
             String label = "< " + labels.get(sel) + " >";
             float bw = Text.width(label, BODY, false) + 12;
             boolean bh = hover(right - bw, cy - 6.5f, bw, 13);
-            Paint.round(right - bw, cy - 6.5f, bw, 13, 4, bh ? 0xFF2A2538 : 0xFF16131E);
-            Text.draw(label, right - bw + 6, cy - Text.height(BODY) / 2, BODY, TEXT, false);
+            control(right - bw, cy - 6.5f, bw, 13, bh ? T.ctrlHover : T.ctrl);
+            Text.draw(label, right - bw + 6, cy - Text.height(BODY) / 2, BODY, T.text, false);
             String next = opts.get((sel + 1) % opts.size());
             if (clickable) hit(id, right - bw, cy - 6.5f, bw, 13, () -> page.setText(key, next));
             prevChoice.put(id, () -> page.setText(key, opts.get((sel - 1 + opts.size()) % opts.size())));
@@ -397,15 +424,16 @@ public final class Menu {
     private void drawTextField(String id, Setting<?> s, float right, float cy, boolean clickable) {
         float fw = 100, fh = 13, fx = right - fw;
         boolean editing = id.equals(focused);
-        Paint.round(fx, cy - fh / 2, fw, fh, 4, editing ? ACCENT : 0xFF3A3548);
-        Paint.round(fx + 0.75f, cy - fh / 2 + 0.75f, fw - 1.5f, fh - 1.5f, 3.5f, 0xFF16131E);
+        Paint.round(fx, cy - fh / 2, fw, fh, R_CTRL, T.ctrl);
+        int edge = editing ? T.accent : T.ctrlBorder != 0 ? T.ctrlBorder : T.track;
+        Paint.ring(fx, cy - fh / 2, fw, fh, R_CTRL, editing ? 0.75f : Math.max(Paint.pixel, 0.5f), edge);
         String shown = editing ? typed.toString() : String.valueOf(s.get());
         float maxW = fw - 10;
         String visible = shown;
         while (Text.width(visible, BODY, false) > maxW && visible.length() > 0) visible = visible.substring(1);
-        float tw = Text.draw(visible, fx + 5, cy - Text.height(BODY) / 2, BODY, TEXT, false);
+        float tw = Text.draw(visible, fx + 5, cy - Text.height(BODY) / 2, BODY, T.text, false);
         if (editing && (System.nanoTime() / 500_000_000L) % 2 == 0) {
-            Paint.rect(fx + 5 + tw + 0.5f, cy - 4, Math.max(Paint.pixel, 0.6f), 8, TEXT);
+            Paint.rect(fx + 5 + tw + 0.5f, cy - 4, Math.max(Paint.pixel, 0.6f), 8, T.text);
         }
         if (clickable) hit(id, fx, cy - fh / 2, fw, fh, () -> {
             if (!id.equals(focused)) {
@@ -437,9 +465,10 @@ public final class Menu {
         boolean waiting = id.equals(capturing);
         String label = waiting ? "Press a key" : Keys.name((Integer) s.get());
         float bw = Math.max(40, Text.width(label, BODY, false) + 14);
-        Paint.round(right - bw, cy - 6.5f, bw, 13, 4, waiting ? ACCENT : (hover(right - bw, cy - 6.5f, bw, 13) ? 0xFF2A2538 : 0xFF16131E));
+        if (waiting) Paint.round(right - bw, cy - 6.5f, bw, 13, R_CTRL, T.accent);
+        else control(right - bw, cy - 6.5f, bw, 13, hover(right - bw, cy - 6.5f, bw, 13) ? T.ctrlHover : T.ctrl);
         Text.draw(label, right - bw + (bw - Text.width(label, BODY, false)) / 2, cy - Text.height(BODY) / 2, BODY,
-                waiting ? 0xFF1A1426 : TEXT, waiting);
+                waiting ? T.accentText : T.text, waiting);
         if (clickable) hit(id, right - bw, cy - 6.5f, bw, 13, () -> {
             commitText();
             capturing = id.equals(capturing) ? null : id;
@@ -452,8 +481,8 @@ public final class Menu {
     private void drawColor(String id, Setting<?> s, float right, float cy, boolean clickable) {
         int argb = (Integer) s.get();
         float sw = 20, sh = 11, sx = right - sw;
-        Paint.round(sx, cy - sh / 2, sw, sh, 3, 0xFF3A3548);
-        Paint.round(sx + 1, cy - sh / 2 + 1, sw - 2, sh - 2, 2.5f, argb | 0xFF000000);
+        Paint.round(sx, cy - sh / 2, sw, sh, 3.5f, argb | 0xFF000000);
+        Paint.ring(sx, cy - sh / 2, sw, sh, 3.5f, Math.max(Paint.pixel, 0.5f), T.light ? 0x33000000 : 0x40FFFFFF);
         if (clickable) hit(id, sx, cy - sh / 2, sw, sh, () -> {
             colorOpen = id.equals(colorOpen) ? null : id;
             paletteSetting = s;
@@ -473,14 +502,16 @@ public final class Menu {
         int cols = 6, cell = 12;
         float pw = cols * cell + 6, ph = (PALETTE.length / cols) * cell + 6;
         float px = paletteX - pw, py = paletteY;
-        Paint.round(px, py, pw, ph, 5, 0xFF0E0C14);
+        if (T.shadow != 0) Paint.shadow(px, py, pw, ph, R_CTRL, 6, 1, T.shadow);
+        Paint.round(px, py, pw, ph, R_CTRL, T.light ? 0xFFFFFFFF : 0xFF0E0C14);
+        if (T.border != 0) Paint.ring(px, py, pw, ph, R_CTRL, Math.max(Paint.pixel, 0.5f), T.border);
         Setting<Integer> s = (Setting<Integer>) paletteSetting;
         int alphaBits = s.get() & 0xFF000000;
         for (int i = 0; i < PALETTE.length; i++) {
             float cx = px + 3 + (i % cols) * cell, cy = py + 3 + (i / cols) * cell;
             int c = PALETTE[i];
             boolean cur = (s.get() & 0xFFFFFF) == (c & 0xFFFFFF);
-            if (cur) Paint.round(cx, cy, cell, cell, 3, ACCENT);
+            if (cur) Paint.round(cx, cy, cell, cell, 3, T.accent);
             Paint.round(cx + 1.5f, cy + 1.5f, cell - 3, cell - 3, 2, c);
             int pick = alphaBits == 0 ? c : (alphaBits | (c & 0xFFFFFF));
             hit(colorOpen + "#" + Integer.toHexString(c), cx, cy, cell, cell, () -> {

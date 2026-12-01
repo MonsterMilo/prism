@@ -6,6 +6,9 @@ import prism.api.Logger;
 public final class Menus {
     private final Menu menu;
 
+    /** The theme names, for the Theme setting; the first is the default. */
+    public static String[] themes() { return Theme.names(); }
+
     public Menus(MenuModel model, String mappings, Class<?> minecraftClass, Logger log) {
         this.menu = new Menu(model, new ScreenFactory(mappings, minecraftClass), log);
     }
@@ -22,5 +25,6 @@ public final class Menus {
         if (minecraft != null && menu.isOpen(minecraft)) menu.close();
         MenuBridge.detach();
         Text.dispose();
+        Paint.dispose();
     }
 }

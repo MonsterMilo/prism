@@ -158,6 +158,8 @@ click_on "page:prism"
 click_on "prism/chat.pluginMessages"
 wait_for "$C/prism.settings.json" '"chat.pluginMessages": false'
 grep -q '"key": "menu.key"' "$C/prism.settings.schema.json" || fail "no schema for Prism's own settings"
+click_on "prism/menu.theme"   # cycles to the next theme
+wait_for "$C/prism.settings.json" '"menu.theme": "Classic"'
 flag key 1   # Esc
 screen_is null
 flag bind 157   # the menu key (right ctrl) while playing
@@ -177,7 +179,7 @@ sleep 1.5
 echo '{"disabled": []}' > "$C/prism.json"
 for _ in $(seq 1 50); do [ "$(grep -c 'Enabled HookTest' "$O")" = 2 ] && break; sleep 0.1; done
 [ "$(grep -c 'Enabled HookTest' "$O")" = 2 ] || fail "plugin messages not back on after the app turned them on"
-echo "ok  in-game menu: /prism beats a Forge mod's /prism, pages, switches, Esc, menu key (also when the client hides it), Prism settings"
+echo "ok  in-game menu: /prism beats a Forge mod's /prism, pages, switches, Esc, menu key (also when the client hides it), Prism settings, theme"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"
