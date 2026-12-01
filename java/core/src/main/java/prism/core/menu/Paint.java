@@ -81,7 +81,8 @@ final class Paint {
         GL11.glEnd();
     }
 
-    private static final int SEG = 8, N = 4 * (SEG + 1);
+    /** Points per corner: enough that a big corner at a high GUI scale stays a curve, not facets. */
+    private static final int SEG = 24, N = 4 * (SEG + 1);
     private static final float[] NX = new float[N], NY = new float[N], PX = new float[N], PY = new float[N];
     private static final int[] CORNER = new int[N];
 
@@ -136,17 +137,32 @@ final class Paint {
 
     private static final float[] QX = new float[N], QY = new float[N];
 
-    /** A border of thickness {@code t} just inside a rounded rect's edge. */
+    /**
+     * A border of thickness {@code t} just inside a rounded rect's edge, with soft edges on both sides.
+     * A border thinner than a pixel is drawn one pixel wide and fainter, so it never breaks up.
+     */
     static void ring(float x, float y, float w, float h, float r, float t, int argb) {
-        if (w <= 0 || h <= 0 || argb == 0) return;
-        contour(x, y, w, h, r, r, r, r, 0, PX, PY);
-        contour(x, y, w, h, r, r, r, r, -t, QX, QY);
-        color(argb, 1);
+        if (w <= 0 || h <= 0 || argb == 0 || t <= 0) return;
+        float f = pixel / 2, te = Math.max(t, pixel), mid = -t / 2;
+        float k = t / te;
+        contour(x, y, w, h, r, r, r, r, mid + te / 2 + f, OX, OY);   // outside: clear
+        contour(x, y, w, h, r, r, r, r, mid + te / 2 - f, PX, PY);   // solid from here
+        contour(x, y, w, h, r, r, r, r, mid - te / 2 + f, QX, QY);   // to here
+        contour(x, y, w, h, r, r, r, r, mid - te / 2 - f, IX, IY);   // inside: clear
+        strip(OX, OY, 0, PX, PY, k, argb);
+        strip(PX, PY, k, QX, QY, k, argb);
+        strip(QX, QY, k, IX, IY, 0, argb);
+    }
+
+    /** A band between two outlines (point for point), each with its own alpha. */
+    private static void strip(float[] ax, float[] ay, float aAlpha, float[] bx, float[] by, float bAlpha, int argb) {
         GL11.glBegin(GL11.GL_TRIANGLE_STRIP);
         for (int j = 0; j <= N; j++) {
             int i = j % N;
-            GL11.glVertex2f(PX[i], PY[i]);
-            GL11.glVertex2f(QX[i], QY[i]);
+            color(argb, aAlpha);
+            GL11.glVertex2f(ax[i], ay[i]);
+            color(argb, bAlpha);
+            GL11.glVertex2f(bx[i], by[i]);
         }
         GL11.glEnd();
     }

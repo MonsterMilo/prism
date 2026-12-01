@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.13.1
+- Smoother rounded corners and borders in the menu, especially at large GUI scales
+
 ## 0.13.0
 - New **Layout** setting (Prism page): the classic window, or a **drawer** on the right that keeps the game in view
 - In the drawer, click a plugin to open its settings right under it; Get plugins is at the bottom
