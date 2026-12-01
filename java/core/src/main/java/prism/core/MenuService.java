@@ -13,15 +13,17 @@ import prism.core.menu.Menus;
 final class MenuService implements MenuModel {
     private final PluginManager plugins;
     private final PluginSettings core;
+    private final Catalog catalog;
     private final prism.api.settings.Setting<Integer> menuKey, opacity;
     private final prism.api.settings.Setting<String> theme;
     private final Menus menus;
     private final Logger log = CoreLog.forSource("menu");
 
-    MenuService(PluginManager plugins, PluginSettings core, prism.api.settings.Setting<Integer> menuKey,
+    MenuService(PluginManager plugins, PluginSettings core, Catalog catalog, prism.api.settings.Setting<Integer> menuKey,
                 prism.api.settings.Setting<Integer> opacity, prism.api.settings.Setting<String> theme, String mappings, Class<?> minecraftClass) {
         this.plugins = plugins;
         this.core = core;
+        this.catalog = catalog;
         this.menuKey = menuKey;
         this.opacity = opacity;
         this.theme = theme;
@@ -59,10 +61,13 @@ final class MenuService implements MenuModel {
     }
 
     /** Opens the menu on the next tick (after the chat a command was typed in has closed). */
-    void open() {
+    void open() { open(null); }
+
+    /** Opens the menu on page `pageId` ({@code "catalog"} for Get plugins; null for the last one). */
+    void open(String pageId) {
         ClientThread.nextTick(() -> {
             try {
-                menus.open(ClientThread.minecraft());
+                menus.open(ClientThread.minecraft(), pageId);
             } catch (Throwable t) {
                 log.error("can't open the menu", t);
             }
@@ -98,7 +103,71 @@ final class MenuService implements MenuModel {
         List<Page> out = new ArrayList<>();
         out.add(new CorePage());
         for (PluginManager.State s : plugins.states()) out.add(new PluginPage(s));
+        out.add(catalogPage);
         return out;
+    }
+
+    private final CatalogPage catalogPage = new CatalogPage();
+
+    /** Get plugins: the plugins approved on the website, to install or update in one click. */
+    private final class CatalogPage implements Page {
+        @Override public String id() { return "catalog"; }
+        @Override public String title() { return "Get plugins"; }
+        @Override public String subtitle() { return "Plugins approved on the Prism website."; }
+        @Override public boolean toggleable() { return false; }
+        @Override public boolean enabled() { return true; }
+        @Override public String error() { return null; }
+        @Override public void setEnabled(boolean on) {}
+        @Override public Settings settings() { return null; }
+        @Override public void press(String key) {}
+        @Override public void setText(String key, String text) {}
+
+        @Override
+        public String note() {
+            List<Catalog.Entry> list = catalog.entries();
+            if (list == null) return catalog.error() != null ? "§c" + catalog.error() : "Loading…";
+            return list.isEmpty() ? "No plugins on the website yet." : null;
+        }
+
+        @Override
+        public List<MenuModel.Card> cards() {
+            catalog.load(false, null);   // only when stale (drawn every frame)
+            List<MenuModel.Card> out = new ArrayList<>();
+            List<Catalog.Entry> list = catalog.entries();
+            if (list == null) return out;
+            for (Catalog.Entry e : list) {
+                PluginManager.State s = installedState(plugins, e.id);
+                String have = s == null ? null : s.info.version();
+                String just = catalog.justInstalled(e.id);
+                if (just != null && (have == null || Catalog.compare(just, have) > 0)) have = just;
+                String button;
+                Runnable press = null;
+                if (catalog.installing(e.id)) {
+                    button = "Installing…";
+                } else if (have != null && Catalog.compare(e.version, have) <= 0) {
+                    button = "Installed";
+                } else if (e.needsNewerPrism()) {
+                    button = "Needs Prism " + e.prism;
+                } else {
+                    button = have == null ? "Install" : "Update to " + e.version;
+                    String file = s == null ? null : s.file;
+                    press = () -> catalog.install(e, file, null);
+                }
+                StringBuilder sub = new StringBuilder("Version ").append(e.version);
+                if (!e.author.isEmpty()) sub.append("  ·  by ").append(e.author);
+                if (!e.category.isEmpty()) sub.append("  ·  ").append(e.category);
+                String failed = catalog.failed(e.id);
+                out.add(new MenuModel.Card(e.id, e.name, sub.toString(), e.description, button, press,
+                        failed == null ? null : "Couldn't install: " + failed));
+            }
+            return out;
+        }
+    }
+
+    /** The loaded plugin with this id, or null. */
+    static PluginManager.State installedState(PluginManager plugins, String id) {
+        for (PluginManager.State s : plugins.states()) if (s.info != null && s.info.id().equals(id)) return s;
+        return null;
     }
 
     private final class CorePage implements Page {

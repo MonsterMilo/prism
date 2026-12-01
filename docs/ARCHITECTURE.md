@@ -49,6 +49,8 @@ Prism.exe (Rust)                     the game (javaw.exe)
   `/site/plugins/catalog` (newest approved version of each plugin), downloads only from that
   plugin's GitHub releases, checks size, hash and the jar's own id, then writes it atomically into
   `plugins\` (over the file that held the plugin, when updating). The core's hot reload does the rest.
+  In game, `prism.core.Catalog` does the same checks for the menu's **Get plugins** page and
+  `/prism install` (on a Prism thread; `-Dprism.catalog.url`/`.downloads` point tests elsewhere).
 - **Releases**: CI publishes `v<version>` from `main` when that release doesn't exist yet, with
   the version's `CHANGELOG.md` section as notes (shown in the app as "What's new").
 
@@ -175,4 +177,4 @@ Prism patches a few game methods to raise its events:
 
 ## Next steps (not built yet)
 
-- Plugin manager (website catalog), switchable menu layouts, Forge and vanilla, code signing.
+- Switchable menu layouts, Forge and vanilla, code signing.

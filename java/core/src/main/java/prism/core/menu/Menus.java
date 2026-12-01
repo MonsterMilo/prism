@@ -14,6 +14,12 @@ public final class Menus {
     }
 
     public void open(Object minecraft) throws Exception {
+        open(minecraft, null);
+    }
+
+    /** Opens the menu on page {@code pageId} (null: the page shown last). */
+    public void open(Object minecraft, String pageId) throws Exception {
+        if (pageId != null) menu.show(pageId);
         if (minecraft == null || menu.isOpen(minecraft)) return;
         menu.open(minecraft);
     }

@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.12.0";
+    public static final String VERSION = "0.12.1";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -95,12 +95,13 @@ public final class Prism {
             coreSettings.flush();
             plugins.coreSettings(coreSettings);
             plugins.showMessages(pluginMessages::get);
-            MenuService m = new MenuService(plugins, coreSettings, menuKey, opacity, theme, mappings, minecraft);
+            Catalog catalog = new Catalog(dir.resolve("plugins"), CoreLog.forSource("catalog"));
+            MenuService m = new MenuService(plugins, coreSettings, catalog, menuKey, opacity, theme, mappings, minecraft);
             menu = m;
             Bus.Owned own = bus.owned("prism");
             own.on(KeyEvent.class, m::onKey);
             own.on(prism.api.event.TickEvent.class, e -> m.tick());
-            PrismCommand.register(commands, plugins, VERSION, mappings, m::open);   // before plugins can claim /prism
+            PrismCommand.register(commands, plugins, catalog, VERSION, mappings, m::open);   // before plugins can claim /prism
             plugins.start();
             shutdownHook = new Thread(Prism::stop, "Prism Shutdown");
             Runtime.getRuntime().addShutdownHook(shutdownHook);

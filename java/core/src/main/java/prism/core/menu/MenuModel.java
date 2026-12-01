@@ -44,5 +44,30 @@ public interface MenuModel {
 
         /** Sets a value from text (choices by name). Throws IllegalArgumentException if it doesn't fit. */
         void setText(String key, String text);
+
+        /** Cards with a button each, shown instead of settings (the plugin catalog); null for settings. */
+        default List<Card> cards() { return null; }
+
+        /** A line above the cards (loading, couldn't load), or null. */
+        default String note() { return null; }
+    }
+
+    /** One card on a {@link Page#cards()} page: a title, two lines and a button. */
+    final class Card {
+        public final String id, title, subtitle, text, button;
+        /** Null when the button can't be pressed right now (installed, needs a newer Prism). */
+        public final Runnable press;
+        /** Shown in red under the text (why the last install failed), or null. */
+        public final String error;
+
+        public Card(String id, String title, String subtitle, String text, String button, Runnable press, String error) {
+            this.id = id;
+            this.title = title;
+            this.subtitle = subtitle;
+            this.text = text;
+            this.button = button;
+            this.press = press;
+            this.error = error;
+        }
     }
 }
