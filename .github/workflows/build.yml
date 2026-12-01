@@ -20,6 +20,8 @@ jobs:
         with: { components: clippy, targets: x86_64-pc-windows-gnu }
       - name: Versions and release notes agree
         run: tools/version.sh
+      - name: MinGW (the Windows-target clippy compiles ring's C code)
+        run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64
       - name: Rust checks
         run: |
           cargo test --locked --workspace
