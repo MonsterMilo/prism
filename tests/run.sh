@@ -12,7 +12,10 @@ wait_for() { for _ in $(seq 1 100); do grep -q "$2" "$1" 2>/dev/null && return 0
 mkdir -p "$W/classes/game" "$W/classes/launcher" "$W/home/bin" "$W/home/plugins"
 SRC="$ROOT/tests/fake-game/src"
 NETTY="$W/netty.jar"
-curl -sSfL -o "$NETTY" https://repo1.maven.org/maven2/io/netty/netty-all/4.0.23.Final/netty-all-4.0.23.Final.jar
+# Gradle already downloaded it for the core (compileOnly); fall back to Maven Central
+CACHED=$(find "$HOME/.gradle/caches/modules-2" -name 'netty-all-4.0.23.Final.jar' 2>/dev/null | head -1)
+if [ -n "$CACHED" ]; then cp "$CACHED" "$NETTY"
+else curl -sSfL --retry 4 --retry-all-errors -o "$NETTY" https://repo1.maven.org/maven2/io/netty/netty-all/4.0.23.Final/netty-all-4.0.23.Final.jar; fi
 javac -d "$W/classes/game" -cp "$NETTY" $(find "$SRC/net" -name '*.java')
 (cd "$W/classes/game" && jar cf "$W/game.jar" .)
 javac -d "$W/classes/launcher" "$SRC/launcher/Launcher.java"
@@ -49,6 +52,13 @@ grep -q "mouse event 0 true" "$W/home/logs/prism.log" || fail "no mouse event"
 echo "ok  key and mouse events, cancel works"
 
 # packets
+touch "$W/net/ping"
+wait_for "$W/out.txt" "GAME pinged"
+sleep 0.3
+grep -q "connect event" "$W/home/logs/prism.log" && fail "a server list ping counted as a connection"
+grep -q "S02PacketChat ping" "$W/home/logs/prism.log" && fail "a ping's packets raised events"
+grep -q "disconnect event" "$W/home/logs/prism.log" && fail "a ping's close raised a disconnect event"
+echo "ok  server list pings are not connections"
 touch "$W/net/connect"
 wait_for "$W/home/logs/prism.log" "connect event embedded"
 wait_for "$W/out.txt" "SERVER GOT C01PacketChatMessage hello from plugin"

@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit;
 
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.util.AttributeKey;
 
 import prism.api.Logger;
 import prism.api.Network;
@@ -18,6 +19,7 @@ import prism.api.event.ConnectEvent;
 /**
  * Puts a {@link PacketHandler} into every client connection: the one already open when Prism
  * starts, and each new one (through a hook on NetworkManager.channelActive). Removes them on stop.
+ * A connection becomes the current one (and raises ConnectEvent) when it reaches the PLAY state.
  */
 public final class Connections implements Network {
     public interface Poster {
@@ -44,7 +46,7 @@ public final class Connections implements Network {
     public void onChannelActive(Object networkManager, Object ctx) {
         if (stopped || !(ctx instanceof ChannelHandlerContext)) return;
         if (!isClientSide(networkManager)) return;   // singleplayer also has the server's side
-        attach(((ChannelHandlerContext) ctx).channel());
+        attach(((ChannelHandlerContext) ctx).channel(), networkManager);
     }
 
     /** The connection that's open right now (Prism injected while in a game). */
@@ -57,7 +59,7 @@ public final class Connections implements Network {
                 if (Channel.class.isAssignableFrom(f.getType())) {
                     f.setAccessible(true);
                     Channel ch = (Channel) f.get(manager);
-                    if (ch != null && ch.isActive()) attach(ch);
+                    if (ch != null && ch.isActive()) attach(ch, manager);
                     return;
                 }
             }
@@ -66,10 +68,10 @@ public final class Connections implements Network {
         }
     }
 
-    private void attach(Channel ch) {
+    private void attach(Channel ch, Object manager) {
         if (handlers.containsKey(ch) || ch.pipeline().get("packet_handler") == null) return;
         String address = format(ch.remoteAddress());
-        PacketHandler h = new PacketHandler(this, address);
+        PacketHandler h = new PacketHandler(this, address, stateKey(manager));
         try {
             ch.pipeline().addBefore("packet_handler", NAME, h);
         } catch (Throwable t) {
@@ -77,13 +79,14 @@ public final class Connections implements Network {
             return;
         }
         handlers.put(ch, h);
-        log.info("connected to " + address);
-        bus.post(new ConnectEvent(address));
     }
 
-    void added(PacketHandler h, ChannelHandlerContext ctx) {
+    /** The connection reached PLAY: it's now the game's connection. */
+    void joined(PacketHandler h, ChannelHandlerContext ctx) {
         current = ctx;
         currentHandler = h;
+        log.info("connected to " + h.address);
+        bus.post(new ConnectEvent(h.address));
     }
 
     void closed(PacketHandler h) {
@@ -92,7 +95,7 @@ public final class Connections implements Network {
             current = null;
             currentHandler = null;
         }
-        log.info("disconnected from " + h.address);
+        if (h.inGame) log.info("disconnected from " + h.address);
     }
 
     /** Takes every handler out of its pipeline (waits up to a second each). */
@@ -144,6 +147,30 @@ public final class Connections implements Network {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    private static volatile AttributeKey<?> stateKey;
+    private static volatile boolean stateKeySearched;
+
+    /**
+     * NetworkManager's static AttributeKey holding the connection state (named "protocol" in
+     * Minecraft), found by type so it works with any mappings.
+     */
+    private static AttributeKey<?> stateKey(Object manager) {
+        if (stateKeySearched) return stateKey;
+        try {
+            for (Field f : allFields(manager.getClass())) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                        && AttributeKey.class.isAssignableFrom(f.getType())) {
+                    f.setAccessible(true);
+                    AttributeKey<?> k = (AttributeKey<?>) f.get(null);
+                    if (stateKey == null || "protocol".equals(String.valueOf(k))) stateKey = k;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        stateKeySearched = true;
+        return stateKey;
+    }
 
     /** The client's NetworkManager has direction CLIENTBOUND (it receives clientbound packets). */
     private static boolean isClientSide(Object manager) {

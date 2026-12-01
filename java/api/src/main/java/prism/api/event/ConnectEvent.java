@@ -1,6 +1,6 @@
 package prism.api.event;
 
-/** The game opened a connection to a server ("host:port"). Network thread. */
+/** The game joined a server ("host:port"); server list pings don't count. Network thread. */
 public final class ConnectEvent {
     private final String address;
 

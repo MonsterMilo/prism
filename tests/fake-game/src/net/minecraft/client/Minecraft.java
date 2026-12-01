@@ -39,7 +39,18 @@ public class Minecraft {
             netHandler = new net.minecraft.client.network.NetHandlerPlayClient(nm);
             // singleplayer-style server side in the same game: Prism must leave it alone
             serverChannel = connect(new net.minecraft.network.NetworkManager(net.minecraft.network.EnumPacketDirection.SERVERBOUND));
+            nm.setConnectionState(net.minecraft.network.EnumConnectionState.PLAY);   // logged in
+            channel.writeInbound(new net.minecraft.network.play.server.S01PacketJoinGame());
             System.out.println("GAME connected");
+        }
+        if (flag("ping")) {
+            // a server list ping: a connection that never reaches PLAY, Prism must not count it
+            net.minecraft.network.NetworkManager nm = new net.minecraft.network.NetworkManager(net.minecraft.network.EnumPacketDirection.CLIENTBOUND);
+            io.netty.channel.embedded.EmbeddedChannel ping = connect(nm);
+            nm.setConnectionState(net.minecraft.network.EnumConnectionState.STATUS);
+            ping.writeInbound(new net.minecraft.network.play.server.S02PacketChat("ping"));
+            ping.close();
+            System.out.println("GAME pinged");
         }
         if (channel == null) return;
         if (flag("traffic")) {
