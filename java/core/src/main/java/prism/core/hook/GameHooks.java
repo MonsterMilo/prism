@@ -1,7 +1,5 @@
 package prism.core.hook;
 
-import java.util.function.Function;
-
 import prism.api.event.KeyEvent;
 import prism.api.event.MouseButtonEvent;
 import prism.api.event.RenderOverlayEvent;
@@ -12,29 +10,45 @@ import prism.api.event.TickEvent;
 public final class GameHooks {
     private GameHooks() {}
 
-    public interface Poster {
+    /** Where the hooks report to. */
+    public interface Target {
         <E> E post(E event);
+
+        /** Scaled screen size {width, height} for the HUD event. */
+        int[] screenSize(float partialTicks);
+
+        /** NetworkManager.channelActive(ctx) is starting. */
+        void channelActive(Object networkManager, Object ctx);
+
+        /** Start of every client tick, on the client thread. */
+        void tick();
+
+        /** NetHandlerPlayClient.handleChat(packet). True cancels (the game doesn't show it). */
+        boolean chatReceived(Object packet);
+
+        /** EntityPlayerSP.sendChatMessage: args[0] is the message, which may be replaced. True cancels. */
+        boolean chatSending(Object[] args);
     }
 
-    public static void register(Hooks hooks, Poster bus, Function<Float, int[]> screenSize,
-                                java.util.function.BiConsumer<Object, Object> channelActive) {
+    public static void register(Hooks hooks, Target t) {
         // every new connection: NetworkManager.channelActive (a Netty method, same name everywhere)
         hooks.add(Hook.head("connect", "net/minecraft/network/NetworkManager", "channelActive", "channelActive",
                 "(Lio/netty/channel/ChannelHandlerContext;)V", new int[] {0, 1}, false, args -> {
-                    channelActive.accept(args[0], args[1]);
+                    t.channelActive(args[0], args[1]);
                     return false;
                 }));
 
         hooks.add(Hook.head("tick", "net/minecraft/client/Minecraft", "runTick", "func_71407_l", "()V",
                 new int[0], false, args -> {
-                    bus.post(TickEvent.INSTANCE);
+                    t.tick();
+                    t.post(TickEvent.INSTANCE);
                     return false;
                 }));
 
         java.util.function.Predicate<Object[]> overlay = args -> {
             float pt = (Float) args[0];
-            int[] size = screenSize.apply(pt);
-            bus.post(new RenderOverlayEvent(pt, size[0], size[1]));
+            int[] size = t.screenSize(pt);
+            t.post(new RenderOverlayEvent(pt, size[0], size[1]));
             return false;
         };
         hooks.add(Hook.tail("overlay", "net/minecraft/client/gui/GuiIngame", "renderGameOverlay", "func_175180_a", "(F)V",
@@ -48,7 +62,7 @@ public final class GameHooks {
                 "renderWorldPass", "func_175068_a", "(IFJ)V",
                 "net/minecraft/client/renderer/EntityRenderer", "renderHand", "func_78476_b", "(FI)V",
                 new int[] {2}, args -> {
-                    bus.post(new RenderWorldEvent((Float) args[0]));
+                    t.post(new RenderWorldEvent((Float) args[0]));
                     return false;
                 }));
 
@@ -57,8 +71,17 @@ public final class GameHooks {
                 new int[] {0, 1}, true, args -> {
                     int code = (Integer) args[0];
                     boolean pressed = (Boolean) args[1];
-                    if (code < 0) return bus.post(new MouseButtonEvent(code + 100, pressed)).isCancelled();
-                    return bus.post(new KeyEvent(code, pressed)).isCancelled();
+                    if (code < 0) return t.post(new MouseButtonEvent(code + 100, pressed)).isCancelled();
+                    return t.post(new KeyEvent(code, pressed)).isCancelled();
                 }));
+
+        // server chat: called on the network thread first (the game re-queues it), then on the client thread
+        hooks.add(Hook.head("chat-receive", "net/minecraft/client/network/NetHandlerPlayClient", "handleChat", "func_147251_a",
+                "(Lnet/minecraft/network/play/server/S02PacketChat;)V", new int[] {1}, true,
+                args -> t.chatReceived(args[0])));
+
+        // everything the player sends as chat or a server command (after Forge's client commands)
+        hooks.add(Hook.head("chat-send", "net/minecraft/client/entity/EntityPlayerSP", "sendChatMessage", "func_71165_d",
+                "(Ljava/lang/String;)V", new int[] {1}, true, t::chatSending).writeBack(0));
     }
 }

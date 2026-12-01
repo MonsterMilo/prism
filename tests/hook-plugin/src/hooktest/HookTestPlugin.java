@@ -2,6 +2,9 @@ package hooktest;
 
 import prism.api.Plugin;
 import prism.api.PluginContext;
+import prism.api.command.Command;
+import prism.api.event.ChatReceiveEvent;
+import prism.api.event.ChatSendEvent;
 import prism.api.event.ConnectEvent;
 import prism.api.event.DisconnectEvent;
 import prism.api.event.KeyEvent;
@@ -60,6 +63,22 @@ public class HookTestPlugin implements Plugin {
             String msg = text(e.packet(), "getMessage");
             ctx.log().info("send " + e.name() + " " + msg);
             if (msg.equals("/blocked")) e.cancel();
+        });
+        ctx.commands().register(Command.builder("hello").alias("hey").description("Says hello").usage("<words...>")
+                .executes(call -> {
+                    call.arg(0);   // usage error without arguments
+                    call.reply("Hello " + String.join("|", call.args()) + " (as " + call.label() + ")");
+                }).build());
+        ctx.commands().register("fail", "Always fails", call -> { throw new RuntimeException("boom"); });
+        ctx.commands().register("relay", "Sends /hello raw to the server", call -> ctx.game().sendChat("/hello raw"));
+        ctx.events().on(ChatSendEvent.class, e -> {
+            ctx.log().info("chat send " + e.message());
+            if (e.message().equals("censor me")) e.setMessage("censored");
+        });
+        ctx.events().on(ChatReceiveEvent.class, e -> {
+            ctx.log().info("chat recv " + e.type() + " " + e.message() + " | " + e.formatted() + " on " + Thread.currentThread().getName());
+            if (e.message().contains("spam")) e.cancel();
+            if (e.message().equals("replace me")) e.replace("§breplaced");
         });
         ctx.scheduler().every(1000, () -> ctx.log().info("counts tick=" + ticks + " overlay=" + overlays + " world=" + worlds));
     }

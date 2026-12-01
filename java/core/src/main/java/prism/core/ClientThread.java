@@ -14,6 +14,8 @@ final class ClientThread {
     private static Class<?> mcClass;
     private static Method getInstance, addTask;
     private static boolean warned;
+    /** The thread that runs game ticks (seen by the tick hook). */
+    private static volatile Thread clientThread;
 
     static void init(Class<?> minecraft) {
         mcClass = minecraft;
@@ -43,6 +45,16 @@ final class ClientThread {
     }
 
     static Class<?> minecraftClass() { return mcClass; }
+
+    /** Called from the tick hook: remembers which thread is the client thread. */
+    static void markTick() {
+        if (clientThread == null) clientThread = Thread.currentThread();
+    }
+
+    static boolean isClientThread() { return Thread.currentThread() == clientThread; }
+
+    /** False until the first tick (or if the tick hook couldn't be placed). */
+    static boolean clientThreadKnown() { return clientThread != null; }
 
     static void run(Runnable task) {
         Object mc = minecraft();

@@ -45,6 +45,11 @@ final class Patcher {
                 r.problems[i] = "cancelable hooks must be at the head of a void method";
                 continue;
             }
+            String bad = checkWriteBack(m, h);
+            if (bad != null) {
+                r.problems[i] = bad;
+                continue;
+            }
             int placed = place(m, h, mappings);
             if (placed == 0) r.problems[i] = "no injection point in " + m.name;
             else changed = true;
@@ -55,6 +60,17 @@ final class Patcher {
             r.bytes = cw.toByteArray();
         }
         return r;
+    }
+
+    private static String checkWriteBack(MethodNode m, Hook h) {
+        boolean isStatic = (m.access & Opcodes.ACC_STATIC) != 0;
+        for (int i : h.writeBack) {
+            int slot = h.argLocals[i];
+            if (!isStatic && slot == 0) return "can't write back 'this'";
+            int sort = typeOfSlot(Type.getArgumentTypes(m.desc), isStatic, slot).getSort();
+            if (sort != Type.OBJECT && sort != Type.ARRAY) return "write back only works for object parameters";
+        }
+        return null;
     }
 
     private static MethodNode find(ClassNode cn, String name, String desc) {
@@ -110,6 +126,13 @@ final class Patcher {
         l.add(new TypeInsnNode(Opcodes.ANEWARRAY, "java/lang/Object"));
         Type[] params = Type.getArgumentTypes(m.desc);
         boolean isStatic = (m.access & Opcodes.ACC_STATIC) != 0;
+        int arrayLocal = -1;
+        if (h.writeBack.length > 0) {   // keep the array in a new local to read the values back
+            arrayLocal = m.maxLocals;
+            m.maxLocals += 1;
+            l.add(new InsnNode(Opcodes.DUP));
+            l.add(new VarInsnNode(Opcodes.ASTORE, arrayLocal));
+        }
         for (int i = 0; i < h.argLocals.length; i++) {
             int slot = h.argLocals[i];
             Type t = typeOfSlot(params, isStatic, slot);
@@ -120,6 +143,14 @@ final class Patcher {
             l.add(new InsnNode(Opcodes.AASTORE));
         }
         l.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/Predicate", "test", "(Ljava/lang/Object;)Z", true));
+        for (int i : h.writeBack) {   // args[i] -> its local (the result stays on the stack meanwhile)
+            int slot = h.argLocals[i];
+            l.add(new VarInsnNode(Opcodes.ALOAD, arrayLocal));
+            l.add(new IntInsnNode(Opcodes.BIPUSH, i));
+            l.add(new InsnNode(Opcodes.AALOAD));
+            l.add(new TypeInsnNode(Opcodes.CHECKCAST, typeOfSlot(params, isStatic, slot).getInternalName()));
+            l.add(new VarInsnNode(Opcodes.ASTORE, slot));
+        }
         if (!h.cancelable) {
             l.add(new InsnNode(Opcodes.POP));
             return l;

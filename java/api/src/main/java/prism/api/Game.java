@@ -17,6 +17,13 @@ public interface Game {
      */
     void chat(String message);
 
+    /**
+     * Sends a chat message or a command (starting with {@code /}) to the server, as if the player
+     * typed it. Prism commands don't run and {@link prism.api.event.ChatSendEvent} isn't raised.
+     * Does nothing outside a world. Safe to call from any thread.
+     */
+    void sendChat(String message);
+
     /** 2D drawing for RenderOverlayEvent handlers. */
     Draw draw();
 }

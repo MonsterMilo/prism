@@ -15,11 +15,11 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.3.1";
+    public static final String VERSION = "0.4.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     private static Bus bus;
-    private static PluginManager plugins;
+    private static volatile PluginManager plugins;
     private static Hooks hooks;
     private static Connections connections;
     private static Thread shutdownHook;
@@ -53,12 +53,23 @@ public final class Prism {
                 public <E> E post(E event) { return b.post(event); }
             }, CoreLog.forSource("network"));
             Connections conns = connections;
-            GameHooks.register(hooks, new GameHooks.Poster() {
+            CommandRegistry commands = new CommandRegistry(game, () -> {
+                PluginManager pm = plugins;
+                return pm == null ? java.util.Collections.<prism.api.PluginInfo>emptyList() : pm.plugins();
+            }, VERSION);
+            ChatService chat = new ChatService(mappings, minecraft.getClassLoader(), bus, commands);
+            game.chatService(chat);
+            GameHooks.register(hooks, new GameHooks.Target() {
                 public <E> E post(E event) { return b.post(event); }
-            }, pt -> game.drawImpl().screenSize(), conns::onChannelActive);
+                public int[] screenSize(float partialTicks) { return game.drawImpl().screenSize(); }
+                public void channelActive(Object manager, Object ctx) { conns.onChannelActive(manager, ctx); }
+                public void tick() { ClientThread.markTick(); }
+                public boolean chatReceived(Object packet) { return chat.received(packet); }
+                public boolean chatSending(Object[] args) { return chat.sending(args); }
+            });
             log.info("hooks placed: " + hooks.install());
             conns.attachCurrent(ClientThread.minecraft());
-            plugins = new PluginManager(dir, Prism.class.getClassLoader(), bus, game, connections);
+            plugins = new PluginManager(dir, Prism.class.getClassLoader(), bus, game, connections, commands);
             plugins.start();
             shutdownHook = new Thread(Prism::stop, "Prism Shutdown");
             Runtime.getRuntime().addShutdownHook(shutdownHook);

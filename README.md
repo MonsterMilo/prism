@@ -3,8 +3,9 @@
 An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running game
 (Lunar Client first; Forge and vanilla next) and runs Java plugins inside it.
 
-> Status: early. Injection, the Java core, plugin loading with hot reload, the desktop app and
-> game events (ticks, HUD/world rendering, keys and mouse) and packets work. Features come next.
+> Status: early. Injection, the Java core, plugin loading with hot reload, the desktop app,
+> game events (ticks, HUD/world rendering, keys and mouse), packets, chat and commands work.
+> Features come next.
 
 ## Using it
 
@@ -34,13 +35,20 @@ public class ExamplePlugin implements Plugin {
         ctx.game().chat("§dHello!");
         ctx.events().on(RenderOverlayEvent.class, e -> ctx.game().draw().text("§dHi", 4, 4, -1));
         ctx.events().on(KeyEvent.class, e -> { if (e.key() == 30) e.cancel(); });   // block A
+        ctx.events().on(ChatReceiveEvent.class, e -> { if (e.message().contains("spam")) e.cancel(); });
+        ctx.commands().register("hi", "Says hi", call -> call.reply("Hi!"));          // /hi
     }
 }
 ```
 
 Events: `TickEvent`, `RenderOverlayEvent`, `RenderWorldEvent`, `KeyEvent`, `MouseButtonEvent`,
-`PacketReceiveEvent`, `PacketSendEvent`, `ConnectEvent`, `DisconnectEvent`,
+`ChatReceiveEvent`, `ChatSendEvent`, `PacketReceiveEvent`, `PacketSendEvent`, `ConnectEvent`, `DisconnectEvent`,
 `PluginEnableEvent`, `PluginDisableEvent`, `ShutdownEvent`.
+
+Commands: `/name args` runs a registered command instead of going to the server (other `/`
+commands still reach the server). Use `Command.builder(...)` for aliases and usage text;
+`/prism help` lists everything, and `/pluginid:name` always works if two plugins pick the same name.
+`ctx.game().sendChat("/play bedwars_eight_one")` sends chat or commands as the player.
 
 Packets: cancel or `replace()` them in the packet events, or use `ctx.network().send(packet)` /
 `receive(packet)` with the game's own packet classes.

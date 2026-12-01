@@ -3,14 +3,19 @@ package example;
 import prism.api.Draw;
 import prism.api.Plugin;
 import prism.api.PluginContext;
+import prism.api.command.Command;
+import prism.api.event.ChatReceiveEvent;
 import prism.api.event.ConnectEvent;
 import prism.api.event.KeyEvent;
 import prism.api.event.RenderOverlayEvent;
 import prism.api.event.TickEvent;
 
-/** Says hello, counts ticks, draws a small label on the HUD, logs key presses and says which server you joined. */
+/**
+ * Says hello, counts ticks, draws a small label on the HUD, logs key presses, says which server
+ * you joined, counts chat messages and adds a {@code /example} command.
+ */
 public class ExamplePlugin implements Plugin {
-    private int ticks;
+    private int ticks, messages;
 
     @Override
     public void onEnable(PluginContext ctx) {
@@ -25,5 +30,16 @@ public class ExamplePlugin implements Plugin {
         ctx.events().on(KeyEvent.class, e -> {
             if (e.pressed()) ctx.log().info("key " + e.key());
         });
+        ctx.events().on(ChatReceiveEvent.class, e -> {
+            if (e.type() != ChatReceiveEvent.Type.ACTION_BAR) messages++;
+        });
+        ctx.commands().register(Command.builder("example")
+                .description("Says hello")
+                .usage("[name]")
+                .executes(call -> {
+                    String name = call.args().isEmpty() ? "you" : call.rawArgs();
+                    call.reply("Hello, " + name + "! " + messages + " chat messages in " + (ticks / 20) + "s.");
+                })
+                .build());
     }
 }

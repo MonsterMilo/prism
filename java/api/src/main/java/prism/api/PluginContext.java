@@ -20,6 +20,9 @@ public interface PluginContext {
     /** The connection to the server: send and receive packets. */
     Network network();
 
+    /** Chat commands. Registrations are removed when the plugin is disabled. */
+    Commands commands();
+
     /** A folder for this plugin's own files (created on first call). */
     Path dataFolder();
 }
