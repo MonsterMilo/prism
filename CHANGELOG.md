@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.11.1
+- Finds the game's class loader the exact way first (from the loaded Minecraft class), and logs how
+- The app logs the games it sees and what it injects to `logs\app.log`
+- Example plugin: no longer logs your key presses; J hides or shows its label
+
 ## 0.11.0
 - The app updates itself: it checks for new versions and installs one with one click
 - After an update, the app shows what's new

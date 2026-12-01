@@ -190,6 +190,7 @@ impl App {
         let check_updates = Arc::new(AtomicBool::new(settings.check_updates));
         let check_now = spawn_update_checker(jobs_tx.clone(), check_updates.clone(), cc.egui_ctx.clone());
         let whats_new = update::whats_new(&home).map(|n| update::note_lines(&n));
+        files::app_log(&home, &format!("Prism app {} started", env!("CARGO_PKG_VERSION")));
         App {
             home,
             install,
@@ -237,6 +238,19 @@ impl App {
         let live: HashSet<u32> = snap.games.iter().map(|g| g.pid).collect();
         self.first_seen.retain(|pid, _| live.contains(pid));
         for g in &snap.games {
+            if !self.first_seen.contains_key(&g.pid) {
+                files::app_log(
+                    &self.home,
+                    &format!(
+                        "game {}: \"{}\" exe={} lunar-1.8.9={} injected={}",
+                        g.pid,
+                        g.title,
+                        g.exe.as_deref().unwrap_or("?"),
+                        g.is_lunar_189(),
+                        g.build.as_deref().unwrap_or(if g.injected { "yes" } else { "no" })
+                    ),
+                );
+            }
             self.first_seen.entry(g.pid).or_insert(now);
         }
         let injected: HashSet<u32> = snap.games.iter().filter(|g| g.injected).map(|g| g.pid).collect();
@@ -376,6 +390,7 @@ impl App {
             .map(|g| g.pid)
             .collect();
         for pid in due {
+            files::app_log(&self.home, &format!("auto-inject {pid}"));
             self.auto_tried.insert(pid);
             self.inject(pid);
         }
@@ -387,6 +402,7 @@ impl eframe::App for App {
         while let Ok(job) = self.jobs_rx.try_recv() {
             match job {
                 Job::Injected(pid, r) => {
+                    files::app_log(&self.home, &format!("inject {pid}: {}", r.as_ref().err().map_or("ok", |e| e.as_str())));
                     self.busy.remove(&pid);
                     self.status = Some(match r {
                         Ok(()) => ("Injected".into(), true),
@@ -406,12 +422,14 @@ impl eframe::App for App {
                 },
                 Job::Updated(rel, r) => match r {
                     Ok(()) => {
+                        files::app_log(&self.home, &format!("updated to {}, restarting", rel.version));
                         update::save_whats_new(&self.home, &rel.version, &rel.notes);
                         if let Some(exe) = &self.exe {
                             restart(exe);
                         }
                     }
                     Err(e) => {
+                        files::app_log(&self.home, &format!("update to {} failed: {e}", rel.version));
                         self.downloading = None;
                         self.status = Some((format!("Update failed: {e}"), false));
                     }

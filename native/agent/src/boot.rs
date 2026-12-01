@@ -82,21 +82,42 @@ pub struct Game {
     pub loader: jobject, // global refs
     pub minecraft: jclass,
     pub mode: &'static str,
+    /// how the loader was found, and the loader itself (for the log)
+    pub found_by: &'static str,
+    pub loader_name: String,
 }
 
-/// 1) context class loaders of all threads (Lunar's and Forge's loaders show up here),
-/// 2) JVMTI: the loader of the loaded Minecraft class.
+/// 1) JVMTI: the loader that defined the Minecraft class the game runs (exact: asking another
+///    loader to load Minecraft could define a second copy that the game never uses),
+/// 2) without JVMTI: the context class loaders of all threads (Lunar's and Forge's show up there).
 fn find_game(env: Env, ti: Option<Jvmti>) -> Option<Game> {
-    let found = |loader: jobject| -> Option<Game> {
+    let found = |loader: jobject, found_by: &'static str| -> Option<Game> {
         let (mode, mc) = mode_of(env, loader)?;
         Some(Game {
             loader: env.global(loader),
             minecraft: env.global(mc),
             mode,
+            found_by,
+            loader_name: env.call_to_string(loader).unwrap_or_default(),
         })
     };
-    // 1) threads
-    if let Some(g) = (|| -> Option<Game> {
+    // 1) JVMTI
+    if let Some(ti) = ti {
+        let mut game = None;
+        ti.for_class_loaders(
+            env,
+            &["Lnet/minecraft/client/Minecraft;", "Lave;"],
+            |_, loader| {
+                game = found(loader, "loaded classes");
+                game.is_some()
+            },
+        );
+        if game.is_some() {
+            return game;
+        }
+    }
+    // 2) threads
+    (|| -> Option<Game> {
         let thread = env.find_class("java/lang/Thread").ok()?;
         let all = env.static_method(thread, "getAllStackTraces", "()Ljava/util/Map;")?;
         let map = env.call_static_object(thread, all, &[]).ok()?;
@@ -117,7 +138,7 @@ fn find_game(env: Env, ti: Option<Jvmti>) -> Option<Game> {
             }
             if let Ok(loader) = env.call_object(t, ctx, &[]) {
                 if !loader.is_null() {
-                    if let Some(g) = found(loader) {
+                    if let Some(g) = found(loader, "thread context") {
                         return Some(g);
                     }
                     env.delete_local(loader);
@@ -126,22 +147,7 @@ fn find_game(env: Env, ti: Option<Jvmti>) -> Option<Game> {
             env.delete_local(t);
         }
         None
-    })() {
-        return Some(g);
-    }
-    // 2) JVMTI
-    let mut game = None;
-    if let Some(ti) = ti {
-        ti.for_class_loaders(
-            env,
-            &["Lnet/minecraft/client/Minecraft;", "Lave;"],
-            |_, loader| {
-                game = found(loader);
-                game.is_some()
-            },
-        );
-    }
-    game
+    })()
 }
 
 /// A URLClassLoader for the core jar with the game's loader as parent, so the core sees game classes.
@@ -332,13 +338,15 @@ pub fn run(vm: *mut JavaVM, paths: Paths, extra_unload: impl Fn() -> bool) {
         std::thread::sleep(Duration::from_millis(500));
     };
     log(&format!(
-        "game found: {} names ({})",
+        "game found: {} names ({}), class loader from {}: {}",
         game.mode,
         match game.mode {
             "mcp" => "Lunar",
             "srg" => "Forge",
             _ => "vanilla based",
-        }
+        },
+        game.found_by,
+        game.loader_name.chars().take(120).collect::<String>()
     ));
 
     let core = match start_core(env, &paths, &game) {
