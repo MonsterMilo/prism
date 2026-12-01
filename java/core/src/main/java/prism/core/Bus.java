@@ -1,6 +1,9 @@
 package prism.core;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
@@ -25,6 +28,8 @@ final class Bus {
 
     private final List<Handler> handlers = new CopyOnWriteArrayList<>();
     private final Logger log = CoreLog.forSource("events");
+    /** "owner|event|where it threw" -> {times, last logged ms}: a handler failing every frame logs once a minute. */
+    private final Map<String, long[]> failures = new ConcurrentHashMap<>();
 
     <E> E post(E event) {
         for (Handler h : handlers) {
@@ -32,11 +37,29 @@ final class Bus {
             try {
                 h.fn.accept(event);
             } catch (Throwable t) {
-                log.error((h.owner == null ? "core" : h.owner.name) + " failed handling "
-                        + event.getClass().getSimpleName(), t);
+                failed(h, event, t);
             }
         }
         return event;
+    }
+
+    private void failed(Handler h, Object event, Throwable t) {
+        String who = (h.owner == null ? "core" : h.owner.name) + " failed handling " + event.getClass().getSimpleName();
+        StackTraceElement[] st = t.getStackTrace();
+        String key = who + "|" + t.getClass().getName() + "|" + (st.length > 0 ? st[0] : "");
+        if (failures.size() > 1000) failures.clear();
+        long[] f = failures.computeIfAbsent(key, k -> new long[2]);
+        long now = System.currentTimeMillis();
+        synchronized (f) {
+            f[0]++;
+            if (f[0] == 1) {
+                f[1] = now;
+                log.error(who, t);
+            } else if (now - f[1] >= 60_000) {
+                f[1] = now;
+                log.warn(who + " again (" + f[0] + " times so far): " + t);
+            }
+        }
     }
 
     Owned owned(String name) { return new Owned(name); }
@@ -50,6 +73,8 @@ final class Bus {
 
         @Override
         public <E> Subscription on(Class<E> type, Consumer<? super E> handler) {
+            Objects.requireNonNull(type, "type");
+            Objects.requireNonNull(handler, "handler");
             if (closed) throw new IllegalStateException("plugin is disabled");
             Handler h = new Handler(type, handler, this);
             handlers.add(h);
@@ -57,7 +82,13 @@ final class Bus {
         }
 
         @Override
-        public <E> E post(E event) { return Bus.this.post(event); }
+        public <E> E post(E event) {
+            Objects.requireNonNull(event, "event");
+            // Prism's own events come from the game; a plugin faking one would fool everyone else
+            if (event.getClass().getName().startsWith("prism.api.event."))
+                throw new IllegalArgumentException(event.getClass().getSimpleName() + " is posted by Prism only");
+            return Bus.this.post(event);
+        }
 
         void close() {
             closed = true;

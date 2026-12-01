@@ -8,6 +8,23 @@ use std::path::{Path, PathBuf};
 static AGENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/agent.bin"));
 static CORE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/core.bin"));
 
+/// Writes a file by writing a temporary file next to it and renaming it over, so a reader never
+/// sees half a file.
+fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".app-tmp");
+    let tmp = PathBuf::from(tmp);
+    fs::write(&tmp, data).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
+    fs::rename(&tmp, path).map_err(|e| format!("can't replace {}: {e}", path.display()))
+}
+
+/// Plugin ids the core accepts (`[a-z0-9][a-z0-9_-]*`); anything else is never used in a path.
+pub fn valid_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
 pub fn home() -> PathBuf {
     if let Some(appdata) = std::env::var_os("APPDATA") {
         return PathBuf::from(appdata).join("Prism");
@@ -61,12 +78,10 @@ pub fn install(home: &Path) -> Result<Install, String> {
     let agent_path = bin.join(format!("prism_agent-{build}.dll"));
     let core_path = bin.join(format!("prism-core-{build}.jar"));
     if fs::read(&agent_path).map(|d| d != agent).unwrap_or(true) {
-        fs::write(&agent_path, &agent)
-            .map_err(|e| format!("can't write {}: {e}", agent_path.display()))?;
+        write_atomic(&agent_path, &agent)?;
     }
     if fs::read(&core_path).map(|d| d != core).unwrap_or(true) {
-        fs::write(&core_path, &core)
-            .map_err(|e| format!("can't write {}: {e}", core_path.display()))?;
+        write_atomic(&core_path, &core)?;
     }
     // remove older builds (files still in use by a running game just stay until next time)
     if let Ok(rd) = fs::read_dir(&bin) {
@@ -106,11 +121,11 @@ pub fn load_settings(home: &Path) -> Settings {
     }
 }
 
-pub fn save_settings(home: &Path, s: &Settings) {
-    let _ = fs::write(
-        home.join("app.properties"),
-        format!("auto_inject={}\n", s.auto_inject),
-    );
+pub fn save_settings(home: &Path, s: &Settings) -> Result<(), String> {
+    write_atomic(
+        &home.join("app.properties"),
+        format!("auto_inject={}\n", s.auto_inject).as_bytes(),
+    )
 }
 
 // ------------------------------------------------------------------ plugins
@@ -156,14 +171,20 @@ pub fn plugins(home: &Path) -> Vec<PluginFile> {
         match read_properties(&path) {
             Ok(props) => {
                 let get = |k: &str| props.iter().find(|(pk, _)| pk == k).map(|(_, v)| v.clone());
+                let id = get("id");
+                let error = match &id {
+                    Some(id) if valid_id(id) => None,
+                    Some(id) => Some(format!("invalid id \"{id}\" (use a-z, 0-9, _ and -)")),
+                    None => Some("no id in plugin.properties".to_string()),
+                };
                 out.push(PluginFile {
-                    id: get("id"),
+                    id: id.filter(|_| error.is_none()),
                     name: get("name")
                         .or_else(|| get("id"))
                         .unwrap_or_else(|| file.clone()),
                     version: get("version").unwrap_or_default(),
                     file,
-                    error: None,
+                    error,
                 });
             }
             Err(err) => out.push(PluginFile {
@@ -175,15 +196,33 @@ pub fn plugins(home: &Path) -> Vec<PluginFile> {
             }),
         }
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
-/// The last `n` lines of the core's log.
-pub fn log_tail(home: &Path, n: usize) -> String {
-    let text = fs::read_to_string(home.join("logs").join("prism.log")).unwrap_or_default();
-    let lines: Vec<&str> = text.lines().collect();
+/// The last `n` lines of a log in logs\ (reads only the end of the file).
+pub fn log_tail(home: &Path, name: &str, n: usize) -> String {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut f) = fs::File::open(home.join("logs").join(name)) else {
+        return String::new();
+    };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = len.saturating_sub(64 * 1024);
+    let mut bytes = Vec::new();
+    if f.seek(SeekFrom::Start(start)).is_err() || f.read_to_end(&mut bytes).is_err() {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines: Vec<&str> = text.lines().collect();
+    if start > 0 && !lines.is_empty() {
+        lines.remove(0); // probably cut in the middle
+    }
     lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+/// When a log in logs\ was last written, if it exists.
+pub fn log_modified(home: &Path, name: &str) -> Option<std::time::SystemTime> {
+    fs::metadata(home.join("logs").join(name)).and_then(|m| m.modified()).ok()
 }
 
 // ------------------------------------------------------------------ plugin settings
@@ -201,15 +240,23 @@ fn config_dir(home: &Path) -> PathBuf {
     home.join("config")
 }
 
+/// For showing: an empty map when the file is missing or unreadable.
 fn read_json(path: &Path) -> Map<String, Value> {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| match v {
-            Value::Object(m) => Some(m),
-            _ => None,
-        })
-        .unwrap_or_default()
+    read_json_strict(path).unwrap_or_default()
+}
+
+/// For changing a file: empty only when it doesn't exist yet. Any other problem is an error, so a
+/// file we can't read (locked, half written, edited by hand) is never replaced with one value.
+fn read_json_strict(path: &Path) -> Result<Map<String, Value>, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(e) => return Err(format!("can't read {}: {e}", path.display())),
+    };
+    match serde_json::from_str::<Value>(&text) {
+        Ok(Value::Object(m)) => Ok(m),
+        _ => Err(format!("{} isn't valid settings; fix or delete it", path.display())),
+    }
 }
 
 fn write_json(path: &Path, map: &Map<String, Value>) -> Result<(), String> {
@@ -217,9 +264,7 @@ fn write_json(path: &Path, map: &Map<String, Value>) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mut text = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
     text.push('\n');
-    let tmp = path.with_extension("json.app-tmp");
-    fs::write(&tmp, text).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
-    fs::rename(&tmp, path).map_err(|e| format!("can't replace {}: {e}", path.display()))
+    write_atomic(path, text.as_bytes())
 }
 
 /// Ids of plugins the player switched off.
@@ -232,9 +277,16 @@ pub fn disabled(home: &Path) -> Vec<String> {
 }
 
 pub fn set_enabled(home: &Path, id: &str, on: bool) -> Result<(), String> {
+    if !valid_id(id) {
+        return Err(format!("invalid plugin id {id}"));
+    }
     let path = config_dir(home).join("prism.json");
-    let mut map = read_json(&path);
-    let mut list = disabled(home);
+    let mut map = read_json_strict(&path)?;
+    let mut list: Vec<String> = map
+        .get("disabled")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .unwrap_or_default();
     list.retain(|x| x != id);
     if !on {
         list.push(id.to_string());
@@ -340,14 +392,23 @@ pub fn values(home: &Path, id: &str) -> Map<String, Value> {
 
 /// Saves one value, keeping everything else in the file as it is on disk now.
 pub fn save_value(home: &Path, id: &str, key: &str, value: Value) -> Result<(), String> {
+    if id != CORE_SETTINGS && !valid_id(id) {
+        return Err(format!("invalid plugin id {id}"));
+    }
     let path = config_dir(home).join(format!("{id}.json"));
-    let mut map = read_json(&path);
+    let mut map = read_json_strict(&path)?;
     map.insert(key.to_string(), value);
     write_json(&path, &map)
 }
 
 /// Asks the running game to press a button setting.
 pub fn press(home: &Path, id: &str, key: &str) -> Result<(), String> {
+    if id != CORE_SETTINGS && !valid_id(id) {
+        return Err(format!("invalid plugin id {id}"));
+    }
+    if key.contains(['/', '\\', '.']) {
+        return Err(format!("invalid setting key {key}"));
+    }
     let dir = config_dir(home).join("actions");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     fs::write(dir.join(format!("{id}@{key}")), b"").map_err(|e| e.to_string())

@@ -14,6 +14,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.14.3' }
       - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy, targets: x86_64-pc-windows-gnu }
+      - name: Rust checks
+        run: |
+          cargo test --locked --workspace
+          cargo clippy --locked --workspace -- -D warnings
+          cargo clippy --locked --workspace --target x86_64-pc-windows-gnu -- -D warnings
       - run: tests/run.sh
 
   windows:
@@ -29,10 +35,10 @@ jobs:
         shell: pwsh
         run: |
           cd java; gradle -q build; cd ..
-          cargo build --release -p prism-agent
+          cargo build --release --locked -p prism-agent
           $env:PRISM_AGENT_DLL = "$PWD\target\release\prism_agent.dll"
           $env:PRISM_CORE_JAR = "$PWD\java\core\build\libs\prism-core.jar"
-          cargo build --release -p prism-app
+          cargo build --release --locked -p prism-app
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target\release\Prism.exe dist\
           Copy-Item java\api\build\libs\prism-api.jar dist\prism-api.jar

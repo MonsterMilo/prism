@@ -15,7 +15,12 @@ import prism.core.Native;
  * starting from the bytes the game is running, so other patches (Lunar's own) are kept.
  */
 public final class Hooks {
-    private static final Predicate<Object[]> NOOP = args -> false;
+    /**
+     * Left behind after unloading: a thread can still be inside an old, patched method version
+     * (JVMTI only swaps code for new calls), so the key must never be null. Made by a JDK class
+     * so it doesn't keep Prism's class loader alive: tests args == null, which is never true.
+     */
+    private static final Predicate<Object[]> NOOP = Predicate.isEqual(null);
 
     private final ClassLoader gameLoader;
     private final String mappings;
@@ -39,7 +44,7 @@ public final class Hooks {
         }
         Map<String, List<Hook>> byClass = new LinkedHashMap<>();
         for (Hook h : hooks) {
-            System.getProperties().put(h.key(), h.handler);   // before any patched code can run
+            System.getProperties().put(h.key(), guarded(h));   // before any patched code can run
             byClass.computeIfAbsent(h.owner, k -> new ArrayList<>()).add(h);
         }
         int placed = 0;
@@ -85,6 +90,21 @@ public final class Hooks {
         return placed;
     }
 
+    /** Nothing Prism (or a plugin) throws in a hook may reach the game's code. */
+    private Predicate<Object[]> guarded(Hook h) {
+        long[] fails = new long[1];
+        return args -> {
+            try {
+                return h.handler.test(args);
+            } catch (Throwable t) {
+                long n = ++fails[0];
+                if (n == 1) log.error("hook " + h.id + " failed", t);
+                else if (n % 1000 == 0) log.warn("hook " + h.id + " failed " + n + " times");
+                return false;
+            }
+        };
+    }
+
     /** Puts every patched class back the way the game had it. */
     public void uninstall() {
         boolean allRestored = true;
@@ -96,11 +116,7 @@ public final class Hooks {
             }
         }
         patched.clear();
-        for (Hook h : hooks) {
-            // a class that couldn't be restored still calls in: leave a no-op there, never null
-            if (allRestored) System.getProperties().remove(h.key());
-            else System.getProperties().put(h.key(), NOOP);
-        }
-        log.info("hooks removed");
+        for (Hook h : hooks) System.getProperties().put(h.key(), NOOP);
+        log.info(allRestored ? "hooks removed" : "hooks removed (some classes still call a no-op)");
     }
 }

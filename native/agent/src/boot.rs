@@ -7,12 +7,50 @@ use jni_sys::*;
 use std::ffi::c_void;
 use std::path::Path;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Set by Native.unload0() (or the unload file); the agent thread then shuts down.
 pub static UNLOAD: AtomicBool = AtomicBool::new(false);
 static JVMTI: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+/// Threads inside one of our natives or the class file hook right now; the DLL is only freed at 0.
+static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+/// The class file hook events are global, so only one retransform runs at a time.
+static RETRANSFORM: Mutex<()> = Mutex::new(());
+
+/// Counts a thread into our code for as long as it lives.
+struct InFlight;
+
+impl InFlight {
+    fn enter() -> InFlight {
+        IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
+        InFlight
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Runs `f`, turning a Rust panic into a log line and `fallback` instead of crashing the game.
+pub fn guard<T>(what: &str, fallback: T, f: impl FnOnce() -> T) -> T {
+    let _in = InFlight::enter();
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => v,
+        Err(e) => {
+            let msg = e
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| e.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown".into());
+            log(&format!("{what} panicked: {msg}"));
+            fallback
+        }
+    }
+}
 
 /// Which class names the client uses.
 fn mode_of(env: Env, loader: jobject) -> Option<(&'static str, jclass)> {
@@ -73,13 +111,19 @@ fn find_game(env: Env, ti: Option<Jvmti>) -> Option<Game> {
             .ok()?;
         for i in 0..env.array_len(arr) {
             let t = env.array_get(arr, i);
+            if t.is_null() {
+                let _ = env.take_exception();
+                continue;
+            }
             if let Ok(loader) = env.call_object(t, ctx, &[]) {
                 if !loader.is_null() {
                     if let Some(g) = found(loader) {
                         return Some(g);
                     }
+                    env.delete_local(loader);
                 }
             }
+            env.delete_local(t);
         }
         None
     })() {
@@ -111,7 +155,7 @@ fn core_loader(env: Env, jar: &Path, parent: jobject) -> Result<jobject, String>
     let to_url = env.method(uri_cls, "toURL", "()Ljava/net/URL;")?;
     let url = env.call_object(uri, to_url, &[])?;
     let url_cls = env.find_class("java/net/URL")?;
-    let urls = env.new_object_array(url_cls, 1, url);
+    let urls = env.new_object_array(url_cls, 1, url)?;
     let ucl = env.find_class("java/net/URLClassLoader")?;
     env.new_object(
         ucl,
@@ -123,10 +167,11 @@ fn core_loader(env: Env, jar: &Path, parent: jobject) -> Result<jobject, String>
 // ------------------------------------------------------------------ natives of prism.core.Native
 
 extern "system" fn n_log(env: *mut JNIEnv, _: jclass, line: jstring) {
-    log(&Env(env).rust_string(line));
+    guard("Native.log0", (), || log(&Env(env).rust_string(line)));
 }
 
 extern "system" fn n_unload(_: *mut JNIEnv, _: jclass) {
+    let _in = InFlight::enter();
     UNLOAD.store(true, Ordering::SeqCst);
 }
 
@@ -144,12 +189,16 @@ extern "system" fn n_retransform(
     target: jclass,
     transformer: jobject,
 ) -> jint {
+    guard("Native.retransform0", -1, || retransform(env, target, transformer))
+}
+
+fn retransform(_env: *mut JNIEnv, target: jclass, transformer: jobject) -> jint {
     let p = JVMTI.load(Ordering::SeqCst);
     if p.is_null() || target.is_null() {
         return -1;
     }
     let ti: Jvmti = unsafe { std::mem::transmute(p) };
-    let _ = env;
+    let _one = RETRANSFORM.lock().unwrap_or_else(|e| e.into_inner());
     ACTIVE.with(|a| a.set(Some((target as usize, transformer as usize))));
     ti.class_file_load_hook_events(true);
     let r = ti.retransform(target);
@@ -169,6 +218,17 @@ extern "system" fn class_file_load_hook(
     _loader: jobject,
     _name: *const std::ffi::c_char,
     _pd: jobject,
+    len: jint,
+    data: *const u8,
+    new_len: *mut jint,
+    new_data: *mut *mut u8,
+) {
+    guard("class file hook", (), || transform(class_being_redefined, jni, len, data, new_len, new_data))
+}
+
+fn transform(
+    class_being_redefined: jclass,
+    jni: *mut JNIEnv,
     len: jint,
     data: *const u8,
     new_len: *mut jint,
@@ -195,6 +255,9 @@ extern "system" fn class_file_load_hook(
     }
     let result = (|| -> Result<Option<Vec<u8>>, String> {
         let input = env.new_byte_array(unsafe { std::slice::from_raw_parts(data, len as usize) });
+        if input.is_null() {
+            return Err("out of memory".into());
+        }
         let function = env.find_class("java/util/function/Function")?;
         let apply = env.method(function, "apply", "(Ljava/lang/Object;)Ljava/lang/Object;")?;
         let out = env.call_object(transformer, apply, &[jvalue { l: input }])?;
@@ -252,9 +315,13 @@ pub fn run(vm: *mut JavaVM, paths: Paths, extra_unload: impl Fn() -> bool) {
         if UNLOAD.load(Ordering::SeqCst) || extra_unload() {
             return finish(vm, ti, None, None);
         }
-        env.push_frame(256);
-        let g = find_game(env, ti);
-        env.pop_frame();
+        let g = if env.push_frame(256) {
+            let g = find_game(env, ti);
+            env.pop_frame();
+            g
+        } else {
+            None
+        };
         if let Some(g) = g {
             break g;
         }
@@ -301,10 +368,15 @@ fn start_core(env: Env, paths: &Paths, game: &Game) -> Result<Core, String> {
     if !paths.core_jar.exists() {
         return Err(format!("{} is missing", paths.core_jar.display()));
     }
-    env.push_frame(64);
+    if !env.push_frame(64) {
+        return Err("out of memory".into());
+    }
+    // set as soon as they exist, so a failure below can undo them
+    let mut loader: jobject = null_mut();
+    let mut native: jclass = null_mut();
     let r = (|| {
-        let loader = core_loader(env, &paths.core_jar, game.loader)?;
-        let native = env
+        loader = core_loader(env, &paths.core_jar, game.loader)?;
+        native = env
             .load_class(loader, "prism.core.Native")
             .ok_or("prism.core.Native not in core jar")?;
         env.register_natives(
@@ -341,7 +413,6 @@ fn start_core(env: Env, paths: &Paths, game: &Game) -> Result<Core, String> {
             ],
         )?;
         if !err.is_null() {
-            env.unregister_natives(native);
             return Err(env.rust_string(err));
         }
         log("core started");
@@ -351,8 +422,26 @@ fn start_core(env: Env, paths: &Paths, game: &Game) -> Result<Core, String> {
             prism: env.global(prism),
         })
     })();
+    if r.is_err() {
+        // the core cleaned up after itself (or never ran); drop our natives and its jar
+        if !native.is_null() {
+            env.unregister_natives(native);
+        }
+        if !loader.is_null() {
+            close_loader(env, loader);
+        }
+    }
     env.pop_frame();
     r
+}
+
+fn close_loader(env: Env, loader: jobject) {
+    if let Ok(ucl) = env.find_class("java/net/URLClassLoader") {
+        if let Ok(close) = env.method(ucl, "close", "()V") {
+            let _ = env.call_void(loader, close, &[]);
+        }
+        env.delete_local(ucl);
+    }
 }
 
 /// Stops the core, removes our natives and lets go of every Java reference, then detaches.
@@ -366,11 +455,7 @@ fn finish(vm: *mut JavaVM, ti: Option<Jvmti>, game: Option<Game>, core: Option<C
             }
             // after this, Native methods throw UnsatisfiedLinkError instead of calling into a freed DLL
             env.unregister_natives(core.native);
-            if let Ok(ucl) = env.find_class("java/net/URLClassLoader") {
-                if let Ok(close) = env.method(ucl, "close", "()V") {
-                    let _ = env.call_void(core.loader, close, &[]);
-                }
-            }
+            close_loader(env, core.loader);
             env.delete_global(core.native);
             env.delete_global(core.prism);
             env.delete_global(core.loader);
@@ -385,5 +470,11 @@ fn finish(vm: *mut JavaVM, ti: Option<Jvmti>, game: Option<Game>, core: Option<C
         t.dispose();
     }
     jvm::detach(vm);
+    // a thread may have entered a native just before it was unregistered
+    let waited = Instant::now();
+    while IN_FLIGHT.load(Ordering::SeqCst) > 0 && waited.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     log("unloaded");
+    crate::log::close();
 }

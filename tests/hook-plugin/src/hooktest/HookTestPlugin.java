@@ -42,6 +42,20 @@ public class HookTestPlugin implements Plugin {
             if (e.key() == 30) e.cancel();
         });
         ctx.events().on(MouseButtonEvent.class, e -> ctx.log().info("mouse event " + e.button() + " " + e.pressed()));
+        // mistakes a plugin can make: refused, or kept away from the game
+        try {
+            ctx.events().on(null, e -> {});
+        } catch (NullPointerException e) {
+            ctx.log().info("on(null) refused");
+        }
+        try {
+            ctx.events().post(TickEvent.INSTANCE);
+        } catch (IllegalArgumentException e) {
+            ctx.log().info("fake event refused");
+        }
+        ctx.events().on(TickEvent.class, e -> {
+            throw new IllegalStateException("broken handler");
+        });
         ClassLoader game = ctx.game().classLoader();
         ctx.log().info("enabled, connected=" + ctx.network().connected() + " server=" + ctx.network().serverAddress());
         ctx.events().on(ConnectEvent.class, e -> {

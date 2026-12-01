@@ -79,6 +79,15 @@ public final class Connections implements Network {
             return;
         }
         handlers.put(ch, h);
+        if (stopped) removeLater(ch, h);   // stop() ran while this was being added
+    }
+
+    private void removeLater(Channel ch, PacketHandler h) {
+        h.removed = true;
+        handlers.remove(ch);
+        ch.eventLoop().execute(() -> {
+            if (ch.pipeline().get(NAME) == h) ch.pipeline().remove(NAME);
+        });
     }
 
     /** The connection reached PLAY: it's now the game's connection. */

@@ -15,7 +15,10 @@ import prism.api.Logger;
 
 /** Log file at logs/prism.log (previous run kept as prism.old.log). */
 final class CoreLog {
+    /** Past this a broken plugin could fill the disk; the rest of the session isn't logged. */
+    private static final long MAX_BYTES = 64L << 20;
     private static Writer out;
+    private static long written;
     private static final SimpleDateFormat TIME = new SimpleDateFormat("HH:mm:ss");
 
     static synchronized void open(Path logsDir) {
@@ -24,6 +27,7 @@ final class CoreLog {
             Path file = logsDir.resolve("prism.log");
             if (Files.exists(file)) Files.move(file, logsDir.resolve("prism.old.log"),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            written = 0;
             out = Files.newBufferedWriter(file, StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
@@ -52,6 +56,12 @@ final class CoreLog {
         String s = line.toString();
         if (out != null) {
             try {
+                written += s.length() + 1;
+                if (written > MAX_BYTES) {
+                    out.write("log is full (" + (MAX_BYTES >> 20) + " MB): nothing more is written this session\n");
+                    close();
+                    return;
+                }
                 out.write(s);
                 out.write('\n');
                 out.flush();

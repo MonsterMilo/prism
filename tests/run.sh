@@ -48,7 +48,7 @@ grep -q "mcp names" "$W/home/logs/prism.log" || fail "mappings not detected as m
 echo "ok  injected, core started on the game's class loader, plugin loaded, chat on client thread"
 
 # hooks
-grep -q "hooks placed: 9" "$W/home/logs/prism.log" || fail "not all 9 hooks placed"
+grep -q "hooks placed: 10" "$W/home/logs/prism.log" || fail "not all 10 hooks placed"
 wait_for "$W/home/logs/prism.log" "counts tick=[1-9][0-9]* overlay=[1-9][0-9]* world=[1-9]"
 grep -q "overlay size 427x240 pt 0.5" "$W/home/logs/prism.log" || fail "overlay event values wrong"
 wait_for "$W/out.txt" "DRAW text '§dPrism"
@@ -57,9 +57,24 @@ touch "$W/keys"
 wait_for "$W/out.txt" "GAME KEY -100 true"
 grep -q "GAME KEY 31 true" "$W/out.txt" || fail "key 31 should reach the game"
 grep -q "GAME KEY 30 " "$W/out.txt" && fail "key 30 should have been cancelled"
+grep -q "GAME PRESS 31" "$W/out.txt" || fail "a press of key 31 should reach the game"
+grep -q "GAME PRESS 30" "$W/out.txt" && fail "a cancelled key 30 still counted as a press"
 grep -q "key event 30 true" "$W/home/logs/prism.log" || fail "no key event"
 grep -q "mouse event 0 true" "$W/home/logs/prism.log" || fail "no mouse event"
 echo "ok  key and mouse events, cancel works"
+
+# plugin mistakes and broken files don't hurt the game or Prism
+grep -q "on(null) refused" "$W/home/logs/prism.log" || fail "on(null) was accepted"
+grep -q "fake event refused" "$W/home/logs/prism.log" || fail "a plugin could post a built-in event"
+sleep 0.5
+[ "$(grep -c 'ERROR \[events\] hooktest failed handling TickEvent' "$W/home/logs/prism.log")" = 1 ] \
+  || fail "a handler failing every tick should be logged once"
+P="$W/home/config/prism.json"; if [ -f "$P" ]; then cp "$P" "$W/prism.json.keep"; else echo "{}" > "$W/prism.json.keep"; fi
+python3 -c "print('{\"a\":' + '[' * 100000 + ']' * 100000 + '}')" > "$P"
+wait_for "$W/home/logs/prism.log" "prism.json is broken"
+cp "$W/prism.json.keep" "$P"
+grep -q "plugin scan failed\|StackOverflowError" "$W/home/logs/prism.log" && fail "deep JSON broke the plugin thread"
+echo "ok  plugin mistakes refused, failing handler logged once, deeply nested config survived"
 
 # packets
 touch "$W/net/ping"
@@ -186,6 +201,7 @@ screen_is null
 flag bind 157   # the menu key (right ctrl) while playing
 screen_is prism.core.menu.PrismScreen
 grep -q "GAME KEY 157 true" "$O" && fail "the menu key reached the game's keybinds"
+grep -q "GAME PRESS 157" "$O" && fail "the menu key counted as a press in the game"
 flag key 157   # the menu key again closes it
 screen_is null
 flag hold 157   # a client that keeps the key from the game's keybinds: read from the keyboard
@@ -252,8 +268,8 @@ cp "$ROOT/java/example-plugin/build/libs/example-plugin.jar" "$W/home/plugins/ex
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
 for _ in $(seq 1 100); do tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" && break; sleep 0.1; done
 tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" || fail "re-inject didn't load"
-for _ in $(seq 1 50); do grep -q "hooks placed: 9" "$W/home/logs/prism.log" && break; sleep 0.1; done
-grep -q "hooks placed: 9" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
+for _ in $(seq 1 50); do grep -q "hooks placed: 10" "$W/home/logs/prism.log" && break; sleep 0.1; done
+grep -q "hooks placed: 10" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
 wait_for "$W/home/logs/prism.log" "enabled, connected=true server=embedded"   # attached to the open connection
 echo "ok  injected again, hooks placed again"
 echo "ALL PASSED"

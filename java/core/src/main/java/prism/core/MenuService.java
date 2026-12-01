@@ -137,15 +137,9 @@ final class MenuService implements MenuModel {
         public void setEnabled(boolean on) {
             if (s.info == null) return;
             // starting a plugin can take a moment: not on the render thread
-            Thread t = new Thread(() -> {
-                try {
-                    plugins.setEnabled(s.info.id(), on);
-                } catch (Throwable e) {
-                    log.error("switching " + s.name() + " failed", e);
-                }
-            }, "Prism Toggle");
-            t.setDaemon(true);
-            t.start();
+            plugins.setEnabledLater(s.info.id(), on, result -> {
+                if (result.startsWith("§c")) log.warn(result.substring(2));
+            });
         }
 
         @Override public Settings settings() { return s.settings; }

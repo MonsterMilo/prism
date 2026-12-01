@@ -21,6 +21,8 @@ public final class GL11 {
     public static void glShadeModel(int mode) {}
     public static void glPushAttrib(int mask) {}
     public static void glPopAttrib() {}
+    public static void glPushClientAttrib(int mask) {}
+    public static void glPopClientAttrib() {}
     public static void glPushMatrix() {}
     public static void glPopMatrix() {}
     public static void glScissor(int x, int y, int w, int h) {}

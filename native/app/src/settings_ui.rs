@@ -24,6 +24,8 @@ pub struct EditState {
     capturing: Option<(String, String)>,
     /// slider being dragged: value shown until it's let go
     dragging: Option<(String, String, f64)>,
+    /// colour being picked: shown until the mouse is let go, then saved once
+    picking: Option<(String, String, u32)>,
 }
 
 /// An on/off switch.
@@ -230,12 +232,22 @@ fn control(
             }
         }
         Kind::Color => {
-            let argb = files::parse_color(current).or(files::parse_color(&st.default)).unwrap_or(0xFFFF_FFFF);
+            let saved = files::parse_color(current).or(files::parse_color(&st.default)).unwrap_or(0xFFFF_FFFF);
+            let argb = match &edit.picking {
+                Some((a, b, v)) if (a, b) == (&me.0, &me.1) => *v,
+                _ => saved,
+            };
             let [a, r, g, b] = argb.to_be_bytes();
             let mut c = Color32::from_rgba_unmultiplied(r, g, b, a);
             if egui::color_picker::color_edit_button_srgba(ui, &mut c, egui::color_picker::Alpha::OnlyBlend).changed() {
                 let [r, g, b, a] = c.to_srgba_unmultiplied();
-                return save(Value::String(files::color_string(u32::from_be_bytes([a, r, g, b]))));
+                edit.picking = Some((me.0.clone(), me.1.clone(), u32::from_be_bytes([a, r, g, b])));
+            } else if !ui.input(|i| i.pointer.any_down()) {
+                if let Some((_, _, v)) = edit.picking.take_if(|(a, b, _)| (&*a, &*b) == (&me.0, &me.1)) {
+                    if v != saved {
+                        return save(Value::String(files::color_string(v)));
+                    }
+                }
             }
         }
         Kind::Button => {
