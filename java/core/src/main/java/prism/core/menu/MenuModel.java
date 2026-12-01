@@ -19,6 +19,15 @@ public interface MenuModel {
     /** The colour theme's name (see {@link Theme}). */
     default String theme() { return "Frost"; }
 
+    /** The layout: "Sidebar" (pages on the left, a window in the middle) or "Drawer" (a panel on the right). */
+    default String layout() { return "Sidebar"; }
+
+    /** The layout names, for the Layout setting; the first is the default. */
+    String[] LAYOUTS = {"Sidebar", "Drawer"};
+
+    /** The id of the Get plugins page (the drawer opens it from its footer). */
+    String CATALOG = "catalog";
+
     interface Page {
         String id();
 

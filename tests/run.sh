@@ -217,11 +217,24 @@ click_on "page:hooktest"
 click_on "hooktest/general.flag"
 wait_for "$L" "setting general.flag = false"
 click_on "page:prism"
-click_on "prism/chat.pluginMessages"
-wait_for "$C/prism.settings.json" '"chat.pluginMessages": false'
 grep -q '"key": "menu.key"' "$C/prism.settings.schema.json" || fail "no schema for Prism's own settings"
 click_on "prism/menu.theme"   # cycles to the next theme
 wait_for "$C/prism.settings.json" '"menu.theme": "Classic"'
+click_on "prism/menu.layout#Drawer"   # the drawer layout: pages as rows, settings open under them
+wait_for "$C/prism.settings.json" '"menu.layout": "Drawer"'
+click_on "page:hooktest"
+click_on "hooktest/general.flag"
+wait_for "$L" "setting general.flag = true"
+click_on "drawer:catalog"   # Get plugins in the footer
+for _ in $(seq 1 50); do hit "card:example" >/dev/null && break; sleep 0.1; done
+hit "card:example" >/dev/null || fail "Get plugins not shown in the drawer"
+click_on "drawer:catalog"   # Back
+click_on "page:prism"   # opens Prism's settings (and closes HookTest's)
+click_on "prism/chat.pluginMessages"
+wait_for "$C/prism.settings.json" '"chat.pluginMessages": false'
+sed -i 's/"menu.layout": "Drawer"/"menu.layout": "Sidebar"/' "$C/prism.settings.json"   # the app switches it back
+for _ in $(seq 1 50); do hit "page:catalog" >/dev/null && break; sleep 0.1; done   # only the sidebar lists it
+hit "page:catalog" >/dev/null || fail "the layout didn't switch back to the sidebar"
 flag key 1   # Esc
 screen_is null
 flag bind 157   # the menu key (right ctrl) while playing
@@ -242,7 +255,7 @@ sleep 1.5
 echo '{"disabled": []}' > "$C/prism.json"
 for _ in $(seq 1 50); do [ "$(grep -c 'Enabled HookTest' "$O")" = 2 ] && break; sleep 0.1; done
 [ "$(grep -c 'Enabled HookTest' "$O")" = 2 ] || fail "plugin messages not back on after the app turned them on"
-echo "ok  in-game menu: /prism beats a Forge mod's /prism, pages, switches, Esc, menu key (also when the client hides it), Prism settings, theme"
+echo "ok  in-game menu: /prism beats a Forge mod's /prism, pages, switches, Esc, menu key (also when the client hides it), Prism settings, theme, drawer layout"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"

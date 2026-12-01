@@ -153,12 +153,16 @@ Prism patches a few game methods to raise its events:
   GlStateManager cache stays right. `Paint` draws anti-aliased (feathered) rounded shapes at the real
   pixel scale; `Text` rasterises Inter with Java2D into a texture per pixel size, so text stays sharp
   at every GUI scale.
-- Themes (`Theme`): one layout, six colour palettes (Frost is the default), picked by the core
+- Themes (`Theme`): six colour palettes (Frost is the default), picked by the core
   setting `menu.theme`. The window is frosted glass: `Paint.blurBehind` copies the screen into a
   mipmapped texture and draws it from a smaller mip level at nine offsets (GL 1.4, no shaders), then
   the theme's see-through colours go on top. If the driver can't, the menu just skips the blur.
-- Pages: Prism's own settings, then one per plugin (switch in the header, settings in cards). Rows are
-  built from the same `Settings` objects the app reads from the schema files.
+- Pages: Prism's own settings, then one per plugin (switch in the header, settings in cards), then
+  Get plugins (cards from `Catalog`). Rows are built from the same `Settings` objects the app reads
+  from the schema files.
+- Layouts (core setting `menu.layout`): **Sidebar** (page list on the left of a centred window) or
+  **Drawer** (a full-height panel on the right; every page is a row, its settings open under it, Get
+  plugins from the footer). Both draw rows with the same `Menu.drawRow`.
 - Tests: `-Dprism.menu.debug=true` logs every clickable rectangle when the layout changes; `tests/run.sh`
   clicks them in the stand-in game.
 
@@ -177,4 +181,4 @@ Prism patches a few game methods to raise its events:
 
 ## Next steps (not built yet)
 
-- Switchable menu layouts, Forge and vanilla, code signing.
+- Forge and vanilla, code signing.

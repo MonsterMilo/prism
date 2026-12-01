@@ -132,8 +132,30 @@ final class Text {
         g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
     }
 
+    /** Common characters past Latin-1 (the font atlas) as their closest Latin-1 text. */
+    static String plain(String s) {
+        boolean wide = false;
+        for (int i = 0; i < s.length() && !wide; i++) wide = s.charAt(i) > LAST;
+        if (!wide) return s;
+        StringBuilder sb = new StringBuilder(s.length() + 4);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\u2026': sb.append("..."); break;
+                case '\u2013': case '\u2014': case '\u2212': sb.append('-'); break;
+                case '\u2018': case '\u2019': sb.append('\''); break;
+                case '\u201C': case '\u201D': sb.append('"'); break;
+                case '\u2022': sb.append('\u00B7'); break;
+                case '\u2192': sb.append("->"); break;
+                default: sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
     /** Width in GUI units, ignoring colour codes. */
     static float width(String s, float size, boolean bold) {
+        s = plain(s);
         Atlas a = atlas(size, bold);
         float w = 0;
         for (int i = 0; i < s.length(); i++) {
@@ -153,6 +175,7 @@ final class Text {
 
     /** Cuts the text to fit, adding "..." if it had to. */
     static String fit(String s, float maxWidth, float size, boolean bold) {
+        s = plain(s);
         if (width(s, size, bold) <= maxWidth) return s;
         String dots = "...";
         for (int end = s.length() - 1; end > 0; end--) {
@@ -164,6 +187,7 @@ final class Text {
 
     /** Draws with the top of the line at y. Returns the width drawn (GUI units). */
     static float draw(String s, float x, float y, float size, int argb, boolean bold) {
+        s = plain(s);
         Atlas a = atlas(size, bold);
         float sc = Paint.scale;
         float px = Math.round(x * sc), py = Math.round(y * sc);

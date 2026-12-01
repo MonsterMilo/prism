@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.13.0
+- New **Layout** setting (Prism page): the classic window, or a **drawer** on the right that keeps the game in view
+- In the drawer, click a plugin to open its settings right under it; Get plugins is at the bottom
+- Text with dashes, curly quotes or "…" shows properly in the menu
+
 ## 0.12.1
 - In game: **Get plugins** in the menu installs and updates plugins from the website
 - `/prism browse` opens it; `/prism install <plugin>` installs or updates one from chat
