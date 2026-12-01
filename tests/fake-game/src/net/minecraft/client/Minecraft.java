@@ -16,6 +16,10 @@ public class Minecraft {
     public static int ticks;
     private static int frame;
     private net.minecraft.client.network.NetHandlerPlayClient netHandler;
+    public net.minecraft.client.entity.EntityPlayerSP thePlayer;
+    private Thread mcThread;
+
+    public boolean isCallingFromMinecraftThread() { return Thread.currentThread() == mcThread; }
     private io.netty.channel.embedded.EmbeddedChannel channel, serverChannel;
 
     public net.minecraft.client.network.NetHandlerPlayClient getNetHandler() { return netHandler; }
@@ -37,6 +41,7 @@ public class Minecraft {
             net.minecraft.network.NetworkManager nm = new net.minecraft.network.NetworkManager(net.minecraft.network.EnumPacketDirection.CLIENTBOUND);
             channel = connect(nm);
             netHandler = new net.minecraft.client.network.NetHandlerPlayClient(nm);
+            thePlayer = new net.minecraft.client.entity.EntityPlayerSP(netHandler);
             // singleplayer-style server side in the same game: Prism must leave it alone
             serverChannel = connect(new net.minecraft.network.NetworkManager(net.minecraft.network.EnumPacketDirection.SERVERBOUND));
             nm.setConnectionState(net.minecraft.network.EnumConnectionState.PLAY);   // logged in
@@ -59,6 +64,22 @@ public class Minecraft {
             netHandler.getNetworkManager().sendPacket(new net.minecraft.network.play.client.C01PacketChatMessage("/hub"));
             netHandler.getNetworkManager().sendPacket(new net.minecraft.network.play.client.C01PacketChatMessage("/blocked"));
             serverChannel.writeInbound(new net.minecraft.network.play.server.S02PacketChat("server side"));
+        }
+        if (flag("chat")) {
+            for (String m : new String[] {"hi", "censor me", "/hello big world", "/HookTest:hello \"two words\" x",
+                    "/hey alias", "/fail", "/hello", "/prism help", "/server-cmd arg", "/relay"}) {
+                thePlayer.sendChatMessage(m);
+            }
+            // server chat arrives on the network thread, like the real game
+            final net.minecraft.network.play.server.S02PacketChat[] in = {
+                new net.minecraft.network.play.server.S02PacketChat(new net.minecraft.util.ChatComponentText("§eserver says hi"), (byte) 1),
+                new net.minecraft.network.play.server.S02PacketChat(new net.minecraft.util.ChatComponentText("buy spam now"), (byte) 0),
+                new net.minecraft.network.play.server.S02PacketChat(new net.minecraft.util.ChatComponentText("replace me"), (byte) 0),
+                new net.minecraft.network.play.server.S02PacketChat(new net.minecraft.util.ChatComponentText("§6action"), (byte) 2),
+            };
+            Thread net = new Thread(() -> { for (net.minecraft.network.play.server.S02PacketChat p : in) netHandler.handleChat(p); }, "Netty Client IO #0");
+            net.start();
+            try { net.join(); } catch (InterruptedException e) { throw new RuntimeException(e); }
         }
         if (flag("close")) {
             channel.close();
@@ -87,6 +108,7 @@ public class Minecraft {
     public static void run() throws Exception {
         Thread.sleep(1500);           // "loading"
         theMinecraft = new Minecraft();
+        theMinecraft.mcThread = Thread.currentThread();
         theMinecraft.ingameGUI = new net.minecraftforge.client.GuiIngameForge();
         System.out.println("GAME: started");
         while (true) {                // game loop, 50 fps, a tick every other frame

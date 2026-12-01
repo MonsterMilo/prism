@@ -20,6 +20,7 @@ final class GameImpl implements Game {
     private boolean resolved, broken;
 
     private final DrawImpl draw;
+    private volatile ChatService chatService;
 
     GameImpl(String mappings, ClassLoader loader) {
         this.mappings = mappings;
@@ -28,6 +29,15 @@ final class GameImpl implements Game {
     }
 
     @Override public Draw draw() { return draw; }
+
+    void chatService(ChatService s) { this.chatService = s; }
+
+    @Override
+    public void sendChat(String message) {
+        ChatService s = chatService;
+        if (s == null) throw new IllegalStateException("chat isn't ready yet");
+        s.send(message);
+    }
 
     DrawImpl drawImpl() { return draw; }
 

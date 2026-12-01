@@ -1,0 +1,152 @@
+package prism.core;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+
+import prism.api.Logger;
+import prism.api.event.ChatReceiveEvent;
+import prism.api.event.ChatSendEvent;
+
+/**
+ * Chat in both directions: raises {@link ChatReceiveEvent} for server messages, runs Prism
+ * commands and raises {@link ChatSendEvent} for what the player sends, and sends chat for plugins.
+ * Game classes are found by type where possible; method names per mapping otherwise.
+ */
+final class ChatService {
+    private static final ThreadLocal<Boolean> SENDING = new ThreadLocal<>();
+
+    private final String mappings;
+    private final ClassLoader loader;
+    private final Bus bus;
+    private final CommandRegistry commands;
+    private final Logger log = CoreLog.forSource("chat");
+
+    // S02PacketChat, resolved on the first message
+    private Field componentField, typeField;
+    private Method plainText, formattedText;
+    private Constructor<?> textComponent;
+    private boolean receiveResolved, receiveBroken;
+
+    // EntityPlayerSP, resolved on the first sendChat()
+    private Field playerField;
+    private Method sendChatMessage;
+    private boolean sendResolved, sendBroken;
+
+    ChatService(String mappings, ClassLoader loader, Bus bus, CommandRegistry commands) {
+        this.mappings = mappings;
+        this.loader = loader;
+        this.bus = bus;
+        this.commands = commands;
+    }
+
+    // ------------------------------------------------------------------ receiving
+
+    /** From the hook on handleChat. True hides the message. */
+    boolean received(Object packet) {
+        // the game calls handleChat on the network thread first, only to re-queue it on the client thread
+        if (!ClientThread.isClientThread() && ClientThread.clientThreadKnown()) return false;
+        if (packet == null || !resolveReceive(packet.getClass())) return false;
+        try {
+            Object component = componentField.get(packet);
+            if (component == null) return false;
+            byte type = typeField == null ? 0 : typeField.getByte(packet);
+            ChatReceiveEvent.Type t = type == 2 ? ChatReceiveEvent.Type.ACTION_BAR
+                    : type == 1 ? ChatReceiveEvent.Type.SYSTEM : ChatReceiveEvent.Type.CHAT;
+            ChatReceiveEvent e = bus.post(new ChatReceiveEvent(t,
+                    (String) plainText.invoke(component), (String) formattedText.invoke(component), component));
+            if (e.isCancelled()) return true;
+            if (e.replacement() != null) componentField.set(packet, textComponent.newInstance(e.replacement()));
+        } catch (Throwable t) {
+            log.error("chat event failed", t);
+        }
+        return false;
+    }
+
+    private synchronized boolean resolveReceive(Class<?> packetClass) {
+        if (receiveResolved || receiveBroken) return receiveResolved;
+        try {
+            for (Field f : packetClass.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                if (componentField == null && f.getType().getName().endsWith(".IChatComponent")) componentField = f;
+                if (typeField == null && f.getType() == byte.class) typeField = f;
+            }
+            if (componentField == null) throw new NoSuchFieldException("no IChatComponent field in " + packetClass.getName());
+            componentField.setAccessible(true);
+            if (typeField != null) typeField.setAccessible(true);
+            Class<?> component = componentField.getType();
+            boolean srg = "srg".equals(mappings);
+            plainText = component.getMethod(srg ? "func_150260_c" : "getUnformattedText");
+            formattedText = component.getMethod(srg ? "func_150254_d" : "getFormattedText");
+            textComponent = Class.forName("net.minecraft.util.ChatComponentText", false, loader).getConstructor(String.class);
+            receiveResolved = true;
+        } catch (Throwable t) {
+            receiveBroken = true;
+            log.error("chat events not available for " + mappings + " names", t);
+        }
+        return receiveResolved;
+    }
+
+    // ------------------------------------------------------------------ sending
+
+    /** From the hook on sendChatMessage: args[0] is the message. True keeps it from the server. */
+    boolean sending(Object[] args) {
+        if (Boolean.TRUE.equals(SENDING.get())) return false;   // Game.sendChat: straight through
+        if (!(args[0] instanceof String)) return false;
+        String message = (String) args[0];
+        try {
+            if (commands.tryRun(message)) return true;
+            ChatSendEvent e = bus.post(new ChatSendEvent(message));
+            if (e.isCancelled()) return true;
+            if (!e.message().equals(message)) args[0] = e.message();
+        } catch (Throwable t) {
+            log.error("chat send handling failed", t);
+        }
+        return false;
+    }
+
+    /** Game.sendChat: as if the player typed it, skipping commands and ChatSendEvent. */
+    void send(String message) {
+        if (message == null || message.isEmpty()) throw new IllegalArgumentException("empty message");
+        ClientThread.run(() -> {
+            if (!resolveSend()) return;
+            try {
+                Object mc = ClientThread.minecraft();
+                Object player = mc == null ? null : playerField.get(mc);
+                if (player == null) {
+                    log.warn("not in a world, can't send: " + message);
+                    return;
+                }
+                SENDING.set(Boolean.TRUE);
+                try {
+                    sendChatMessage.invoke(player, message);
+                } finally {
+                    SENDING.remove();
+                }
+            } catch (Throwable t) {
+                log.error("sending chat failed", t);
+            }
+        });
+    }
+
+    private synchronized boolean resolveSend() {
+        if (sendResolved || sendBroken) return sendResolved;
+        try {
+            Class<?> playerClass = Class.forName("net.minecraft.client.entity.EntityPlayerSP", false, loader);
+            for (Field f : ClientThread.minecraftClass().getDeclaredFields()) {
+                if (f.getType() == playerClass) {
+                    playerField = f;
+                    break;
+                }
+            }
+            if (playerField == null) throw new NoSuchFieldException("no player field in Minecraft");
+            playerField.setAccessible(true);
+            sendChatMessage = playerClass.getMethod("srg".equals(mappings) ? "func_71165_d" : "sendChatMessage", String.class);
+            sendResolved = true;
+        } catch (Throwable t) {
+            sendBroken = true;
+            log.error("sending chat not available for " + mappings + " names", t);
+        }
+        return sendResolved;
+    }
+}

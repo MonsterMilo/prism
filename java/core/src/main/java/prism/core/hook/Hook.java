@@ -24,6 +24,8 @@ public final class Hook {
     final Predicate<Object[]> handler;
     /** Only exists on some clients (e.g. Forge's classes): no warning when missing. */
     boolean optional;
+    /** Indexes into the args array whose (object) values are stored back into their locals after the call. */
+    int[] writeBack = new int[0];
 
     private Hook(String id, String owner, String[] names, String desc, At at, String callOwner,
                  String[] callNames, String callDesc, int[] argLocals, boolean cancelable,
@@ -60,6 +62,12 @@ public final class Hook {
 
     Hook optional() {
         optional = true;
+        return this;
+    }
+
+    /** The handler may change these entries of its args array; the method then sees the new values. */
+    Hook writeBack(int... argIndexes) {
+        writeBack = argIndexes;
         return this;
     }
 

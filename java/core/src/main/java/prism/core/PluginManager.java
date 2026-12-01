@@ -17,6 +17,7 @@ import java.util.Properties;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import prism.api.Commands;
 import prism.api.EventBus;
 import prism.api.Game;
 import prism.api.Logger;
@@ -41,6 +42,7 @@ final class PluginManager {
     private final Bus bus;
     private final Game game;
     private final Network network;
+    private final CommandRegistry commands;
     private final Logger log = CoreLog.forSource("plugins");
 
     /** file name -> loaded plugin */
@@ -52,8 +54,9 @@ final class PluginManager {
     private int cacheCounter;
     private boolean firstScan = true;
 
-    PluginManager(Path home, ClassLoader parent, Bus bus, Game game, Network network) {
+    PluginManager(Path home, ClassLoader parent, Bus bus, Game game, Network network, CommandRegistry commands) {
         this.network = network;
+        this.commands = commands;
         this.pluginsDir = home.resolve("plugins");
         this.cacheDir = home.resolve("cache").resolve("plugins");
         this.dataDir = home.resolve("data");
@@ -159,6 +162,7 @@ final class PluginManager {
         String file = jar.getFileName().toString();
         Path copy = cacheDir.resolve((cacheCounter++) + "-" + file);
         URLClassLoader cl = null;
+        Loaded l = null;
         try {
             Files.copy(jar, copy, StandardCopyOption.REPLACE_EXISTING);
             PluginInfo info = readInfo(copy, file);
@@ -169,7 +173,7 @@ final class PluginManager {
             }
             cl = new URLClassLoader(new URL[] {copy.toUri().toURL()}, parent);
             Plugin plugin = (Plugin) Class.forName(info.main(), true, cl).getDeclaredConstructor().newInstance();
-            Loaded l = new Loaded(file, signature, info, plugin, cl, copy);
+            l = new Loaded(file, signature, info, plugin, cl, copy);
             plugin.onEnable(l.ctx);
             log.info("enabled " + info);
             bus.post(new PluginEnableEvent(info));
@@ -177,6 +181,7 @@ final class PluginManager {
         } catch (Throwable t) {
             log.error("failed to load " + file, t);
             game.chat("§d[Prism] §c" + file + " failed to load (see log)");
+            if (l != null) l.ctx.close();   // drop whatever onEnable registered before failing
             closeQuietly(cl);
             deleteQuietly(copy);
             return null;
@@ -209,6 +214,7 @@ final class PluginManager {
             String id = p.getProperty("id"), main = p.getProperty("main");
             if (id == null || main == null) throw new IOException(file + ": plugin.properties needs id and main");
             if (!id.matches("[a-z0-9][a-z0-9_-]*")) throw new IOException(file + ": id must be lowercase letters, digits, - or _");
+            if (id.equals("prism")) throw new IOException(file + ": the id 'prism' is reserved");
             return new PluginInfo(id, p.getProperty("name", id), p.getProperty("version", "0"), main);
         }
     }
@@ -260,12 +266,14 @@ final class PluginManager {
         private final Logger log;
         private final Bus.Owned events;
         private final Tasks.Owned tasks;
+        private final CommandRegistry.Owned cmds;
 
         Context(PluginInfo info) {
             this.info = info;
             this.log = CoreLog.forSource(info.id());
             this.events = bus.owned(info.id());
             this.tasks = new Tasks.Owned(log);
+            this.cmds = commands.owned(info.id(), info.name());
         }
 
         @Override public PluginInfo info() { return info; }
@@ -274,6 +282,7 @@ final class PluginManager {
         @Override public Scheduler scheduler() { return tasks; }
         @Override public Game game() { return game; }
         @Override public Network network() { return network; }
+        @Override public Commands commands() { return cmds; }
 
         @Override
         public Path dataFolder() {
@@ -289,6 +298,7 @@ final class PluginManager {
         void close() {
             events.close();
             tasks.close();
+            cmds.close();
         }
     }
 }

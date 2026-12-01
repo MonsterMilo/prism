@@ -61,6 +61,8 @@ Prism patches a few game methods to raise its events:
 | `RenderWorldEvent` | `EntityRenderer.renderWorldPass` / `func_175068_a` | before `renderHand` |
 | (packets) | `NetworkManager.channelActive` | start: adds the packet handler |
 | `KeyEvent`, `MouseButtonEvent` | `KeyBinding.setKeyBindState` / `func_74510_a` | start, cancelable |
+| `ChatReceiveEvent` | `NetHandlerPlayClient.handleChat` / `func_147251_a` | start, cancelable |
+| commands, `ChatSendEvent` | `EntityPlayerSP.sendChatMessage` / `func_71165_d` | start, cancelable, message write-back |
 
 - The agent retransforms a class (JVMTI `RetransformClasses`) with its ClassFileLoadHook switched on
   only for that call. The hook passes the class's current bytes to a Java transformer, so Prism
@@ -68,6 +70,8 @@ Prism patches a few game methods to raise its events:
 - The patch is ASM (bundled, moved to `prism.shadow.asm`). The added code only uses JDK classes:
   `((Predicate) System.getProperties().get("prism.hook.<id>")).test(args)`, so the game's class
   loader never needs to see Prism. A cancelable hook returns early when the handler says so.
+- A hook can write values back: the handler changes its args array and the method continues with
+  the new values (used to edit outgoing chat).
 - On unload every patched class is retransformed without the hook, which puts back the original.
   The property is set before patching and only removed once the class is restored.
 
@@ -86,6 +90,17 @@ Prism patches a few game methods to raise its events:
   game), so neither raises an event. Events run on the Netty thread.
 - On unload the handler is removed from every pipeline before the core's class loader closes.
 
+## Chat and commands (`ChatService`, `CommandRegistry`)
+
+- The game calls `handleChat` on the network thread first, only to re-queue it on the client thread.
+  Prism skips that first call, so `ChatReceiveEvent` fires once, on the client thread (the thread
+  is learned from the tick hook). Replacing a message swaps the packet's chat component.
+- Outgoing chat: a message whose first word is a registered command runs it and never reaches
+  the server; anything else raises `ChatSendEvent`. Forge's own client commands run before this.
+- Name clashes: the first registration owns the name; `/ownerid:name` always works. `/prism`
+  (help, plugins, version) is Prism's own and the plugin id `prism` is reserved.
+- `Game.sendChat` calls `sendChatMessage` with a thread-local flag set, so it skips commands and events.
+
 ## Next steps (not built yet)
 
-- In-game UI, updates, Forge and vanilla testing.
+- Plugin settings, in-game menu, game data API; then updates, Forge and vanilla testing.
