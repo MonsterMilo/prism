@@ -65,6 +65,16 @@ public class Minecraft {
             netHandler.getNetworkManager().sendPacket(new net.minecraft.network.play.client.C01PacketChatMessage("/blocked"));
             serverChannel.writeInbound(new net.minecraft.network.play.server.S02PacketChat("server side"));
         }
+        java.io.File say = new java.io.File(System.getProperty("fake.net", "/nonexistent"), "say");
+        if (say.exists()) {   // the test types these lines into chat
+            try {
+                java.util.List<String> lines = java.nio.file.Files.readAllLines(say.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+                say.delete();
+                for (String line : lines) if (!line.isEmpty()) thePlayer.sendChatMessage(line);
+            } catch (java.io.IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
         if (flag("chat")) {
             for (String m : new String[] {"hi", "censor me", "/hello big world", "/HookTest:hello \"two words\" x",
                     "/hey alias", "/fail", "/hello", "/prism help", "/server-cmd arg", "/relay"}) {

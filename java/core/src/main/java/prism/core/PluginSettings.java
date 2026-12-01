@@ -1,0 +1,511 @@
+package prism.core;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+
+import prism.api.Logger;
+import prism.api.PluginInfo;
+import prism.api.Subscription;
+import prism.api.settings.Section;
+import prism.api.settings.Setting;
+import prism.api.settings.SettingType;
+import prism.api.settings.Settings;
+import prism.core.config.ConfigFile;
+
+/**
+ * One plugin's settings. Values live in {@code config/<id>.json}; the layout (sections, types,
+ * ranges) is written to {@code config/<id>.schema.json} so the desktop app can show and edit them
+ * while the game isn't running. Edits made by the app are picked up by {@link #reloadIfChanged()}.
+ */
+final class PluginSettings implements Settings {
+    private static final String KEY = "[A-Za-z0-9][A-Za-z0-9_-]*";
+
+    private final PluginInfo info;
+    private final Logger log;
+    private final ConfigFile values, schema;
+    /** Everything in the values file, including keys no setting claims (yet): never dropped. */
+    private final Map<String, Object> stored = new LinkedHashMap<>();
+    private final Map<String, SectionImpl> sections = new LinkedHashMap<>();
+    private final Map<String, SettingImpl<?>> settings = new LinkedHashMap<>();
+    private volatile boolean dirty, schemaDirty, closed;
+
+    PluginSettings(PluginInfo info, Path configDir, Logger log) {
+        this.info = info;
+        this.log = log;
+        this.values = new ConfigFile(configDir.resolve(info.id() + ".json"));
+        this.schema = new ConfigFile(configDir.resolve(info.id() + ".schema.json"));
+        try {
+            stored.putAll(values.read());
+        } catch (IOException e) {
+            log.warn("settings: " + e.getMessage());
+        }
+    }
+
+    // ------------------------------------------------------------------ Settings
+
+    @Override
+    public synchronized Section section(String key, String label) {
+        check(key, "section key");
+        SectionImpl s = sections.get(key);
+        if (s == null) {
+            s = new SectionImpl(key, label == null ? key : label);
+            sections.put(key, s);
+            schemaDirty = true;
+        }
+        return s;
+    }
+
+    @Override
+    public synchronized List<Section> sections() { return Collections.unmodifiableList(new ArrayList<Section>(sections.values())); }
+
+    @Override
+    public synchronized List<Setting<?>> all() { return Collections.unmodifiableList(new ArrayList<Setting<?>>(settings.values())); }
+
+    @Override
+    public synchronized Setting<?> get(String key) { return settings.get(key); }
+
+    SettingImpl<?> impl(String key) {
+        synchronized (this) {
+            return settings.get(key);
+        }
+    }
+
+    // ------------------------------------------------------------------ files
+
+    /** Writes values and layout if they changed. Called about once a second and on disable. */
+    void flush() {
+        try {
+            if (schemaDirty) {
+                schemaDirty = false;
+                schema.write(schemaJson());
+            }
+            if (dirty) {
+                dirty = false;
+                Map<String, Object> copy;
+                synchronized (this) {
+                    copy = new LinkedHashMap<>(stored);
+                }
+                values.write(copy);
+            }
+        } catch (IOException e) {
+            log.error("can't save settings", e);
+        }
+    }
+
+    /** Applies edits someone else (the desktop app) made to the values file. */
+    void reloadIfChanged() {
+        Map<String, Object> fresh;
+        try {
+            fresh = values.readIfChanged();
+        } catch (IOException e) {
+            log.warn("settings: " + e.getMessage());
+            return;
+        }
+        if (fresh == null) return;
+        List<SettingImpl<?>> list;
+        synchronized (this) {
+            stored.clear();
+            stored.putAll(fresh);
+            list = new ArrayList<>(settings.values());
+        }
+        for (SettingImpl<?> s : list) s.loadStored(true);
+    }
+
+    void close() {
+        closed = true;
+        flush();
+    }
+
+    private Map<String, Object> schemaJson() {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("id", info.id());
+        root.put("name", info.name());
+        root.put("version", info.version());
+        List<Object> secs = new ArrayList<>();
+        synchronized (this) {
+            for (SectionImpl sec : sections.values()) {
+                Map<String, Object> s = new LinkedHashMap<>();
+                s.put("key", sec.key);
+                s.put("label", sec.label);
+                s.put("description", sec.description);
+                List<Object> items = new ArrayList<>();
+                for (SettingImpl<?> st : sec.items) items.add(st.schema());
+                s.put("settings", items);
+                secs.add(s);
+            }
+        }
+        root.put("sections", secs);
+        return root;
+    }
+
+    private static void check(String key, String what) {
+        if (key == null || !key.matches(KEY)) throw new IllegalArgumentException("bad " + what + " '" + key + "': use letters, digits, - or _");
+    }
+
+    static String colorString(int argb) { return String.format("#%08X", argb); }
+
+    // ------------------------------------------------------------------ section
+
+    private final class SectionImpl implements Section {
+        final String key, label;
+        volatile String description = "";
+        final List<SettingImpl<?>> items = new CopyOnWriteArrayList<>();
+
+        SectionImpl(String key, String label) {
+            this.key = key;
+            this.label = label;
+        }
+
+        @Override public String key() { return key; }
+        @Override public String label() { return label; }
+
+        @Override
+        public Section describe(String text) {
+            description = text == null ? "" : text;
+            schemaDirty = true;
+            return this;
+        }
+
+        @SuppressWarnings("unchecked")
+        private <T> SettingImpl<T> add(String key, String label, SettingType type, T def, Codec<T> codec) {
+            check(key, "setting key");
+            String full = this.key + "." + key;
+            synchronized (PluginSettings.this) {
+                SettingImpl<?> existing = settings.get(full);
+                if (existing != null) {
+                    if (existing.type != type) throw new IllegalArgumentException(full + " already exists as a " + existing.type);
+                    return (SettingImpl<T>) existing;
+                }
+                SettingImpl<T> s = new SettingImpl<>(full, label == null ? key : label, type, codec.normalize(def), codec);
+                settings.put(full, s);
+                items.add(s);
+                schemaDirty = true;
+                s.loadStored(false);
+                return s;
+            }
+        }
+
+        @Override
+        public Setting<Boolean> toggle(String key, String label, boolean def) {
+            return add(key, label, SettingType.TOGGLE, def, new Codec<Boolean>() {
+                Boolean decode(Object o) { return (Boolean) o; }
+            });
+        }
+
+        @Override
+        public Setting<Integer> slider(String key, String label, int def, int min, int max) {
+            if (min > max) throw new IllegalArgumentException("min > max");
+            SettingImpl<Integer> s = add(key, label, SettingType.SLIDER, def, new Codec<Integer>() {
+                Integer decode(Object o) { return ((Number) o).intValue(); }
+                Integer normalize(Integer v) { return Math.max(min, Math.min(max, v)); }
+            });
+            s.min = min;
+            s.max = max;
+            s.step = 1;
+            return s;
+        }
+
+        @Override
+        public Setting<Double> slider(String key, String label, double def, double min, double max, double step) {
+            if (!(min <= max) || !(step > 0)) throw new IllegalArgumentException("need min <= max and step > 0");
+            int scale = Math.max(0, BigDecimal.valueOf(step).stripTrailingZeros().scale());
+            SettingImpl<Double> s = add(key, label, SettingType.SLIDER, def, new Codec<Double>() {
+                Double decode(Object o) { return ((Number) o).doubleValue(); }
+                Double normalize(Double v) {
+                    if (v.isNaN()) throw new IllegalArgumentException("NaN");
+                    double clamped = Math.max(min, Math.min(max, v));
+                    double stepped = min + Math.round((clamped - min) / step) * step;
+                    return BigDecimal.valueOf(Math.min(max, stepped)).setScale(scale, BigDecimal.ROUND_HALF_UP).doubleValue();
+                }
+            });
+            s.min = min;
+            s.max = max;
+            s.step = step;
+            s.decimal = true;
+            return s;
+        }
+
+        @Override
+        public <E extends Enum<E>> Setting<E> choice(String key, String label, E def) {
+            if (def == null) throw new IllegalArgumentException("default is null");
+            Class<E> type = def.getDeclaringClass();
+            E[] all = type.getEnumConstants();
+            List<String> names = new ArrayList<>(), labels = new ArrayList<>();
+            for (E e : all) {
+                names.add(e.name());
+                labels.add(e.toString());
+            }
+            SettingImpl<E> s = add(key, label, SettingType.CHOICE, def, new Codec<E>() {
+                E decode(Object o) { return Enum.valueOf(type, (String) o); }
+                Object encode(E v) { return v.name(); }
+            });
+            s.options = Collections.unmodifiableList(names);
+            s.labels = Collections.unmodifiableList(labels);
+            return s;
+        }
+
+        @Override
+        public Setting<String> choice(String key, String label, String def, String... options) {
+            List<String> opts = Collections.unmodifiableList(new ArrayList<>(Arrays.asList(options)));
+            if (opts.isEmpty() || !opts.contains(def)) throw new IllegalArgumentException("default must be one of the options");
+            SettingImpl<String> s = add(key, label, SettingType.CHOICE, def, new Codec<String>() {
+                String decode(Object o) { return (String) o; }
+                String normalize(String v) {
+                    if (!opts.contains(v)) throw new IllegalArgumentException("'" + v + "' isn't one of " + opts);
+                    return v;
+                }
+            });
+            s.options = opts;
+            s.labels = opts;
+            return s;
+        }
+
+        @Override
+        public Setting<String> text(String key, String label, String def) {
+            return add(key, label, SettingType.TEXT, def == null ? "" : def, new Codec<String>() {
+                String decode(Object o) { return (String) o; }
+            });
+        }
+
+        @Override
+        public Setting<Integer> key(String key, String label, int def) {
+            return add(key, label, SettingType.KEY, def, new Codec<Integer>() {
+                Integer decode(Object o) { return ((Number) o).intValue(); }
+                Integer normalize(Integer v) {
+                    if (v < 0 || v > 255) throw new IllegalArgumentException("key code " + v + " out of range");
+                    return v;
+                }
+            });
+        }
+
+        @Override
+        public Setting<Integer> color(String key, String label, int def) {
+            return add(key, label, SettingType.COLOR, def, new Codec<Integer>() {
+                Integer decode(Object o) {
+                    if (o instanceof Number) return ((Number) o).intValue();
+                    String s = ((String) o).trim();
+                    if (s.startsWith("#")) s = s.substring(1);
+                    if (s.length() == 6) s = "FF" + s;
+                    if (s.length() != 8) throw new IllegalArgumentException("bad colour " + o);
+                    return (int) Long.parseLong(s, 16);
+                }
+                Object encode(Integer v) { return colorString(v); }
+            });
+        }
+
+        @Override
+        public Setting<Void> button(String key, String label, Runnable action) {
+            if (action == null) throw new IllegalArgumentException("action is null");
+            SettingImpl<Void> s = add(key, label, SettingType.BUTTON, null, new Codec<Void>() {
+                Void decode(Object o) { return null; }
+                Void normalize(Void v) { return null; }
+            });
+            s.action = action;
+            return s;
+        }
+    }
+
+    // ------------------------------------------------------------------ setting
+
+    /** How a value type is stored and checked. */
+    private abstract static class Codec<T> {
+        abstract T decode(Object json);
+
+        Object encode(T value) { return value; }
+
+        T normalize(T value) {
+            if (value == null) throw new IllegalArgumentException("value is null");
+            return value;
+        }
+    }
+
+    final class SettingImpl<T> implements Setting<T> {
+        final String key;
+        final String label;
+        final SettingType type;
+        final T def;
+        private final Codec<T> codec;
+        private volatile T value;
+        private volatile String description = "";
+        private final List<Consumer<? super T>> listeners = new CopyOnWriteArrayList<>();
+        double min, max, step;
+        boolean decimal;
+        List<String> options = Collections.emptyList(), labels = Collections.emptyList();
+        Runnable action;
+
+        SettingImpl(String key, String label, SettingType type, T def, Codec<T> codec) {
+            this.key = key;
+            this.label = label;
+            this.type = type;
+            this.def = def;
+            this.codec = codec;
+            this.value = def;
+        }
+
+        @Override public String key() { return key; }
+        @Override public String label() { return label; }
+        @Override public String description() { return description; }
+        @Override public SettingType type() { return type; }
+        @Override public T get() { return value; }
+        @Override public T defaultValue() { return def; }
+        @Override public double min() { return min; }
+        @Override public double max() { return max; }
+        @Override public double step() { return step; }
+        @Override public List<String> options() { return options; }
+        @Override public List<String> optionLabels() { return labels; }
+
+        @Override
+        public Setting<T> describe(String text) {
+            description = text == null ? "" : text;
+            schemaDirty = true;
+            return this;
+        }
+
+        @Override
+        public void set(T newValue) {
+            if (type == SettingType.BUTTON) throw new UnsupportedOperationException("buttons have no value");
+            T v = codec.normalize(newValue);
+            synchronized (PluginSettings.this) {
+                if (v.equals(value)) return;
+                value = v;
+                stored.put(key, codec.encode(v));
+                dirty = true;
+            }
+            fire(v);
+        }
+
+        /** Sets the value from a string typed by the player (commands): "true", "0.5", "#FF00FF00", a choice... */
+        void setFromText(String text) {
+            Object json;
+            switch (type) {
+                case TOGGLE:
+                    if (!text.equalsIgnoreCase("true") && !text.equalsIgnoreCase("false")
+                            && !text.equalsIgnoreCase("on") && !text.equalsIgnoreCase("off")) {
+                        throw new IllegalArgumentException("use on or off");
+                    }
+                    json = text.equalsIgnoreCase("true") || text.equalsIgnoreCase("on");
+                    break;
+                case SLIDER: case KEY:
+                    try {
+                        json = Double.parseDouble(text);
+                    } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException("'" + text + "' isn't a number");
+                    }
+                    break;
+                case CHOICE: {
+                    String match = null;
+                    for (int i = 0; i < options.size(); i++) {
+                        if (options.get(i).equalsIgnoreCase(text) || labels.get(i).equalsIgnoreCase(text)) match = options.get(i);
+                    }
+                    if (match == null) throw new IllegalArgumentException("choose one of " + labels);
+                    json = match;
+                    break;
+                }
+                default: json = text;
+            }
+            set(decodeChecked(json));
+        }
+
+        /** Takes the stored value (or the default if missing or invalid). */
+        void loadStored(boolean notify) {
+            if (type == SettingType.BUTTON) return;
+            Object raw;
+            synchronized (PluginSettings.this) {
+                raw = stored.get(key);
+            }
+            T v = def;
+            if (raw != null) {
+                try {
+                    v = decodeChecked(raw);
+                } catch (RuntimeException e) {
+                    log.warn("setting " + key + ": ignoring saved value " + raw + " (" + e.getMessage() + ")");
+                }
+            }
+            T old = value;
+            value = v;
+            if (notify && !v.equals(old)) fire(v);
+        }
+
+        private T decodeChecked(Object raw) {
+            try {
+                return codec.normalize(codec.decode(raw));
+            } catch (ClassCastException e) {
+                throw new IllegalArgumentException("wrong type");
+            }
+        }
+
+        String display() {
+            if (type == SettingType.BUTTON) return "";
+            if (type == SettingType.COLOR) return colorString((Integer) value);
+            if (type == SettingType.CHOICE) {
+                int i = options.indexOf(codec.encode(value).toString());
+                return i >= 0 ? labels.get(i) : String.valueOf(value);
+            }
+            return String.valueOf(value);
+        }
+
+        void press() {
+            if (action == null) return;
+            ClientThread.run(() -> {
+                try {
+                    action.run();
+                } catch (Throwable t) {
+                    log.error("button " + key + " failed", t);
+                }
+            });
+        }
+
+        @Override
+        public Subscription onChange(Consumer<? super T> listener) {
+            if (closed) throw new IllegalStateException("plugin is disabled");
+            listeners.add(listener);
+            return () -> listeners.remove(listener);
+        }
+
+        private void fire(T v) {
+            if (listeners.isEmpty()) return;
+            Runnable r = () -> {
+                if (closed) return;
+                for (Consumer<? super T> l : listeners) {
+                    try {
+                        l.accept(v);
+                    } catch (Throwable t) {
+                        log.error("setting " + key + " listener failed", t);
+                    }
+                }
+            };
+            if (ClientThread.isClientThread()) r.run();
+            else ClientThread.run(r);
+        }
+
+        Map<String, Object> schema() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("key", key);
+            m.put("type", type.name().toLowerCase(Locale.ROOT));
+            m.put("label", label);
+            m.put("description", description);
+            if (type != SettingType.BUTTON) m.put("default", codec.encode(def));
+            if (type == SettingType.SLIDER) {
+                m.put("min", decimal ? (Object) min : (Object) (long) min);
+                m.put("max", decimal ? (Object) max : (Object) (long) max);
+                m.put("step", decimal ? (Object) step : (Object) 1L);
+                m.put("decimal", decimal);
+            }
+            if (type == SettingType.CHOICE) {
+                m.put("options", new ArrayList<Object>(options));
+                m.put("labels", new ArrayList<Object>(labels));
+            }
+            return m;
+        }
+    }
+}

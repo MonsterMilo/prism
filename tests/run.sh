@@ -5,6 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GAME=""; W="$(mktemp -d)"; trap 'kill $GAME 2>/dev/null || true; rm -rf "$W"' EXIT
 fail() { echo "FAIL: $1"; echo "--- game output"; cat "$W/out.txt"; echo "--- prism.log"; cat "$W/home/logs/prism.log" 2>/dev/null; exit 1; }
+say() { printf '%s\n' "$@" > "$W/net/say.tmp"; mv "$W/net/say.tmp" "$W/net/say"; for _ in $(seq 1 50); do [ -e "$W/net/say" ] || return 0; sleep 0.1; done; fail "chat lines not typed"; }
 wait_for() { for _ in $(seq 1 100); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 0.1; done; fail "timed out waiting for '$2' in $(basename "$1")"; }
 
 (cd "$ROOT/java" && gradle -q build)
@@ -102,6 +103,39 @@ grep -q "buy spam" "$O" && fail "cancelled chat was shown"
 grep -q "GAME CHAT 0 §breplaced" "$O" || fail "replaced chat not shown"
 grep -q "chat recv ACTION_BAR action" "$L" || fail "no action bar event"
 echo "ok  chat events (receive/send, cancel, replace), commands, aliases, usage, errors, sendChat"
+
+# settings
+C="$W/home/config"
+wait_for "$C/hooktest.schema.json" '"key": "general.speed"'
+grep -q '"min": 0.5' "$C/hooktest.schema.json" || fail "schema has no slider range"
+grep -q '"labels": \["Fast", "Slow"\]' "$C/hooktest.schema.json" || fail "schema has no choice labels"
+grep -q '"default": "#FFB37DFF"' "$C/hooktest.schema.json" || fail "schema colour default wrong"
+grep -q "settings at enable speed=1.0 mode=Fast count=3 flag=true name=steve bind=54 color=ffb37dff" "$L" || fail "defaults wrong"
+say "/prism set hooktest general.speed 3.6" "/prism set hooktest general.mode slow" "/prism set hooktest general.count 99" "/prism set hooktest general.flag maybe"
+wait_for "$L" "setting general.count = 10"
+grep -q "setting general.speed = 3.5" "$L" || fail "slider not stepped (3.6 -> 3.5)"
+grep -q "setting general.mode = Slow" "$L" || fail "choice not set by name"
+grep -q "§d\[Prism\] §fSpeed = 3.5" "$O" || fail "/prism set didn't answer"
+grep -q "§d\[Prism\] §cFlag: use on or off" "$O" || fail "bad value not rejected"
+wait_for "$C/hooktest.json" '"general.count": 10'
+grep -q '"general.mode": "SLOW"' "$C/hooktest.json" || fail "choice not saved by name"
+# the desktop app edits the file
+sed -i 's/"general.speed": 3.5/"general.speed": 2.0, "general.name": "alex"/' "$C/hooktest.json"
+wait_for "$L" "setting general.name = alex"
+wait_for "$L" "setting general.speed = 2.0"
+touch "$C/actions/hooktest@general.ping"
+wait_for "$L" "button pressed on Client thread"
+say "/prism settings hooktest"
+wait_for "$O" "§d\[Prism\] §f§dgeneral.speed §7Speed = §f2.0"
+say "/prism off hooktest"
+wait_for "$O" "§d\[Prism\] §fDisabled HookTest"
+grep -q '"disabled": \["hooktest"\]' "$C/prism.json" || fail "off not saved"
+echo '{"disabled": []}' > "$C/prism.json"   # the desktop app turns it back on
+wait_for "$O" "§d\[Prism\] §fEnabled HookTest"
+wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
+say "/prism plugins"
+wait_for "$O" "Plugins (2): §aExample"
+echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"

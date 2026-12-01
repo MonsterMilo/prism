@@ -101,6 +101,22 @@ Prism patches a few game methods to raise its events:
   (help, plugins, version) is Prism's own and the plugin id `prism` is reserved.
 - `Game.sendChat` calls `sendChatMessage` with a thread-local flag set, so it skips commands and events.
 
+## Settings and plugins on/off (`PluginSettings`, `config\`)
+
+| file | written by | what |
+|---|---|---|
+| `config\prism.json` | app, `/prism on/off` | `{"disabled": [plugin ids]}` |
+| `config\<id>.json` | core, app | setting values, `{"section.key": value}` (colours `"#AARRGGBB"`, choices by name) |
+| `config\<id>.schema.json` | core | sections and settings (type, label, default, range, options) so the app can show them while the game is closed |
+| `config\actions\<id>@<key>` | app | a button press; the core runs it and deletes the file |
+
+- Every write is atomic (temp file, then rename). The core polls once a second: values the app
+  changed are loaded (listeners fire on the client thread), dirty values are saved, the disabled
+  list is applied (plugins start or stop) and button presses run.
+- Saved values that don't fit the setting (wrong type, unknown choice) fall back to the default with
+  a warning; unknown keys are kept, so an older plugin version never wipes newer settings.
+- JSON is Prism's own small parser (`prism.core.config.Json`), so nothing clashes with the game's libraries.
+
 ## Next steps (not built yet)
 
-- Plugin settings, in-game menu, game data API; then updates, Forge and vanilla testing.
+- In-game menu, game data API; then updates, Forge and vanilla testing.

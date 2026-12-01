@@ -1,0 +1,106 @@
+package prism.core;
+
+import java.util.List;
+import java.util.Locale;
+
+import prism.api.command.Command;
+import prism.api.command.CommandCall;
+import prism.api.command.CommandException;
+import prism.api.settings.SettingType;
+
+/** {@code /prism}: help, plugins, turning them on and off, settings, version. */
+final class PrismCommand {
+    private PrismCommand() {}
+
+    static void register(CommandRegistry registry, PluginManager plugins, String version, String mappings) {
+        registry.owned("prism", "Prism").register(Command.builder("prism")
+                .description("Prism itself")
+                .usage("[help|plugins|on|off|settings|set|version]")
+                .executes(call -> {
+                    String sub = call.args().isEmpty() ? "help" : call.args().get(0).toLowerCase(Locale.ROOT);
+                    switch (sub) {
+                        case "help": registry.help(call); break;
+                        case "plugins": list(call, plugins); break;
+                        case "on": case "enable": toggle(call, plugins, true); break;
+                        case "off": case "disable": toggle(call, plugins, false); break;
+                        case "settings": settings(call, plugins); break;
+                        case "set": set(call, plugins); break;
+                        case "version": call.reply("Prism " + version + " §7(" + mappings + " names)"); break;
+                        default: throw CommandException.usage();
+                    }
+                })
+                .build());
+    }
+
+    private static void list(CommandCall call, PluginManager plugins) {
+        List<PluginManager.State> all = plugins.states();
+        if (all.isEmpty()) {
+            call.reply("No plugins. Drop .jar files in the plugins folder.");
+            return;
+        }
+        StringBuilder sb = new StringBuilder("Plugins (" + all.size() + ")");
+        for (int i = 0; i < all.size(); i++) {
+            PluginManager.State s = all.get(i);
+            sb.append(i == 0 ? ": " : "§f, ");
+            sb.append(s.enabled ? "§a" : s.error != null ? "§c" : "§7").append(s.name());
+            if (s.info != null) sb.append(" §8").append(s.info.version());
+        }
+        call.reply(sb.toString());
+    }
+
+    private static void toggle(CommandCall call, PluginManager plugins, boolean on) throws CommandException {
+        if (call.args().size() < 2) throw new CommandException("Usage: /prism " + (on ? "on" : "off") + " <plugin>");
+        try {
+            String result = plugins.setEnabled(join(call, 1), on);
+            if (!result.isEmpty()) call.reply(result);
+        } catch (IllegalArgumentException e) {
+            throw new CommandException(e.getMessage());
+        }
+    }
+
+    private static PluginManager.State running(CommandCall call, PluginManager plugins, String name) throws CommandException {
+        PluginManager.State s = plugins.find(name);
+        if (s == null) throw new CommandException("No plugin called '" + name + "'");
+        if (s.settings == null) throw new CommandException(s.name() + " is off");
+        return s;
+    }
+
+    private static void settings(CommandCall call, PluginManager plugins) throws CommandException {
+        if (call.args().size() < 2) throw new CommandException("Usage: /prism settings <plugin>");
+        PluginManager.State s = running(call, plugins, join(call, 1));
+        List<prism.api.settings.Setting<?>> all = s.settings.all();
+        if (all.isEmpty()) {
+            call.reply(s.name() + " has no settings");
+            return;
+        }
+        call.reply(s.name() + " settings:");
+        for (prism.api.settings.Setting<?> st : all) {
+            PluginSettings.SettingImpl<?> impl = s.settings.impl(st.key());
+            String value = st.type() == SettingType.BUTTON ? "§8(button)" : "§f" + impl.display();
+            call.reply("§d" + st.key() + " §7" + st.label() + " = " + value);
+        }
+    }
+
+    private static void set(CommandCall call, PluginManager plugins) throws CommandException {
+        if (call.args().size() < 4) throw new CommandException("Usage: /prism set <plugin> <setting> <value>");
+        PluginManager.State s = running(call, plugins, call.args().get(1));
+        String key = call.args().get(2);
+        PluginSettings.SettingImpl<?> impl = s.settings.impl(key);
+        if (impl == null) throw new CommandException(s.name() + " has no setting '" + key + "' (see /prism settings " + s.info.id() + ")");
+        if (impl.type() == SettingType.BUTTON) {
+            impl.press();
+            call.reply("Pressed " + impl.label());
+            return;
+        }
+        try {
+            impl.setFromText(join(call, 3));
+        } catch (IllegalArgumentException e) {
+            throw new CommandException(impl.label() + ": " + e.getMessage());
+        }
+        call.reply(impl.label() + " = " + impl.display());
+    }
+
+    private static String join(CommandCall call, int from) {
+        return String.join(" ", call.args().subList(from, call.args().size()));
+    }
+}

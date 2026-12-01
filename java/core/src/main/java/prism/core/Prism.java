@@ -12,10 +12,10 @@ import prism.core.net.Connections;
 
 /**
  * Started by the native agent once the game's classes are loaded.
- * Layout of the Prism folder (home): bin/ (agent + core), plugins/, data/, logs/, cache/.
+ * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.4.0";
+    public static final String VERSION = "0.5.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     private static Bus bus;
@@ -53,10 +53,7 @@ public final class Prism {
                 public <E> E post(E event) { return b.post(event); }
             }, CoreLog.forSource("network"));
             Connections conns = connections;
-            CommandRegistry commands = new CommandRegistry(game, () -> {
-                PluginManager pm = plugins;
-                return pm == null ? java.util.Collections.<prism.api.PluginInfo>emptyList() : pm.plugins();
-            }, VERSION);
+            CommandRegistry commands = new CommandRegistry(game);
             ChatService chat = new ChatService(mappings, minecraft.getClassLoader(), bus, commands);
             game.chatService(chat);
             GameHooks.register(hooks, new GameHooks.Target() {
@@ -70,6 +67,7 @@ public final class Prism {
             log.info("hooks placed: " + hooks.install());
             conns.attachCurrent(ClientThread.minecraft());
             plugins = new PluginManager(dir, Prism.class.getClassLoader(), bus, game, connections, commands);
+            PrismCommand.register(commands, plugins, VERSION, mappings);   // before plugins can claim /prism
             plugins.start();
             shutdownHook = new Thread(Prism::stop, "Prism Shutdown");
             Runtime.getRuntime().addShutdownHook(shutdownHook);

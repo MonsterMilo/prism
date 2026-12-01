@@ -23,6 +23,9 @@ public interface PluginContext {
     /** Chat commands. Registrations are removed when the plugin is disabled. */
     Commands commands();
 
+    /** Saved settings, editable by the player in the desktop app and the in-game menu. */
+    prism.api.settings.Settings settings();
+
     /** A folder for this plugin's own files (created on first call). */
     Path dataFolder();
 }

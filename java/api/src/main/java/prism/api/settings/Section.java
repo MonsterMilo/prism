@@ -1,0 +1,39 @@
+package prism.api.settings;
+
+/**
+ * A titled group of settings. Each method adds a setting (or returns the one already added under
+ * that key) and loads its saved value.
+ */
+public interface Section {
+    String key();
+
+    String label();
+
+    /** Sets the line shown under the section title. Returns this section. */
+    Section describe(String description);
+
+    Setting<Boolean> toggle(String key, String label, boolean defaultValue);
+
+    /** Whole numbers from min to max. */
+    Setting<Integer> slider(String key, String label, int defaultValue, int min, int max);
+
+    /** Decimal numbers from min to max in steps of {@code step} (e.g. 0.05). */
+    Setting<Double> slider(String key, String label, double defaultValue, double min, double max, double step);
+
+    /** One of an enum's constants (saved by name, shown with {@code toString()}). */
+    <E extends Enum<E>> Setting<E> choice(String key, String label, E defaultValue);
+
+    /** One of a list of strings. */
+    Setting<String> choice(String key, String label, String defaultValue, String... options);
+
+    Setting<String> text(String key, String label, String defaultValue);
+
+    /** A key binding: LWJGL key code (as in {@code KeyEvent.key()}), 0 for none. */
+    Setting<Integer> key(String key, String label, int defaultKey);
+
+    /** A colour, 0xAARRGGBB. */
+    Setting<Integer> color(String key, String label, int defaultArgb);
+
+    /** A button. {@code action} runs on the client thread when it's pressed. */
+    Setting<Void> button(String key, String label, Runnable action);
+}

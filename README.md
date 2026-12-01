@@ -4,7 +4,8 @@ An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running g
 (Lunar Client first; Forge and vanilla next) and runs Java plugins inside it.
 
 > Status: early. Injection, the Java core, plugin loading with hot reload, the desktop app,
-> game events (ticks, HUD/world rendering, keys and mouse), packets, chat and commands work.
+> game events (ticks, HUD/world rendering, keys and mouse), packets, chat, commands and plugin
+> settings work.
 > Features come next.
 
 ## Using it
@@ -14,8 +15,10 @@ An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running g
 3. Prism injects on its own (or press **Inject**). You'll see `[Prism] Loaded` in chat.
 4. Drop plugin `.jar` files into the plugins folder (**Open folder** in the app).
    Plugins reload by themselves when a jar changes.
+5. Switch plugins on or off and change their settings in the app (or with `/prism` in game:
+   `/prism plugins`, `/prism off <plugin>`, `/prism settings <plugin>`, `/prism set <plugin> <setting> <value>`).
 
-Everything lives in `%APPDATA%\Prism`: `plugins\`, `data\`, `logs\prism.log`.
+Everything lives in `%APPDATA%\Prism`: `plugins\`, `config\` (settings), `data\`, `logs\prism.log`.
 
 ## Writing a plugin
 
@@ -37,6 +40,11 @@ public class ExamplePlugin implements Plugin {
         ctx.events().on(KeyEvent.class, e -> { if (e.key() == 30) e.cancel(); });   // block A
         ctx.events().on(ChatReceiveEvent.class, e -> { if (e.message().contains("spam")) e.cancel(); });
         ctx.commands().register("hi", "Says hi", call -> call.reply("Hi!"));          // /hi
+
+        Section hud = ctx.settings().section("hud", "HUD");
+        Setting<Boolean> show = hud.toggle("show", "Show label", true);
+        Setting<Integer> color = hud.color("color", "Colour", 0xFFB37DFF);
+        ctx.events().on(RenderOverlayEvent.class, e -> { if (show.get()) ctx.game().draw().text("Hi", 4, 14, color.get()); });
     }
 }
 ```
@@ -49,6 +57,10 @@ Commands: `/name args` runs a registered command instead of going to the server 
 commands still reach the server). Use `Command.builder(...)` for aliases and usage text;
 `/prism help` lists everything, and `/pluginid:name` always works if two plugins pick the same name.
 `ctx.game().sendChat("/play bedwars_eight_one")` sends chat or commands as the player.
+
+Settings: toggles, sliders, choices (strings or enums), text, key bindings, colours and buttons,
+grouped in sections. Values are saved per plugin and the player edits them in the app or in game;
+`setting.get()` always has the current value and `onChange` tells you when it changes.
 
 Packets: cancel or `replace()` them in the packet events, or use `ctx.network().send(packet)` /
 `receive(packet)` with the game's own packet classes.

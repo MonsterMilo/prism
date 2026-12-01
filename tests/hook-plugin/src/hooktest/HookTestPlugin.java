@@ -3,6 +3,8 @@ package hooktest;
 import prism.api.Plugin;
 import prism.api.PluginContext;
 import prism.api.command.Command;
+import prism.api.settings.Section;
+import prism.api.settings.Setting;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.ChatSendEvent;
 import prism.api.event.ConnectEvent;
@@ -18,6 +20,13 @@ import prism.api.event.TickEvent;
 /** Test plugin: counts every hook event, blocks key A, reports once a second. */
 public class HookTestPlugin implements Plugin {
     int ticks, overlays, worlds;
+
+    enum Mode {
+        FAST, SLOW;
+
+        @Override
+        public String toString() { return this == FAST ? "Fast" : "Slow"; }
+    }
 
     @Override
     public void onEnable(PluginContext ctx) {
@@ -80,6 +89,18 @@ public class HookTestPlugin implements Plugin {
             if (e.message().contains("spam")) e.cancel();
             if (e.message().equals("replace me")) e.replace("§breplaced");
         });
+        Section gen = ctx.settings().section("general", "General").describe("Test settings");
+        Setting<Boolean> flag = gen.toggle("flag", "Flag", true).describe("A toggle");
+        Setting<Double> speed = gen.slider("speed", "Speed", 1.0, 0.5, 4.0, 0.25);
+        Setting<Integer> count = gen.slider("count", "Count", 3, 1, 10);
+        Setting<Mode> mode = gen.choice("mode", "Mode", Mode.FAST);
+        Setting<String> name = gen.text("name", "Name", "steve");
+        Setting<Integer> bind = gen.key("bind", "Bind", 54);
+        Setting<Integer> color = gen.color("color", "Colour", 0xFFB37DFF);
+        gen.button("ping", "Ping", () -> ctx.log().info("button pressed on " + Thread.currentThread().getName()));
+        for (Setting<?> st : ctx.settings().all()) st.onChange(v -> ctx.log().info("setting " + st.key() + " = " + v));
+        ctx.log().info("settings at enable speed=" + speed.get() + " mode=" + mode.get() + " count=" + count.get()
+                + " flag=" + flag.get() + " name=" + name.get() + " bind=" + bind.get() + " color=" + Integer.toHexString(color.get()));
         ctx.scheduler().every(1000, () -> ctx.log().info("counts tick=" + ticks + " overlay=" + overlays + " world=" + worlds));
     }
 
