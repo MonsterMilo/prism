@@ -61,6 +61,12 @@ pub fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
 }
 
 fn agent() -> ureq::Agent {
+    agent_waiting(Duration::from_secs(30))
+}
+
+/// An HTTPS client that waits up to `wait` for each read (the website's backend can take most of
+/// a minute to wake up).
+pub(crate) fn agent_waiting(wait: Duration) -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         // the Windows certificate store, like a browser (antivirus HTTPS scanning keeps working)
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
@@ -68,7 +74,7 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .user_agent(format!("Prism/{}", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_per_read(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(wait))
         .tls_config(tls)
         .build()
         .into()
@@ -78,7 +84,7 @@ fn get(url: &str) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
     agent().get(url).header("Accept", "application/vnd.github+json").call()
 }
 
-fn describe(e: ureq::Error) -> String {
+pub(crate) fn describe(e: ureq::Error) -> String {
     match e {
         ureq::Error::StatusCode(code) => format!("the server answered {code}"),
         e => e.to_string(),
@@ -156,7 +162,7 @@ pub fn sibling(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 

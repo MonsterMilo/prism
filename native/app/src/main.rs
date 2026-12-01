@@ -2,6 +2,7 @@
 //! lists plugins (on/off and their settings) and shows the log.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod catalog;
 mod files;
 mod keys;
 mod settings_ui;
@@ -47,6 +48,23 @@ enum Job {
     UpdateChecked(Result<Option<update::Release>, String>),
     /// the new exe is in place (or why not)
     Updated(update::Release, Result<(), String>),
+    Catalog(Result<Vec<catalog::Entry>, String>),
+    /// plugin id, and whether its jar is in the plugins folder now
+    Installed(String, Result<(), String>),
+}
+
+/// What the plugin catalog offers for one plugin.
+enum Offer {
+    Install,
+    Update,
+    Installed,
+    NeedsPrism(String),
+}
+
+/// A click on a plugin from the catalog or in the plugins list.
+enum PluginAction {
+    Install(Box<catalog::Entry>),
+    Remove(String),
 }
 
 /// What the refresh thread reads from disk and the system, so the UI never waits on it.
@@ -94,6 +112,15 @@ fn update_source() -> update::Source {
         return update::Source { api, downloads };
     }
     update::Source::github()
+}
+
+fn catalog_source() -> catalog::Source {
+    // debug builds only: a local test server instead of the website
+    #[cfg(debug_assertions)]
+    if let (Ok(url), Ok(downloads)) = (std::env::var("PRISM_CATALOG"), std::env::var("PRISM_CATALOG_DOWNLOADS")) {
+        return catalog::Source { url, downloads };
+    }
+    catalog::Source::website()
 }
 
 /// Looks for a new release now and every few hours while `enabled`; sooner when asked.
@@ -177,6 +204,17 @@ struct App {
     update_error: Option<String>,
     /// release notes of the version just updated to, until dismissed
     whats_new: Option<Vec<String>>,
+    /// plugins approved on the website, once loaded
+    catalog: Option<Vec<catalog::Entry>>,
+    catalog_error: Option<String>,
+    catalog_loading: bool,
+    catalog_at: Option<Instant>,
+    /// the catalog is shown above the plugins list
+    browsing: bool,
+    /// plugin ids being downloaded
+    installing: HashSet<String>,
+    /// the plugin file whose Remove was clicked once (a second click removes it)
+    confirm_remove: Option<String>,
 }
 
 impl App {
@@ -191,7 +229,7 @@ impl App {
         let check_now = spawn_update_checker(jobs_tx.clone(), check_updates.clone(), cc.egui_ctx.clone());
         let whats_new = update::whats_new(&home).map(|n| update::note_lines(&n));
         files::app_log(&home, &format!("Prism app {} started", env!("CARGO_PKG_VERSION")));
-        App {
+        let mut app = App {
             home,
             install,
             settings,
@@ -221,11 +259,131 @@ impl App {
             downloading: None,
             update_error: None,
             whats_new,
+            catalog: None,
+            catalog_error: None,
+            catalog_loading: false,
+            catalog_at: None,
+            browsing: false,
+            installing: HashSet::new(),
+            confirm_remove: None,
+        };
+        // so installed plugins can show "Update to …"
+        if app.settings.check_updates {
+            app.load_catalog();
         }
+        app
     }
 
     fn refresh(&self) {
         let _ = self.refresh_tx.send(());
+    }
+
+    /// Loads the plugin catalog on a background thread.
+    fn load_catalog(&mut self) {
+        if self.catalog_loading {
+            return;
+        }
+        self.catalog_loading = true;
+        let tx = self.jobs_tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Job::Catalog(catalog::fetch(&catalog_source())));
+        });
+    }
+
+    /// What the catalog offers for `entry`, given the installed plugins.
+    fn offer(&self, entry: &catalog::Entry) -> Offer {
+        if catalog::needs_newer_prism(entry) {
+            return Offer::NeedsPrism(entry.prism.clone().unwrap_or_default());
+        }
+        match self.plugins.iter().find(|p| p.id.as_deref() == Some(entry.id.as_str())) {
+            None => Offer::Install,
+            Some(p) if catalog::compare_versions(&entry.version, &p.version).is_some_and(|o| o.is_gt()) => Offer::Update,
+            Some(_) => Offer::Installed,
+        }
+    }
+
+    fn install_plugin(&mut self, entry: catalog::Entry) {
+        let existing = self.plugins.iter().find(|p| p.id.as_deref() == Some(entry.id.as_str())).map(|p| p.file.clone());
+        let dir = self.home.join("plugins");
+        let tx = self.jobs_tx.clone();
+        self.installing.insert(entry.id.clone());
+        std::thread::spawn(move || {
+            let r = catalog::install(&entry, &dir, existing.as_deref());
+            let _ = tx.send(Job::Installed(entry.id, r));
+        });
+    }
+
+    /// The catalog: plugins approved on the website, each with Install, Update or why not.
+    fn show_catalog(&mut self, ui: &mut egui::Ui) -> Option<PluginAction> {
+        let mut action = None;
+        if self.catalog_loading && self.catalog.is_none() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("Loading plugins…").color(MUTED));
+            });
+            return None;
+        }
+        if let Some(e) = self.catalog_error.clone() {
+            let retry = ui
+                .horizontal(|ui| {
+                    ui.label(RichText::new(e).color(BAD));
+                    ui.small_button("Retry").clicked()
+                })
+                .inner;
+            if retry {
+                self.catalog_error = None;
+                self.load_catalog();
+            }
+        }
+        let Some(list) = &self.catalog else { return None };
+        if list.is_empty() {
+            ui.label(RichText::new("No plugins on the website yet.").color(MUTED));
+        }
+        for e in list {
+            let offer = self.offer(e);
+            card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&e.name).strong());
+                    ui.label(RichText::new(&e.version).color(MUTED));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.installing.contains(&e.id) {
+                            ui.spinner();
+                            return;
+                        }
+                        let primary = |text: &str| egui::Button::new(RichText::new(text).strong()).fill(ACCENT.linear_multiply(0.35));
+                        match offer {
+                            Offer::Install => {
+                                if ui.add(primary("Install")).clicked() {
+                                    action = Some(PluginAction::Install(Box::new(e.clone())));
+                                }
+                            }
+                            Offer::Update => {
+                                if ui.add(primary("Update")).clicked() {
+                                    action = Some(PluginAction::Install(Box::new(e.clone())));
+                                }
+                            }
+                            Offer::Installed => {
+                                ui.label(RichText::new("Installed").color(GOOD).small());
+                            }
+                            Offer::NeedsPrism(v) => {
+                                ui.label(RichText::new(format!("Needs Prism {v}")).color(MUTED).small());
+                            }
+                        }
+                    });
+                });
+                if !e.description.is_empty() {
+                    ui.label(&e.description);
+                }
+                ui.horizontal(|ui| {
+                    let by = [e.author.as_str(), e.category.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+                    ui.label(RichText::new(format!("by {by}")).color(MUTED).small());
+                    if e.page.starts_with("https://github.com/") {
+                        ui.hyperlink_to(RichText::new("Source").small(), &e.page);
+                    }
+                });
+            });
+        }
+        action
     }
 
     fn apply(&mut self, snap: Snapshot) {
@@ -407,6 +565,28 @@ impl eframe::App for App {
                     self.status = Some(match r {
                         Ok(()) => ("Injected".into(), true),
                         Err(e) => (format!("Inject failed: {e}"), false),
+                    });
+                    self.refresh();
+                }
+                Job::Catalog(r) => {
+                    self.catalog_loading = false;
+                    self.catalog_at = Some(Instant::now());
+                    match r {
+                        Ok(list) => {
+                            self.catalog = Some(list);
+                            self.catalog_error = None;
+                        }
+                        // only shown while browsing (offline is normal)
+                        Err(e) => self.catalog_error = Some(e),
+                    }
+                }
+                Job::Installed(id, r) => {
+                    self.installing.remove(&id);
+                    let name = self.catalog.iter().flatten().find(|e| e.id == id).map_or(id.clone(), |e| e.name.clone());
+                    files::app_log(&self.home, &format!("install {id}: {}", r.as_ref().err().map_or("ok", |e| e.as_str())));
+                    self.status = Some(match r {
+                        Ok(()) => (format!("Installed {name}"), true),
+                        Err(e) => (format!("Couldn't install {name}: {e}"), false),
                     });
                     self.refresh();
                 }
@@ -599,8 +779,24 @@ impl eframe::App for App {
                         if ui.small_button("Open folder").clicked() {
                             open_folder(&self.home.join("plugins"));
                         }
+                        let browse = ui
+                            .small_button(if self.browsing { "Done" } else { "Browse" })
+                            .on_hover_text("Plugins approved on the Prism website");
+                        if browse.clicked() {
+                            self.browsing = !self.browsing;
+                            let stale = self.catalog_at.is_none_or(|t| t.elapsed() > Duration::from_secs(300));
+                            if self.browsing && stale {
+                                self.load_catalog();
+                            }
+                        }
                     });
                 });
+                let mut plugin_action = None;
+                if self.browsing {
+                    plugin_action = self.show_catalog(ui);
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Installed").strong());
+                }
                 if self.plugins.is_empty() {
                     ui.label(
                         RichText::new("No plugins. Drop .jar files in the plugins folder.")
@@ -608,10 +804,16 @@ impl eframe::App for App {
                     );
                 }
                 let mut toggles: Vec<(String, bool)> = Vec::new();
+                let mut confirm: Option<Option<String>> = None;
                 for p in &self.plugins {
                     let id = p.id.clone().unwrap_or_default();
                     let enabled = !self.disabled.contains(&id);
                     let schema = self.schemas.get(&id);
+                    // a newer version on the website
+                    let newer = self.catalog.iter().flatten().find(|e| {
+                        e.id == id && !catalog::needs_newer_prism(e)
+                            && catalog::compare_versions(&e.version, &p.version).is_some_and(|o| o.is_gt())
+                    });
                     card(ui, |ui| {
                         ui.horizontal(|ui| {
                             if p.id.is_some() {
@@ -630,12 +832,36 @@ impl eframe::App for App {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
+                                    let asked = self.confirm_remove.as_deref() == Some(p.file.as_str());
+                                    let remove = if asked {
+                                        ui.small_button(RichText::new("Remove?").color(BAD)).on_hover_text("Click again to delete the plugin's file")
+                                    } else {
+                                        ui.small_button("Remove")
+                                    };
+                                    if remove.clicked() {
+                                        if asked {
+                                            plugin_action = Some(PluginAction::Remove(p.file.clone()));
+                                            confirm = Some(None);
+                                        } else {
+                                            confirm = Some(Some(p.file.clone()));
+                                        }
+                                    }
                                     if let Some(e) = &p.error {
                                         ui.label(RichText::new(e).color(BAD).small());
                                     } else if schema.is_some() {
                                         let shown = self.expanded.contains(&id);
                                         if ui.small_button(if shown { "Hide settings" } else { "Settings" }).clicked() {
                                             open = Some(id.clone());
+                                        }
+                                    }
+                                    if self.installing.contains(&id) {
+                                        ui.spinner();
+                                    } else if let Some(e) = newer {
+                                        if ui
+                                            .add(egui::Button::new(RichText::new(format!("Update to {}", e.version)).strong()).fill(ACCENT.linear_multiply(0.35)))
+                                            .clicked()
+                                        {
+                                            plugin_action = Some(PluginAction::Install(Box::new(e.clone())));
                                         }
                                     }
                                 },
@@ -653,6 +879,22 @@ impl eframe::App for App {
                     if !self.expanded.remove(&id) {
                         self.expanded.insert(id);
                     }
+                }
+                if let Some(c) = confirm {
+                    self.confirm_remove = c;
+                }
+                match plugin_action {
+                    Some(PluginAction::Install(e)) => self.install_plugin(*e),
+                    Some(PluginAction::Remove(file)) => {
+                        let r = catalog::remove(&self.home.join("plugins"), &file);
+                        files::app_log(&self.home, &format!("remove {file}: {}", r.as_ref().err().map_or("ok", |e| e.as_str())));
+                        self.status = Some(match r {
+                            Ok(()) => (format!("Removed {file}"), true),
+                            Err(e) => (format!("Couldn't remove: {e}"), false),
+                        });
+                        self.refresh();
+                    }
+                    None => {}
                 }
                 if !toggles.is_empty() || !actions.is_empty() {
                     self.last_write = Instant::now();
