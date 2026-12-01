@@ -103,10 +103,12 @@ pub fn list_games() -> Vec<GameProcess> {
                 return None;
             }
             let injected = has_agent(&mods);
+            let build = mods.iter().find_map(|m| crate::agent_build(m));
             Some(GameProcess {
                 pid,
                 title,
                 injected,
+                build,
             })
         })
         .collect();

@@ -10,8 +10,8 @@ An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running g
 
 ## Using it
 
-1. Download `Prism.exe`: the `prism-windows` artifact of the latest
-   [build](https://github.com/MonsterMilo/prism/actions/workflows/build.yml) on `main`.
+1. Download `Prism.exe` from the latest [release](https://github.com/MonsterMilo/prism/releases/latest).
+   Keep it in a folder you own (Downloads is fine): the app updates itself there.
 2. Start Lunar Client 1.8.9 and run `Prism.exe`.
 3. Prism injects on its own (or press **Inject**). You'll see `[Prism] Loaded` in chat.
 4. Drop plugin `.jar` files into the plugins folder (**Open folder** in the app).
@@ -20,6 +20,9 @@ An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running g
    change their settings. Pick the menu's colours under **Prism → Theme** (Frost, Classic, Neon,
    Midnight, Cozy or Mono). The app can do the same, even while the game is closed. Commands work too:
    `/prism plugins`, `/prism off <plugin>`, `/prism settings <plugin>`, `/prism set <plugin> <setting> <value>`.
+
+The app checks for new versions and shows **Update** when one is out; one click installs it and
+restarts the app. A game still running the older Prism shows **Reload**.
 
 Everything lives in `%APPDATA%\Prism`: `plugins\`, `config\` (settings), `data\`, `logs\prism.log`.
 
@@ -33,7 +36,7 @@ name=Example
 version=1.0.0
 main=example.ExamplePlugin
 description=Shows what a plugin can do
-prism=0.10.1
+prism=0.11.0
 ```
 
 `description` is shown in the menu; `prism` is the oldest Prism version the plugin works with.
@@ -89,6 +92,10 @@ Needs Rust, a JDK 17+ and Gradle. On Linux, also `mingw-w64` and
 ./build.sh        # dist/Prism.exe, dist/prism-api.jar, dist/example-plugin.jar
 tests/run.sh      # end-to-end test against a stand-in game (Linux)
 ```
+
+To release: bump the version (`Cargo.toml`, `java/build.gradle`, `Prism.VERSION`) and add its notes to
+`CHANGELOG.md` (`tools/version.sh` checks both). Merging to `main` publishes the GitHub Release
+the app updates from.
 
 ## Good to know
 

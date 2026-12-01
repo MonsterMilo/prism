@@ -4,6 +4,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -15,6 +18,10 @@ jobs:
         with: { gradle-version: '8.14.3' }
       - uses: dtolnay/rust-toolchain@stable
         with: { components: clippy, targets: x86_64-pc-windows-gnu }
+      - name: Versions and release notes agree
+        run: tools/version.sh
+      - name: MinGW (the Windows-target clippy compiles ring's C code)
+        run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64
       - name: Rust checks
         run: |
           cargo test --locked --workspace
@@ -43,7 +50,33 @@ jobs:
           Copy-Item target\release\Prism.exe dist\
           Copy-Item java\api\build\libs\prism-api.jar dist\prism-api.jar
           Copy-Item java\example-plugin\build\libs\example-plugin.jar dist\example-plugin.jar
+      - name: Update check against the real GitHub (Windows TLS and certificates)
+        run: cargo test --release --locked -p prism-app -- --ignored live_github
       - uses: actions/upload-artifact@v4
         with:
           name: prism-windows
           path: dist/
+
+  release:
+    # a push to main whose version has no GitHub Release yet publishes one (notes from CHANGELOG.md);
+    # the app's updater reads the newest release
+    needs: [test, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: prism-windows, path: dist }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(tools/version.sh)
+          if gh release view "v$v" >/dev/null 2>&1; then echo "v$v is already released"; exit 0; fi
+          tools/version.sh --notes > notes.md
+          (cd dist && sha256sum Prism.exe > Prism.exe.sha256)
+          gh release create "v$v" --target "$GITHUB_SHA" --title "Prism $v" --notes-file notes.md \
+            dist/Prism.exe dist/Prism.exe.sha256 dist/prism-api.jar dist/example-plugin.jar

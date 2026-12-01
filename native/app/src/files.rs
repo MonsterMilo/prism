@@ -105,6 +105,7 @@ pub fn install(home: &Path) -> Result<Install, String> {
 #[derive(Clone, PartialEq)]
 pub struct Settings {
     pub auto_inject: bool,
+    pub check_updates: bool,
 }
 
 pub fn load_settings(home: &Path) -> Settings {
@@ -118,13 +119,14 @@ pub fn load_settings(home: &Path) -> Settings {
     };
     Settings {
         auto_inject: get("auto_inject").map(|v| v == "true").unwrap_or(true),
+        check_updates: get("check_updates").map(|v| v == "true").unwrap_or(true),
     }
 }
 
 pub fn save_settings(home: &Path, s: &Settings) -> Result<(), String> {
     write_atomic(
         &home.join("app.properties"),
-        format!("auto_inject={}\n", s.auto_inject).as_bytes(),
+        format!("auto_inject={}\ncheck_updates={}\n", s.auto_inject, s.check_updates).as_bytes(),
     )
 }
 

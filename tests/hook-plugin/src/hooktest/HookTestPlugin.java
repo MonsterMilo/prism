@@ -49,7 +49,7 @@ public class HookTestPlugin implements Plugin {
             ctx.log().info("on(null) refused");
         }
         try {
-            ctx.events().post(TickEvent.INSTANCE);
+            ctx.events().post(new TickEvent());
         } catch (IllegalArgumentException e) {
             ctx.log().info("fake event refused");
         }

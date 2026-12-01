@@ -44,7 +44,7 @@ public final class GameHooks {
         hooks.add(Hook.head("tick", "net/minecraft/client/Minecraft", "runTick", "func_71407_l", "()V",
                 new int[0], false, args -> {
                     t.tick();
-                    t.post(TickEvent.INSTANCE);
+                    t.post(new TickEvent());
                     return false;
                 }));
 
