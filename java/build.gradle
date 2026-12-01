@@ -2,7 +2,7 @@
 subprojects {
     apply plugin: 'java'
     group = 'prism'
-    version = '0.14.0'
+    version = '0.14.1'
     repositories { mavenCentral() }
     tasks.withType(JavaCompile).configureEach {
         options.release = 8
