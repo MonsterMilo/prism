@@ -101,6 +101,24 @@ To release: bump the version (`Cargo.toml`, `java/build.gradle`, `Prism.VERSION`
 `CHANGELOG.md` (`tools/version.sh` checks both). Merging to `main` publishes the GitHub Release
 the app updates from.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org) (being set up; releases are unsigned until then).
+
+- Only `Prism.exe` built by this repository's GitHub Actions from `main` is signed.
+- Committers and reviewers: [MonsterMilo](https://github.com/MonsterMilo)
+- Approvers (approve each signing request): [MonsterMilo](https://github.com/MonsterMilo)
+
+### Privacy
+
+Prism doesn't collect or send any data about you. It only connects to:
+- GitHub (`api.github.com`, `github.com`), to check for and download Prism updates and plugins;
+- the Prism website's plugin list (`bedwars-backend.onrender.com`), to show the approved plugins.
+
+Prism only changes files in its own folder (`%APPDATA%\Prism`) and the folder `Prism.exe` is in
+(for updates). To uninstall, delete both.
+
 ## Good to know
 
 - Prism only runs inside your own game. It does not touch the client's files.
