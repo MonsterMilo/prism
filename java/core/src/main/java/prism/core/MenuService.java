@@ -26,11 +26,34 @@ final class MenuService implements MenuModel {
         this.menus = new Menus(this, mappings, minecraftClass, log);
     }
 
-    /** The menu key, while playing (no screen open): opens the menu. */
+    /** The menu key, when the game passes it on: keeps it from the game's own keybinds. */
     void onKey(KeyEvent e) {
-        if (!e.pressed() || e.key() == 0 || e.key() != menuKey.get()) return;
+        if (e.key() == 0 || e.key() != menuKey.get()) return;
         e.cancel();
-        open();
+        if (e.pressed()) open();
+    }
+
+    private boolean keyWasDown;
+    private boolean keyboardMissing;
+
+    /**
+     * Every tick: the menu key is also read straight from the keyboard, because clients may keep some
+     * keys from the game (Lunar opens its own menu on Right Shift and never passes that key on).
+     */
+    void tick() {
+        int key = menuKey.get();
+        if (key <= 0 || keyboardMissing) return;
+        boolean down;
+        try {
+            down = org.lwjgl.input.Keyboard.isKeyDown(key);
+        } catch (Throwable t) {   // no LWJGL 2 keyboard on this client: key events only
+            keyboardMissing = true;
+            log.warn("can't read the keyboard: " + t);
+            return;
+        }
+        boolean pressed = down && !keyWasDown;
+        keyWasDown = down;
+        if (pressed && !menus.anyScreen(ClientThread.minecraft())) open();
     }
 
     /** Opens the menu on the next tick (after the chat a command was typed in has closed). */

@@ -15,6 +15,9 @@ public final class Menus {
         menu.open(minecraft);
     }
 
+    /** True if any screen is open (the menu key only opens the menu while playing). */
+    public boolean anyScreen(Object minecraft) { return minecraft == null || menu.anyScreen(minecraft); }
+
     public void close(Object minecraft) {
         if (minecraft != null && menu.isOpen(minecraft)) menu.close();
         MenuBridge.detach();

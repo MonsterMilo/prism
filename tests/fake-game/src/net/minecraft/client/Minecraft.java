@@ -20,6 +20,8 @@ public class Minecraft {
         System.out.println("GAME SCREEN " + (screen == null ? "null" : screen.getClass().getName()));
     }
 
+    private int holdFrames;
+
     private static String readFlag(String name) {
         java.io.File f = new java.io.File(System.getProperty("fake.net", "/nonexistent"), name);
         if (!f.exists()) return null;
@@ -50,6 +52,9 @@ public class Minecraft {
         }
         String key = readFlag("key");      // an LWJGL key code, typed on the open screen
         if (key != null && currentScreen != null) currentScreen.testKey((char) 0, Integer.parseInt(key.trim()));
+        String hold = readFlag("hold");    // an LWJGL key code held down for a few frames, never passed to keybinds (like Lunar's Right Shift)
+        if (hold != null) { org.lwjgl.input.Keyboard.held = Integer.parseInt(hold.trim()); holdFrames = 8; }
+        else if (holdFrames > 0 && --holdFrames == 0) org.lwjgl.input.Keyboard.held = -1;
         String bind = readFlag("bind");    // an LWJGL key code, pressed while playing
         if (bind != null && currentScreen == null) {
             KeyBinding.setKeyBindState(Integer.parseInt(bind.trim()), true);
