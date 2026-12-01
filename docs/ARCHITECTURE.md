@@ -21,8 +21,8 @@ Prism.exe (Rust)                     the game (javaw.exe)
   `VirtualAllocEx` + `WriteProcessMemory` + `CreateRemoteThread(LoadLibraryW)`.
 - **agent**: `DllMain` starts a thread that attaches to the JVM as a daemon thread, gets JVMTI
   (with `can_retransform_classes` for the hook system) and waits until Minecraft is loaded.
-  It finds the game's class loader from the threads' context class loaders, falling back to
-  JVMTI `GetLoadedClasses`, and detects the names the client uses:
+  It finds the game's class loader with JVMTI (the loader that defined the loaded `Minecraft`
+  class), falling back to the threads' context class loaders, and detects the names the client uses:
 
   | names | detected by | clients |
   |---|---|---|

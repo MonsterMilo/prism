@@ -16,8 +16,9 @@ use windows_sys::Win32::System::ProcessStatus::{
     EnumProcessModulesEx, GetModuleBaseNameW, LIST_MODULES_ALL,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateRemoteThread, IsWow64Process, OpenProcess, WaitForSingleObject, PROCESS_CREATE_THREAD,
-    PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
+    CreateRemoteThread, IsWow64Process, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
+    PROCESS_CREATE_THREAD, PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
@@ -78,6 +79,15 @@ unsafe extern "system" fn collect_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
     TRUE
 }
 
+/// The full path of a process's program.
+fn exe_path(pid: u32) -> Option<String> {
+    let p = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let mut buf = vec![0u16; 1024];
+    let mut len = buf.len() as u32;
+    let ok = unsafe { QueryFullProcessImageNameW(p.0, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) };
+    (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+}
+
 /// True for a 32-bit process on 64-bit Windows: the 64-bit agent can't load there.
 fn is_32_bit(pid: u32) -> bool {
     let Some(p) = open(pid, PROCESS_QUERY_INFORMATION) else {
@@ -109,6 +119,7 @@ pub fn list_games() -> Vec<GameProcess> {
                 title,
                 injected,
                 build,
+                exe: exe_path(pid),
             })
         })
         .collect();

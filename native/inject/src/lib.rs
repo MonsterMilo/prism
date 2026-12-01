@@ -14,6 +14,8 @@ pub struct GameProcess {
     pub injected: bool,
     /// The build of the loaded agent (from its file name, prism_agent-<build>.dll), if known.
     pub build: Option<String>,
+    /// Full path of the process's program (e.g. Lunar's javaw.exe), if readable.
+    pub exe: Option<String>,
 }
 
 /// The build in an agent DLL's file name: "prism_agent-0123abcd4567.dll" -> "0123abcd4567".

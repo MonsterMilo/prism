@@ -21,7 +21,7 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Says hello, counts ticks, draws a small label on the HUD, logs key presses, says which server
+ * Says hello, counts ticks, draws a small label on the HUD (J hides it), says which server
  * you joined, counts chat messages, adds {@code /example} and {@code /nearby} commands and has a few settings.
  */
 public class ExamplePlugin implements Plugin {
@@ -67,8 +67,9 @@ public class ExamplePlugin implements Plugin {
         ctx.events().on(ConnectEvent.class, e -> {
             if (announce.get()) ctx.game().chat("§d[Example] §fConnected to " + e.address());
         });
+        // J (key code 36) while playing hides or shows the label
         ctx.events().on(KeyEvent.class, e -> {
-            if (e.pressed()) ctx.log().info("key " + e.key());
+            if (e.pressed() && e.key() == 36) show.set(!show.get());
         });
         ctx.events().on(ChatReceiveEvent.class, e -> {
             if (e.type() != ChatReceiveEvent.Type.ACTION_BAR) messages++;

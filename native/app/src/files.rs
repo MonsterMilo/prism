@@ -100,6 +100,26 @@ pub fn install(home: &Path) -> Result<Install, String> {
     })
 }
 
+// ------------------------------------------------------------------ app log
+
+/// Adds a line to logs\app.log (what the app saw and did: games, injects, updates). Past 256 KB
+/// the log moves to app.old.log.
+pub fn app_log(home: &Path, line: &str) {
+    use std::io::Write;
+    let path = home.join("logs").join("app.log");
+    if fs::metadata(&path).map(|m| m.len() > 256 * 1024).unwrap_or(false) {
+        let _ = fs::rename(&path, home.join("logs").join("app.old.log"));
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let (h, m, s) = (secs / 3600 % 24, secs / 60 % 60, secs % 60);
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "[{h:02}:{m:02}:{s:02} UTC] {line}");
+    }
+}
+
 // ------------------------------------------------------------------ settings
 
 #[derive(Clone, PartialEq)]
