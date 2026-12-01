@@ -24,7 +24,9 @@ const MUTED: Color32 = Color32::from_rgb(0x9a, 0x94, 0xa8);
 /// Wait after a Lunar window appears before auto-injecting (the agent also waits for the game).
 const AUTO_DELAY: Duration = Duration::from_secs(3);
 /// How often the app looks for a new release (and once at start).
-const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const UPDATE_EVERY: Duration = Duration::from_secs(60 * 60);
+/// Coming back to the window checks again when the last check is older than this.
+const UPDATE_ON_FOCUS: Duration = Duration::from_secs(10 * 60);
 
 fn main() -> eframe::Result<()> {
     if !single_instance() {
@@ -123,21 +125,25 @@ fn catalog_source() -> catalog::Source {
     catalog::Source::website()
 }
 
-/// Looks for a new release now and every few hours while `enabled`; sooner when asked.
-fn spawn_update_checker(jobs: mpsc::Sender<Job>, enabled: Arc<AtomicBool>, ctx: egui::Context) -> mpsc::Sender<()> {
-    let (ask_tx, ask_rx) = mpsc::channel::<()>();
-    std::thread::spawn(move || loop {
-        if enabled.load(Ordering::Relaxed) {
-            let found = update::check(&update_source(), env!("CARGO_PKG_VERSION"));
-            if jobs.send(Job::UpdateChecked(found)).is_err() {
-                return;
+/// Looks for a new release now and every hour while `enabled`; sooner when asked
+/// (`true` = asked by a click, which checks even when checks are off).
+fn spawn_update_checker(jobs: mpsc::Sender<Job>, enabled: Arc<AtomicBool>, ctx: egui::Context) -> mpsc::Sender<bool> {
+    let (ask_tx, ask_rx) = mpsc::channel::<bool>();
+    std::thread::spawn(move || {
+        let mut forced = false;
+        loop {
+            if forced || enabled.load(Ordering::Relaxed) {
+                let found = update::check(&update_source(), env!("CARGO_PKG_VERSION"));
+                if jobs.send(Job::UpdateChecked(found)).is_err() {
+                    return;
+                }
+                ctx.request_repaint();
             }
-            ctx.request_repaint();
-        }
-        match ask_rx.recv_timeout(UPDATE_EVERY) {
-            Ok(()) => while ask_rx.try_recv().is_ok() {},
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            forced = match ask_rx.recv_timeout(UPDATE_EVERY) {
+                Ok(f) => std::iter::once(f).chain(ask_rx.try_iter()).any(|f| f),
+                Err(mpsc::RecvTimeoutError::Timeout) => false,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            };
         }
     });
     ask_tx
@@ -195,7 +201,13 @@ struct App {
     /// the running exe (what an update replaces)
     exe: Option<PathBuf>,
     check_updates: Arc<AtomicBool>,
-    check_now: mpsc::Sender<()>,
+    check_now: mpsc::Sender<bool>,
+    /// when the last update check was asked for or finished
+    update_at: Instant,
+    /// a check asked for by clicking the version is running (its result goes in the status line)
+    update_clicked: bool,
+    /// the window had focus last frame
+    focused: bool,
     /// a newer release
     update: Option<update::Release>,
     /// bytes downloaded while updating
@@ -255,6 +267,9 @@ impl App {
             exe: std::env::current_exe().ok(),
             check_updates,
             check_now,
+            update_at: Instant::now(),
+            update_clicked: false,
+            focused: true,
             update: None,
             downloading: None,
             update_error: None,
@@ -590,16 +605,30 @@ impl eframe::App for App {
                     });
                     self.refresh();
                 }
-                Job::UpdateChecked(r) => match r {
-                    Ok(found) => {
-                        self.update_error = None;
-                        // never swap the offer while it's downloading
-                        if self.downloading.is_none() {
-                            self.update = found;
-                        }
+                Job::UpdateChecked(r) => {
+                    self.update_at = Instant::now();
+                    // the plugins' "Update to" buttons come from the catalog: keep it about as fresh
+                    if self.catalog_at.is_none_or(|t| t.elapsed() > Duration::from_secs(300)) {
+                        self.load_catalog();
                     }
-                    Err(e) => self.update_error = Some(e),
-                },
+                    match r {
+                        Ok(found) => {
+                            self.update_error = None;
+                            // never swap the offer while it's downloading
+                            if self.downloading.is_none() {
+                                self.update = found;
+                            }
+                        }
+                        Err(e) => self.update_error = Some(e),
+                    }
+                    if std::mem::take(&mut self.update_clicked) {
+                        self.status = Some(match (&self.update, &self.update_error) {
+                            (Some(r), _) => (format!("Prism {} is available", r.version), true),
+                            (None, Some(e)) => (format!("Couldn't check for updates: {e}"), false),
+                            (None, None) => ("Prism is up to date".into(), true),
+                        });
+                    }
+                }
                 Job::Updated(rel, r) => match r {
                     Ok(()) => {
                         files::app_log(&self.home, &format!("updated to {}, restarting", rel.version));
@@ -626,6 +655,13 @@ impl eframe::App for App {
         }
         // the refresher wakes us on new data; this only keeps the auto-inject delay moving
         ctx.request_repaint_after(Duration::from_secs(1));
+        // back to the window after a while: look for a release again
+        let focused = ctx.input(|i| i.focused);
+        if focused && !self.focused && self.settings.check_updates && self.update_at.elapsed() >= UPDATE_ON_FOCUS {
+            self.update_at = Instant::now();
+            let _ = self.check_now.send(false);
+        }
+        self.focused = focused;
 
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
             ui.add_space(8.0);
@@ -637,12 +673,22 @@ impl eframe::App for App {
                         Err(_) => format!("v{}", env!("CARGO_PKG_VERSION")),
                     };
                     let hover = match (&self.update, &self.update_error) {
-                        _ if !self.settings.check_updates => "Update checks are off".to_string(),
+                        _ if self.update_clicked => "Checking…".to_string(),
                         (Some(r), _) => format!("Prism {} is available", r.version),
                         (None, Some(e)) => e.clone(),
-                        (None, None) => "Up to date".to_string(),
+                        _ if !self.settings.check_updates => "Click to check for updates".to_string(),
+                        (None, None) => "Up to date · click to check again".to_string(),
                     };
-                    ui.label(RichText::new(v).color(MUTED)).on_hover_text(hover);
+                    let label = ui
+                        .add(egui::Label::new(RichText::new(v).color(MUTED)).sense(egui::Sense::click()))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(hover);
+                    if label.clicked() && !self.update_clicked && self.downloading.is_none() {
+                        self.update_clicked = true;
+                        self.update_at = Instant::now();
+                        self.status = Some(("Checking for updates…".into(), true));
+                        let _ = self.check_now.send(true);
+                    }
                 });
             });
             ui.add_space(6.0);
@@ -733,7 +779,7 @@ impl eframe::App for App {
                 if self.settings.check_updates != before.check_updates {
                     self.check_updates.store(self.settings.check_updates, Ordering::Relaxed);
                     if self.settings.check_updates {
-                        let _ = self.check_now.send(());
+                        let _ = self.check_now.send(false);
                     } else if self.downloading.is_none() {
                         self.update = None;
                     }
@@ -784,8 +830,7 @@ impl eframe::App for App {
                             .on_hover_text("Plugins approved on the Prism website");
                         if browse.clicked() {
                             self.browsing = !self.browsing;
-                            let stale = self.catalog_at.is_none_or(|t| t.elapsed() > Duration::from_secs(300));
-                            if self.browsing && stale {
+                            if self.browsing {
                                 self.load_catalog();
                             }
                         }

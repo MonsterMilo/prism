@@ -36,7 +36,30 @@ javac -d "$W/hooktest" -cp "$ROOT/java/api/build/libs/prism-api.jar" "$ROOT/test
 cp "$ROOT/tests/hook-plugin/plugin.properties" "$W/hooktest/"
 (cd "$W/hooktest" && jar cf "$W/home/plugins/hooktest.jar" .)
 
-mkdir -p "$W/net"; java -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+# a stand-in website catalog and GitHub releases for "Get plugins" (served from $W/site)
+mkdir -p "$W/site/test/example/releases/download/v1.3.0" "$W/p3"
+(cd "$W/p3" && unzip -q "$ROOT/java/example-plugin/build/libs/example-plugin.jar" && sed -i 's/version=1.2.0/version=1.3.0/' plugin.properties \
+  && jar cf "$W/site/test/example/releases/download/v1.3.0/example.jar" .)
+PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+python3 - "$W/site" "http://127.0.0.1:$PORT/" <<'PY'
+import hashlib, json, os, sys
+site, base = sys.argv[1], sys.argv[2]
+jar = open(os.path.join(site, "test/example/releases/download/v1.3.0/example.jar"), "rb").read()
+url = base + "test/example/releases/download/v1.3.0/example.jar"
+pin = {"url": url, "size": len(jar), "sha256": hashlib.sha256(jar).hexdigest()}
+plugins = [
+    {"id": "example", "name": "Example", "author": "someone", "repo": "test/example", "version": "1.3.0", "prism": "0.12.1", "jar": pin},
+    {"id": "future", "name": "Future", "repo": "test/example", "version": "1.0.0", "prism": "99.0.0", "jar": pin},
+    {"id": "tampered", "name": "Tampered", "repo": "test/example", "version": "1.0.0", "jar": dict(pin, sha256="0" * 64)},
+    {"id": "elsewhere", "name": "Elsewhere", "repo": "test/other", "version": "1.0.0", "jar": pin},
+]
+open(os.path.join(site, "catalog"), "w").write(json.dumps({"plugins": plugins}))
+PY
+(cd "$W/site" && exec python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) &
+SITE=$!
+trap 'kill $SITE 2>/dev/null || true; cleanup' EXIT
+
+mkdir -p "$W/net"; java -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -236,6 +259,24 @@ grep -q "disabled Example 1.2.0" "$W/home/logs/prism.log" || fail "old version n
 grep -q "is already" "$W/home/logs/prism.log" && fail "a reloaded plugin's old commands were left registered"
 echo "ok  hot reload"
 
+# Get plugins: the website's catalog in the menu and /prism install
+flag type "/prism browse"
+screen_is prism.core.menu.PrismScreen
+click_on "card:example"   # Update to 1.3.0
+wait_for "$W/home/logs/prism.log" "enabled Example 1.3.0"
+wait_for "$W/home/logs/prism.log" "installed example 1.3.0"
+[ "$(ls "$W/home/plugins" | grep -c example)" = 1 ] || fail "the update didn't replace example.jar"
+hit "card:future" >/dev/null && fail "a plugin needing a newer Prism could be installed"
+grep -q "card:elsewhere" "$W/home/logs/prism.log" && fail "a jar from another repo was listed"
+flag key 1
+screen_is null
+flag type "/prism install tampered"
+wait_for "$O" "Couldn't install Tampered: the download doesn't match the approved release"
+ls "$W/home/plugins" | grep -q tampered && fail "a jar that doesn't match its pin was written"
+flag type "/prism install example"
+wait_for "$O" "Example 1.3.0 is already installed"
+echo "ok  get plugins: menu update, pins checked, newer-Prism and other-repo entries refused"
+
 # a broken plugin must not break the others
 echo "not a jar" > "$W/home/plugins/broken.jar"
 wait_for "$W/out.txt" "broken.jar failed to load"
@@ -243,7 +284,7 @@ echo "ok  broken plugin reported"
 rm "$W/home/plugins/broken.jar"
 
 rm "$W/home/plugins/example.jar" "$W/home/plugins/hooktest.jar"
-wait_for "$W/home/logs/prism.log" "disabled Example 1.2.1"
+wait_for "$W/home/logs/prism.log" "disabled Example 1.3.0"
 echo "ok  plugin removed"
 
 flag bind 157   # leave the menu open: unloading must close it

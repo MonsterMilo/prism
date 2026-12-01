@@ -12,14 +12,17 @@ import prism.api.settings.SettingType;
 final class PrismCommand {
     private PrismCommand() {}
 
-    static void register(CommandRegistry registry, PluginManager plugins, String version, String mappings, Runnable openMenu) {
+    static void register(CommandRegistry registry, PluginManager plugins, Catalog catalog, String version, String mappings,
+                         java.util.function.Consumer<String> openMenu) {
         registry.owned("prism", "Prism").register(Command.builder("prism")
                 .description("Prism itself")
-                .usage("[menu|help|plugins|on|off|settings|set|version]")
+                .usage("[menu|help|plugins|browse|install|on|off|settings|set|version]")
                 .executes(call -> {
                     String sub = call.args().isEmpty() ? "menu" : call.args().get(0).toLowerCase(Locale.ROOT);
                     switch (sub) {
-                        case "menu": openMenu.run(); break;
+                        case "menu": openMenu.accept(null); break;
+                        case "browse": openMenu.accept("catalog"); break;
+                        case "install": case "update": install(call, plugins, catalog); break;
                         case "help": registry.help(call); break;
                         case "plugins": list(call, plugins); break;
                         case "on": case "enable": toggle(call, plugins, true); break;
@@ -47,6 +50,38 @@ final class PrismCommand {
             if (s.info != null) sb.append(" §8").append(s.info.version());
         }
         call.reply(sb.toString());
+    }
+
+    /** Installs or updates a plugin from the website's catalog; the reply comes when it's done. */
+    private static void install(CommandCall call, PluginManager plugins, Catalog catalog) throws CommandException {
+        if (call.args().size() < 2) throw new CommandException("Usage: /prism install <plugin> (see /prism browse)");
+        String name = join(call, 1);
+        catalog.load(false, () -> {
+            Catalog.Entry e = catalog.find(name);
+            if (e == null) {
+                call.reply(catalog.entries() == null ? "§c" + catalog.error()
+                        : "§cNo plugin called '" + name + "' on the website (see /prism browse)");
+                return;
+            }
+            PluginManager.State s = MenuService.installedState(plugins, e.id);
+            String have = s == null ? catalog.justInstalled(e.id) : s.info.version();
+            if (have != null && Catalog.compare(e.version, have) <= 0) {
+                call.reply(e.name + " " + have + " is already installed");
+                return;
+            }
+            if (e.needsNewerPrism()) {
+                call.reply("§c" + e.name + " " + e.version + " needs Prism " + e.prism + " (this is " + Prism.VERSION + ")");
+                return;
+            }
+            if (catalog.installing(e.id)) {
+                call.reply(e.name + " is already being installed");
+                return;
+            }
+            call.reply((have == null ? "Installing " : "Updating ") + e.name + " " + e.version + "…");
+            catalog.install(e, s == null ? null : s.file, error -> call.reply(error == null
+                    ? "§aInstalled " + e.name + " " + e.version
+                    : "§cCouldn't install " + e.name + ": " + error));
+        });
     }
 
     private static void toggle(CommandCall call, PluginManager plugins, boolean on) throws CommandException {

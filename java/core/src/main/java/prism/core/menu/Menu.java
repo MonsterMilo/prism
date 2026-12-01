@@ -56,6 +56,11 @@ public final class Menu {
 
     // ------------------------------------------------------------------ open / close
 
+    /** Shows this page next time the menu draws. */
+    void show(String pageId) {
+        select(pageId);
+    }
+
     void open(Object mc) throws Exception {
         screens.init();
         minecraft = mc;
@@ -229,6 +234,11 @@ public final class Menu {
         hit("done", dx, dy, dw, 13, this::close);
 
         // body
+        List<MenuModel.Card> cards = page.cards();
+        if (cards != null) {
+            drawCards(page, cards, x, top, w, bodyH);
+            return;
+        }
         if (page.error() != null) {
             message("§c" + page.error(), x, top, w);
             return;
@@ -284,6 +294,59 @@ public final class Menu {
     }
 
     private float bodyTop, bodyBottom, bodyX, bodyW;
+
+    /** A page of cards (the plugin catalog): title, subtitle and text on the left, a button on the right. */
+    private void drawCards(MenuModel.Page page, List<MenuModel.Card> cards, float x, float top, float w, float bodyH) {
+        String note = page.note();
+        float start = top;
+        if (note != null) {
+            message(note, x, top - 4, w);
+            start += Text.height(BODY) + 4;
+            bodyH -= Text.height(BODY) + 4;
+        }
+        Paint.clip(x - 2, start, w + 4, bodyH);
+        inBody = true;
+        float cy = start - scroll;
+        for (MenuModel.Card c : cards) {
+            float ch = 37 + (c.error != null ? 8 : 0);
+            if (T.light && T.shadow != 0) Paint.shadow(x, cy, w, ch, R_CARD, 4, 1, Paint.alpha(T.shadow, 0.35f));
+            Paint.round(x, cy, w, ch, R_CARD, T.card);
+            if (T.cardBorder != 0) Paint.ring(x, cy, w, ch, R_CARD, Math.max(Paint.pixel, 0.5f), T.cardBorder);
+            float bw = Text.width(c.button, BODY, true) + 14, bx = x + w - 8 - bw, by = cy + (ch - 13) / 2;
+            float textW = bx - x - 16;
+            Text.draw(Text.fit(c.title, textW, BODY, true), x + 8, cy + 5, BODY, T.text, true);
+            Text.draw(Text.fit(c.subtitle, textW, SMALL, false), x + 8, cy + 6 + Text.height(BODY), SMALL, T.muted, false);
+            Text.draw(Text.fit(c.text, textW, SMALL, false), x + 8, cy + 7 + Text.height(BODY) + Text.height(SMALL), SMALL, T.muted, false);
+            if (c.error != null) {
+                Text.draw(Text.fit(c.error, textW, SMALL, false), x + 8, cy + 8 + Text.height(BODY) + 2 * Text.height(SMALL), SMALL, T.bad, false);
+            }
+            boolean visible = by + 13 > start && by < start + bodyH;
+            if (c.press != null) {
+                boolean bh = hover(bx, by, bw, 13) && mouseY >= start && mouseY < start + bodyH;
+                if (T.glow != 0) Paint.shadow(bx, by, bw, 13, R_CTRL, 5, Paint.alpha(T.glow, 0.45f));
+                Paint.round(bx, by, bw, 13, R_CTRL, bh ? T.accentHover : T.accent);
+                Text.draw(c.button, bx + 7, by + (13 - Text.height(BODY)) / 2, BODY, T.accentText, true);
+                if (visible) hit("card:" + c.id, bx, by, bw, 13, c.press);
+            } else {
+                control(bx, by, bw, 13, T.ctrl);
+                Text.draw(c.button, bx + 7, by + (13 - Text.height(BODY)) / 2, BODY, T.muted, true);
+            }
+            cy += ch + 6;
+        }
+        Paint.unclip();
+        inBody = false;
+        maxScroll = Math.max(0, (cy + scroll) - start - 6 - bodyH);
+        scroll = clamp(scroll, 0, maxScroll);
+        if (maxScroll > 0) {
+            float barH = Math.max(14, bodyH * bodyH / (bodyH + maxScroll));
+            float barY = start + (bodyH - barH) * (scroll / maxScroll);
+            Paint.round(x + w + 3, barY, 2, barH, 1, T.light ? 0x40000000 : 0x66FFFFFF);
+        }
+        bodyTop = start;
+        bodyBottom = start + bodyH;
+        bodyX = x;
+        bodyW = w;
+    }
 
     private void message(String text, float x, float y, float w) {
         Text.draw(Text.fit(text, w, BODY, false), x, y + 4, BODY, T.muted, false);

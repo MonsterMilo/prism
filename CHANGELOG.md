@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.12.1
+- In game: **Get plugins** in the menu installs and updates plugins from the website
+- `/prism browse` opens it; `/prism install <plugin>` installs or updates one from chat
+- The app checks for updates every hour and when you come back to it; click the version to check now
+- Browse in the app always shows the latest list
+
 ## 0.12.0
 - Plugin manager in the app: Plugins → **Browse** lists the plugins approved on the website; install, update or remove them in one click
 - Installed plugins show "Update to …" when the website has a newer version
