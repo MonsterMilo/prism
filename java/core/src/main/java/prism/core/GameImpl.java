@@ -27,7 +27,7 @@ final class GameImpl implements Game {
         this.mappings = mappings;
         this.loader = loader;
         this.draw = new DrawImpl(mappings, loader);
-        this.data = new prism.core.game.GameData(mappings, loader, ClientThread::minecraft, log);
+        this.data = new prism.core.game.GameData(mappings, loader, ClientThread::minecraft, log, this::onClientThread);
     }
 
     // ------------------------------------------------------------------ game data

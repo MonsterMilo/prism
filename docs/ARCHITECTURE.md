@@ -152,8 +152,9 @@ Prism patches a few game methods to raise its events:
   `gen.py` with the MCP 1.8.9 mappings. `Verify.java` checks every vanilla name against a real client
   jar; `VanillaCheck.java` builds a world out of the real vanilla classes and runs `GameData` on it.
 - Snapshots are read on the client thread only (`GameImpl` throws elsewhere), so the game never
-  changes underneath a read.
+  changes underneath a read. `World.blockAt` reads when called (same rule), and only from the world
+  the snapshot came from; after a world change it returns air.
 
 ## Next steps (not built yet)
 
-- More game data: your inventory, all entities, blocks. Then updates, Forge and vanilla testing.
+- Updates, Forge and vanilla testing; more game data as plugins need it.

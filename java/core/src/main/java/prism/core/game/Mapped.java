@@ -105,6 +105,33 @@ final class Mapped {
         }
     }
 
+    /** Calls a static method. */
+    Object callStatic(String key, Object... args) {
+        try {
+            return method(key).invoke(null, args);
+        } catch (ReflectiveOperationException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            throw new IllegalStateException(key + " failed: " + cause, cause);
+        }
+    }
+
+    /** Makes a new object with the constructor taking these (non-game) parameter types. */
+    Object construct(String classKey, Class<?>[] types, Object... args) {
+        String key = classKey + "#<init>" + java.util.Arrays.toString(types);
+        try {
+            java.lang.reflect.Constructor<?> c = (java.lang.reflect.Constructor<?>) found.get(key);
+            if (c == null) {
+                c = cls(classKey).getDeclaredConstructor(types);
+                c.setAccessible(true);
+                found.put(key, c);
+            }
+            return c.newInstance(args);
+        } catch (ReflectiveOperationException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            throw new IllegalStateException("new " + classKey + " failed: " + cause, cause);
+        }
+    }
+
     /** Calls a method; null if {@code on} is null. */
     Object call(String key, Object on, Object... args) {
         if (on == null) return null;

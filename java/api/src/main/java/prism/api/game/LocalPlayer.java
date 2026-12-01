@@ -18,4 +18,10 @@ public interface LocalPlayer extends Player {
     int hotbarSlot();
 
     GameMode gameMode();
+
+    /**
+     * Your inventory by slot: 0-8 the hotbar (left to right), 9-35 the rest (top left to bottom right);
+     * null where a slot is empty. Always 36 entries. Armour is in {@link #armor()}.
+     */
+    java.util.List<Item> inventory();
 }

@@ -96,11 +96,29 @@ public class Minecraft {
         theWorld.playerEntities.add(thePlayer);
         theWorld.playerEntities.add(alice);
         theWorld.playerEntities.add(bob);
+        // a server's fake player (an NPC): not in the tab list
+        net.minecraft.client.entity.EntityOtherPlayerMP npc = new net.minecraft.client.entity.EntityOtherPlayerMP(
+                new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-2000-0000-0000000000ff"), "x8f2ka91"));
+        npc.posX = 0; npc.posY = 64; npc.posZ = 10;
+        theWorld.playerEntities.add(npc);
+        theWorld.loadedEntityList.addAll(theWorld.playerEntities);
+        net.minecraft.entity.item.EntityArmorStand hologram = new net.minecraft.entity.item.EntityArmorStand("§bDiamond Generator");
+        hologram.posX = 20; hologram.posY = 66; hologram.posZ = 20;
+        theWorld.loadedEntityList.add(hologram);
+        net.minecraft.entity.item.EntityItem drop = new net.minecraft.entity.item.EntityItem(
+                new net.minecraft.item.ItemStack(new net.minecraft.item.Item("diamond"), 4, 0));
+        drop.posX = 20; drop.posY = 64; drop.posZ = 20;
+        theWorld.loadedEntityList.add(drop);
+        theWorld.blocks.put(new net.minecraft.util.BlockPos(10, 64, 0), new net.minecraft.block.Block("bed").state(2));
+        thePlayer.inventory.mainInventory[0] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item("wool"), 48, 14);
+        thePlayer.inventory.mainInventory[35] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item("ender_pearl"), 1, 0);
         net.minecraft.world.WorldSettings.GameType s = net.minecraft.world.WorldSettings.GameType.SURVIVAL;
         // in a jumbled order: Prism sorts it like the game (team, then name; spectators last)
         for (Object[] p : new Object[][] {{"Watcher", 9, net.minecraft.world.WorldSettings.GameType.SPECTATOR, null},
                 {"Bob", 80, s, null}, {"Tester", 25, s, null}, {"Alice", 40, s, "§6Alice the Great"}}) {
             java.util.UUID id = java.util.UUID.nameUUIDFromBytes(((String) p[0]).getBytes());
+            for (net.minecraft.entity.player.EntityPlayer e : theWorld.playerEntities)   // the same players as in the world
+                if (e.getGameProfile().getName().equals(p[0])) id = e.getUniqueID();
             netHandler.playerInfoMap.put(id, new net.minecraft.client.network.NetworkPlayerInfo(new com.mojang.authlib.GameProfile(id, (String) p[0]),
                     (Integer) p[1], (net.minecraft.world.WorldSettings.GameType) p[2],
                     p[3] == null ? null : new net.minecraft.util.ChatComponentText((String) p[3])));
