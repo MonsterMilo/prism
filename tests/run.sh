@@ -228,11 +228,11 @@ touch "$W/net/connect"   # leave a connection open for the re-inject check at th
 wait_for "$W/out.txt" "GAME connected"
 
 # hot reload: replace the jar with a new version (different properties -> different file)
-mkdir -p "$W/p2"; (cd "$W/p2" && unzip -q "$W/home/plugins/example.jar" && sed -i 's/version=1.1.0/version=1.1.1/' plugin.properties && jar cf "$W/example2.jar" .)
+mkdir -p "$W/p2"; (cd "$W/p2" && unzip -q "$W/home/plugins/example.jar" && sed -i 's/version=1.2.0/version=1.2.1/' plugin.properties && jar cf "$W/example2.jar" .)
 cp "$W/example2.jar" "$W/home/plugins/example.jar"
-wait_for "$W/home/logs/prism.log" "enabled Example 1.1.1"
+wait_for "$W/home/logs/prism.log" "enabled Example 1.2.1"
 wait_for "$W/out.txt" "§fReloaded Example"
-grep -q "disabled Example 1.1.0" "$W/home/logs/prism.log" || fail "old version not disabled"
+grep -q "disabled Example 1.2.0" "$W/home/logs/prism.log" || fail "old version not disabled"
 grep -q "is already" "$W/home/logs/prism.log" && fail "a reloaded plugin's old commands were left registered"
 echo "ok  hot reload"
 
@@ -243,7 +243,7 @@ echo "ok  broken plugin reported"
 rm "$W/home/plugins/broken.jar"
 
 rm "$W/home/plugins/example.jar" "$W/home/plugins/hooktest.jar"
-wait_for "$W/home/logs/prism.log" "disabled Example 1.1.1"
+wait_for "$W/home/logs/prism.log" "disabled Example 1.2.1"
 echo "ok  plugin removed"
 
 flag bind 157   # leave the menu open: unloading must close it

@@ -10,7 +10,7 @@ static CORE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/core.bin"));
 
 /// Writes a file by writing a temporary file next to it and renaming it over, so a reader never
 /// sees half a file.
-fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".app-tmp");
     let tmp = PathBuf::from(tmp);
@@ -163,7 +163,12 @@ pub struct PluginFile {
 
 fn read_properties(jar: &Path) -> Result<Vec<(String, String)>, String> {
     let f = fs::File::open(jar).map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipArchive::new(f).map_err(|_| "not a valid jar".to_string())?;
+    jar_properties(f)
+}
+
+/// plugin.properties of a jar (a file or bytes in memory).
+pub fn jar_properties(jar: impl Read + std::io::Seek) -> Result<Vec<(String, String)>, String> {
+    let mut zip = zip::ZipArchive::new(jar).map_err(|_| "not a valid jar".to_string())?;
     let mut entry = zip
         .by_name("plugin.properties")
         .map_err(|_| "no plugin.properties".to_string())?;

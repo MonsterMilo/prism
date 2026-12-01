@@ -79,7 +79,8 @@ public class ExamplePlugin implements Plugin {
                 .usage("[name]")
                 .executes(call -> {
                     String name = call.args().isEmpty() ? "you" : call.rawArgs();
-                    call.reply("Hello, " + name + "! " + messages + " chat messages in " + (ticks / 20) + "s.");
+                    call.reply("Hello, " + name + "! " + messages + " chat messages in " + (ticks / 20) + "s. (Example "
+                            + ctx.info().version() + ")");
                 })
                 .build());
         ctx.commands().register("nearby", "Lists the players near you", call -> {

@@ -24,6 +24,9 @@ An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running g
 The app checks for new versions and shows **Update** when one is out; one click installs it and
 restarts the app. A game still running the older Prism shows **Reload**.
 
+Plugins → **Browse** lists the plugins approved on the [website](https://monstermilo.github.io/bedwars-frontend/plugins.html):
+install, update or remove them in one click. Each download must match the jar approved there.
+
 Everything lives in `%APPDATA%\Prism`: `plugins\`, `config\` (settings), `data\`, `logs\prism.log`.
 
 ## Writing a plugin

@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.12.0
+- Plugin manager in the app: Plugins → **Browse** lists the plugins approved on the website; install, update or remove them in one click
+- Installed plugins show "Update to …" when the website has a newer version
+- Every download must match the exact jar approved on the website
+- Example plugin 1.2.0: `/example` also says its version
+
 ## 0.11.1
 - Finds the game's class loader the exact way first (from the loaded Minecraft class), and logs how
 - The app logs the games it sees and what it injects to `logs\app.log`

@@ -43,6 +43,12 @@ Prism.exe (Rust)                     the game (javaw.exe)
   takes its place, and the app restarts; the next start deletes the `.old`. The agent and core are
   inside the exe, so this updates everything. A game keeps the build it loaded (its DLL name says
   which); the app offers **Reload** (unload, then inject the new build).
+- **Plugin catalog** (`app/src/catalog.rs`): the website's plugins page is the catalog. Submitting
+  a release there checks it holds one plugin jar; approving it pins that jar's URL, size and SHA-256,
+  and a plugin id stays with the repo it was first approved from. The app reads
+  `/site/plugins/catalog` (newest approved version of each plugin), downloads only from that
+  plugin's GitHub releases, checks size, hash and the jar's own id, then writes it atomically into
+  `plugins\` (over the file that held the plugin, when updating). The core's hot reload does the rest.
 - **Releases**: CI publishes `v<version>` from `main` when that release doesn't exist yet, with
   the version's `CHANGELOG.md` section as notes (shown in the app as "What's new").
 
