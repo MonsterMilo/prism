@@ -25,10 +25,11 @@ pub fn agent_build(module: &str) -> Option<String> {
 }
 
 impl GameProcess {
-    /// Lunar 1.8.9 (what auto-inject targets).
-    pub fn is_lunar_189(&self) -> bool {
+    /// A 1.8.9 client (what auto-inject targets): Lunar ("Lunar Client 1.8.9 (...)"), or vanilla
+    /// and Forge ("Minecraft 1.8.9").
+    pub fn is_189(&self) -> bool {
         let t = self.title.to_lowercase();
-        t.contains("lunar") && t.contains("1.8.9")
+        t.contains("1.8.9") && (t.contains("lunar") || t.contains("minecraft"))
     }
 }
 
@@ -54,6 +55,16 @@ pub fn request_unload(bin_dir: &Path, pid: u32) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn is_189() {
+        let g = |title: &str| super::GameProcess { pid: 1, title: title.into(), injected: false, build: None, exe: None };
+        assert!(g("Lunar Client 1.8.9 (v2.18.3-2451)").is_189());
+        assert!(g("Minecraft 1.8.9").is_189());
+        assert!(!g("Lunar Client 1.21.4").is_189());
+        assert!(!g("Minecraft 1.20.1").is_189());
+        assert!(!g("Some app 1.8.9").is_189());
+    }
+
     #[test]
     fn agent_build() {
         assert_eq!(super::agent_build("prism_agent-0123abcd4567.dll").as_deref(), Some("0123abcd4567"));

@@ -6,6 +6,7 @@ import java.lang.reflect.Method;
 
 import prism.api.Draw;
 import prism.api.Logger;
+import prism.core.game.Remap;
 
 /** Draw through the game's FontRenderer and Gui.drawRect, found by MCP or SRG names. */
 final class DrawImpl implements Draw {
@@ -23,25 +24,28 @@ final class DrawImpl implements Draw {
         this.loader = loader;
     }
 
-    private boolean srg() { return "srg".equals(mappings); }
+    private String n(String mcp, String srg) { return Remap.member(mappings, mcp, srg); }
+
+    private Class<?> game(String mcpClass) throws ClassNotFoundException {
+        return Class.forName(Remap.cls(mappings, mcpClass), false, loader);
+    }
 
     private synchronized boolean resolve() {
         if (resolved || broken) return resolved;
         try {
-            if ("notch".equals(mappings)) throw new UnsupportedOperationException("vanilla names not supported yet");
             Class<?> mc = ClientThread.minecraftClass();
-            fontField = mc.getDeclaredField(srg() ? "field_71466_p" : "fontRendererObj");
+            fontField = mc.getDeclaredField(n("fontRendererObj", "field_71466_p"));
             fontField.setAccessible(true);
             Class<?> fr = fontField.getType();
-            drawText = fr.getMethod(srg() ? "func_175063_a" : "drawStringWithShadow", String.class, float.class, float.class, int.class);
-            textWidth = fr.getMethod(srg() ? "func_78256_a" : "getStringWidth", String.class);
-            fontHeight = fr.getField(srg() ? "field_78288_b" : "FONT_HEIGHT");
-            Class<?> gui = Class.forName("net.minecraft.client.gui.Gui", false, loader);
-            drawRect = gui.getMethod(srg() ? "func_73734_a" : "drawRect", int.class, int.class, int.class, int.class, int.class);
-            Class<?> sr = Class.forName("net.minecraft.client.gui.ScaledResolution", false, loader);
+            drawText = fr.getMethod(n("drawStringWithShadow", "func_175063_a"), String.class, float.class, float.class, int.class);
+            textWidth = fr.getMethod(n("getStringWidth", "func_78256_a"), String.class);
+            fontHeight = fr.getField(n("FONT_HEIGHT", "field_78288_b"));
+            Class<?> gui = game("net.minecraft.client.gui.Gui");
+            drawRect = gui.getMethod(n("drawRect", "func_73734_a"), int.class, int.class, int.class, int.class, int.class);
+            Class<?> sr = game("net.minecraft.client.gui.ScaledResolution");
             scaled = sr.getConstructor(mc);
-            scaledW = sr.getMethod(srg() ? "func_78326_a" : "getScaledWidth");
-            scaledH = sr.getMethod(srg() ? "func_78328_b" : "getScaledHeight");
+            scaledW = sr.getMethod(n("getScaledWidth", "func_78326_a"));
+            scaledH = sr.getMethod(n("getScaledHeight", "func_78328_b"));
             resolved = true;
         } catch (Throwable t) {
             broken = true;

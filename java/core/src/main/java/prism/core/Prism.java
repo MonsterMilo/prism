@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.13.1";
+    public static final String VERSION = "0.14.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -62,7 +62,7 @@ public final class Prism {
             Bus b = bus;
             connections = new Connections(new Connections.Poster() {
                 public <E> E post(E event) { return b.post(event); }
-            }, CoreLog.forSource("network"));
+            }, CoreLog.forSource("network"), mappings);
             Connections conns = connections;
             CommandRegistry commands = new CommandRegistry(game);
             ChatService chat = new ChatService(mappings, minecraft.getClassLoader(), bus, commands);

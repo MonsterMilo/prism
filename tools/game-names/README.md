@@ -14,3 +14,12 @@ MCP (Lunar), SRG (Forge) and vanilla's obfuscated names. `names.txt` lists them 
    `java -cp java/core/build/libs/prism-core.jar tools/game-names/VanillaCheck.java client.jar libs <stable dir> <srg dir>`
 
 Run them from the repository root.
+
+## Hooks, chat, menu and drawing on vanilla
+
+The core names the members and classes it uses by their SRG and MCP names. `vanilla.py` finds them in
+the core's sources and writes their vanilla names to `java/core/src/main/java/prism/core/game/Vanilla.java`:
+
+    python3 tools/game-names/vanilla.py <srg dir>
+
+Run it whenever the core starts using a new game member or class.

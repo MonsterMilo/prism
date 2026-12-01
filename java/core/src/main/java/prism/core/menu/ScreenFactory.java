@@ -8,28 +8,31 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
+import prism.core.game.Remap;
+
 /**
  * Makes Prism's screen class at runtime: a subclass of Minecraft's GuiScreen whose methods call
  * {@link MenuBridge}. Generated (not compiled) because Prism isn't built against Minecraft, and
  * defined in a child of the core's class loader so it can see both the game and the bridge.
  */
 final class ScreenFactory {
-    private static final String SCREEN = "net/minecraft/client/gui/GuiScreen";
+    private final String SCREEN;   // GuiScreen, as this client names it
     private static final String NAME = "prism/core/menu/PrismScreen";
     private static final String BRIDGE = "prism/core/menu/MenuBridge";
 
-    private final boolean srg;
+    private final String mappings;
     private final Class<?> minecraftClass;
     private Constructor<?> ctor;
     private Method display;
     private Field current;
 
     ScreenFactory(String mappings, Class<?> minecraftClass) {
-        this.srg = "srg".equals(mappings);
+        this.mappings = mappings;
+        this.SCREEN = Remap.cls(mappings, "net/minecraft/client/gui/GuiScreen");
         this.minecraftClass = minecraftClass;
     }
 
-    private String n(String mcp, String srgName) { return srg ? srgName : mcp; }
+    private String n(String mcp, String srg) { return Remap.member(mappings, mcp, srg); }
 
     /** Builds the class and finds displayGuiScreen; throws if this client doesn't have them. */
     synchronized void init() throws Exception {

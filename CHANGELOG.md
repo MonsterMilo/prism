@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.14.0
+- Works on **vanilla** and **Forge** 1.8.9 too, not just Lunar: hooks, chat, commands, the menu and plugins
+- Auto-inject picks up any 1.8.9 game (Lunar, Forge or vanilla)
+- Packet names are the same on every client (`S02PacketChat` on vanilla too)
+- A plugin built for a newer Java than the game runs says so in chat
+
 ## 0.13.1
 - Smoother rounded corners and borders in the menu, especially at large GUI scales
 

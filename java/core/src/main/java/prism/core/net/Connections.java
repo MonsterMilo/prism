@@ -35,7 +35,13 @@ public final class Connections implements Network {
     private volatile PacketHandler currentHandler;
     private volatile boolean stopped;
 
-    public Connections(Poster bus, Logger log) {
+    /** The client's names for the classes found by type (vanilla's are obfuscated). */
+    private final String netHandlerName, managerName, directionName;
+
+    public Connections(Poster bus, Logger log, String mappings) {
+        this.netHandlerName = prism.core.game.Remap.simple(mappings, "NetHandlerPlayClient");
+        this.managerName = prism.core.game.Remap.simple(mappings, "NetworkManager");
+        this.directionName = prism.core.game.Remap.simple(mappings, "EnumPacketDirection");
         this.bus = bus;
         this.log = log;
     }
@@ -52,8 +58,8 @@ public final class Connections implements Network {
     /** The connection that's open right now (Prism injected while in a game). */
     public void attachCurrent(Object minecraft) {
         try {
-            Object netHandler = call(minecraft, "NetHandlerPlayClient");
-            Object manager = netHandler == null ? null : call(netHandler, "NetworkManager");
+            Object netHandler = call(minecraft, netHandlerName);
+            Object manager = netHandler == null ? null : call(netHandler, managerName);
             if (manager == null || !isClientSide(manager)) return;
             for (Field f : allFields(manager.getClass())) {
                 if (Channel.class.isAssignableFrom(f.getType())) {
@@ -182,10 +188,10 @@ public final class Connections implements Network {
     }
 
     /** The client's NetworkManager has direction CLIENTBOUND (it receives clientbound packets). */
-    private static boolean isClientSide(Object manager) {
+    private boolean isClientSide(Object manager) {
         try {
             for (Field f : allFields(manager.getClass())) {
-                if (f.getType().isEnum() && f.getType().getSimpleName().equals("EnumPacketDirection")) {
+                if (f.getType().isEnum() && f.getType().getSimpleName().equals(directionName)) {
                     f.setAccessible(true);
                     Object v = f.get(manager);
                     return v != null && ((Enum<?>) v).name().equals("CLIENTBOUND");
