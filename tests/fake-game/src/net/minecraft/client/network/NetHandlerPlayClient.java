@@ -6,6 +6,8 @@ public class NetHandlerPlayClient {
     private final NetworkManager manager;
     public NetHandlerPlayClient(NetworkManager manager) { this.manager = manager; }
     public NetworkManager getNetworkManager() { return manager; }
+    public final java.util.Map<java.util.UUID, NetworkPlayerInfo> playerInfoMap = new java.util.LinkedHashMap<>();
+    public java.util.Collection<NetworkPlayerInfo> getPlayerInfoMap() { return playerInfoMap.values(); }
 
     /** Like Minecraft's: called on the network thread first, which only re-queues it on the client thread. */
     public void handleChat(final S02PacketChat p) {

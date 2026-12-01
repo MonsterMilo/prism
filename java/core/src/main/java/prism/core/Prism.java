@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.7.0";
+    public static final String VERSION = "0.8.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     private static Bus bus;

@@ -1,0 +1,89 @@
+# Game members Prism reads, by their MCP names (Lunar). gen.py adds the Forge (SRG) and vanilla names.
+# C <class>   F <class> <field>   M <class> <method> [descriptor, when the name is overloaded]
+C net/minecraft/client/Minecraft
+F net/minecraft/client/Minecraft thePlayer
+F net/minecraft/client/Minecraft theWorld
+F net/minecraft/client/Minecraft playerController
+C net/minecraft/client/multiplayer/PlayerControllerMP
+M net/minecraft/client/multiplayer/PlayerControllerMP getCurrentGameType
+C net/minecraft/client/entity/EntityPlayerSP
+F net/minecraft/client/entity/EntityPlayerSP sendQueue
+C net/minecraft/entity/Entity
+F net/minecraft/entity/Entity posX
+F net/minecraft/entity/Entity posY
+F net/minecraft/entity/Entity posZ
+F net/minecraft/entity/Entity rotationYaw
+F net/minecraft/entity/Entity rotationPitch
+F net/minecraft/entity/Entity onGround
+M net/minecraft/entity/Entity getEntityId
+M net/minecraft/entity/Entity getUniqueID
+M net/minecraft/entity/Entity isSneaking
+M net/minecraft/entity/Entity isSprinting
+M net/minecraft/entity/Entity isInvisible
+C net/minecraft/entity/EntityLivingBase
+M net/minecraft/entity/EntityLivingBase getHealth
+M net/minecraft/entity/EntityLivingBase getMaxHealth
+M net/minecraft/entity/EntityLivingBase getAbsorptionAmount
+M net/minecraft/entity/EntityLivingBase getHeldItem
+C net/minecraft/entity/player/EntityPlayer
+F net/minecraft/entity/player/EntityPlayer inventory
+F net/minecraft/entity/player/EntityPlayer experienceLevel
+M net/minecraft/entity/player/EntityPlayer getGameProfile
+M net/minecraft/entity/player/EntityPlayer getFoodStats
+C net/minecraft/entity/player/InventoryPlayer
+F net/minecraft/entity/player/InventoryPlayer mainInventory
+F net/minecraft/entity/player/InventoryPlayer armorInventory
+F net/minecraft/entity/player/InventoryPlayer currentItem
+C net/minecraft/util/FoodStats
+M net/minecraft/util/FoodStats getFoodLevel
+M net/minecraft/util/FoodStats getSaturationLevel
+C net/minecraft/world/World
+F net/minecraft/world/World playerEntities
+F net/minecraft/world/World provider
+M net/minecraft/world/World getWorldTime
+M net/minecraft/world/World getScoreboard
+C net/minecraft/world/WorldProvider
+M net/minecraft/world/WorldProvider getDimensionId
+C net/minecraft/world/WorldSettings$GameType
+M net/minecraft/world/WorldSettings$GameType getID
+C net/minecraft/scoreboard/Scoreboard
+M net/minecraft/scoreboard/Scoreboard getObjectiveInDisplaySlot
+M net/minecraft/scoreboard/Scoreboard getSortedScores
+M net/minecraft/scoreboard/Scoreboard getPlayersTeam
+C net/minecraft/scoreboard/ScoreObjective
+M net/minecraft/scoreboard/ScoreObjective getDisplayName
+C net/minecraft/scoreboard/Score
+M net/minecraft/scoreboard/Score getPlayerName
+M net/minecraft/scoreboard/Score getScorePoints
+C net/minecraft/scoreboard/ScorePlayerTeam
+M net/minecraft/scoreboard/ScorePlayerTeam getRegisteredName
+M net/minecraft/scoreboard/ScorePlayerTeam getColorPrefix
+M net/minecraft/scoreboard/ScorePlayerTeam getColorSuffix
+C net/minecraft/client/network/NetHandlerPlayClient
+M net/minecraft/client/network/NetHandlerPlayClient getPlayerInfoMap
+C net/minecraft/client/network/NetworkPlayerInfo
+M net/minecraft/client/network/NetworkPlayerInfo getGameProfile
+M net/minecraft/client/network/NetworkPlayerInfo getResponseTime
+M net/minecraft/client/network/NetworkPlayerInfo getGameType
+M net/minecraft/client/network/NetworkPlayerInfo getDisplayName
+M net/minecraft/client/network/NetworkPlayerInfo getPlayerTeam
+C net/minecraft/util/IChatComponent
+M net/minecraft/util/IChatComponent getFormattedText
+M net/minecraft/util/IChatComponent getUnformattedText
+C net/minecraft/item/ItemStack
+F net/minecraft/item/ItemStack stackSize
+M net/minecraft/item/ItemStack getItem
+M net/minecraft/item/ItemStack getMetadata
+M net/minecraft/item/ItemStack getDisplayName
+M net/minecraft/item/ItemStack isItemEnchanted
+M net/minecraft/item/ItemStack getTagCompound
+C net/minecraft/item/Item
+F net/minecraft/item/Item itemRegistry
+C net/minecraft/util/RegistryNamespaced
+M net/minecraft/util/RegistryNamespaced getNameForObject
+C net/minecraft/nbt/NBTTagCompound
+M net/minecraft/nbt/NBTTagCompound getCompoundTag
+M net/minecraft/nbt/NBTTagCompound getTagList
+C net/minecraft/nbt/NBTTagList
+M net/minecraft/nbt/NBTTagList tagCount
+M net/minecraft/nbt/NBTTagList getStringTagAt

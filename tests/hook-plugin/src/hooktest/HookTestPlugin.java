@@ -80,6 +80,40 @@ public class HookTestPlugin implements Plugin {
                 }).build());
         ctx.commands().register("fail", "Always fails", call -> { throw new RuntimeException("boom"); });
         ctx.commands().register("relay", "Sends /hello raw to the server", call -> ctx.game().sendChat("/hello raw"));
+        ctx.commands().register("gamedata", "Logs what the game data API sees", call -> {
+            prism.api.game.LocalPlayer me = ctx.game().player();
+            ctx.log().info("data me " + (me == null ? "null" : me.name() + " " + me.uuid() + " at " + me.x() + "," + me.y() + "," + me.z()
+                    + " health=" + me.health() + "/" + me.maxHealth() + " food=" + me.food() + " xp=" + me.xpLevel()
+                    + " slot=" + me.hotbarSlot() + " mode=" + me.gameMode() + " held=" + me.heldItem() + " team=" + team(me.team())));
+            prism.api.game.World w = ctx.game().world();
+            if (w != null) {
+                ctx.log().info("data world dim=" + w.dimension() + " time=" + w.time() + " players=" + w.players().size());
+                for (prism.api.game.Player p : w.players()) {
+                    ctx.log().info("data player " + p.name() + " team=" + team(p.team()) + " sneaking=" + p.sneaking()
+                            + " health=" + p.health() + " held=" + p.heldItem() + " armor=" + p.armor()
+                            + String.format(" dist=%.1f", p.distanceTo(me)));
+                }
+                prism.api.game.Player alice = w.player("alice");
+                if (alice != null && alice.heldItem() != null) {
+                    prism.api.game.Item i = alice.heldItem();
+                    ctx.log().info("data item " + i.id() + " name=" + i.name() + " enchanted=" + i.enchanted() + " lore=" + i.lore());
+                }
+            }
+            StringBuilder tab = new StringBuilder();
+            for (prism.api.game.TabEntry t : ctx.game().tabList()) tab.append(t.displayName()).append(' ').append(t.ping()).append(" | ");
+            ctx.log().info("data tab " + tab);
+            prism.api.game.Sidebar side = ctx.game().sidebar();
+            ctx.log().info("data sidebar " + (side == null ? "null" : side.title() + " " + side.lines()));
+            Thread other = new Thread(() -> {
+                try {
+                    ctx.game().player();
+                    ctx.log().info("data off-thread allowed");
+                } catch (IllegalStateException ex) {
+                    ctx.log().info("data off-thread refused");
+                }
+            });
+            other.start();
+        });
         ctx.events().on(ChatSendEvent.class, e -> {
             ctx.log().info("chat send " + e.message());
             if (e.message().equals("censor me")) e.setMessage("censored");
@@ -103,6 +137,8 @@ public class HookTestPlugin implements Plugin {
                 + " flag=" + flag.get() + " name=" + name.get() + " bind=" + bind.get() + " color=" + Integer.toHexString(color.get()));
         ctx.scheduler().every(1000, () -> ctx.log().info("counts tick=" + ticks + " overlay=" + overlays + " world=" + worlds));
     }
+
+    private static String team(prism.api.game.Team t) { return t == null ? "none" : t.name() + "/" + t.color(); }
 
     private static String text(Object packet, String getter) {
         try {

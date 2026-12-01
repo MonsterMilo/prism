@@ -23,7 +23,7 @@ NETTY="$W/netty.jar"
 CACHED=$(find "$HOME/.gradle/caches/modules-2" -name 'netty-all-4.0.23.Final.jar' 2>/dev/null | head -1)
 if [ -n "$CACHED" ]; then cp "$CACHED" "$NETTY"
 else curl -sSfL --retry 4 --retry-all-errors -o "$NETTY" https://repo1.maven.org/maven2/io/netty/netty-all/4.0.23.Final/netty-all-4.0.23.Final.jar; fi
-javac -d "$W/classes/game" -cp "$NETTY" $(find "$SRC/net" "$SRC/org" -name '*.java')
+javac -d "$W/classes/game" -cp "$NETTY" $(find "$SRC/net" "$SRC/org" "$SRC/com" -name '*.java')
 (cd "$W/classes/game" && jar cf "$W/game.jar" .)
 javac -d "$W/classes/launcher" "$SRC/launcher/Launcher.java"
 cp "$ROOT/java/core/build/libs/prism-core.jar" "$W/home/bin/prism-core.jar"
@@ -109,6 +109,20 @@ grep -q "buy spam" "$O" && fail "cancelled chat was shown"
 grep -q "GAME CHAT 0 §breplaced" "$O" || fail "replaced chat not shown"
 grep -q "chat recv ACTION_BAR action" "$L" || fail "no action bar event"
 echo "ok  chat events (receive/send, cancel, replace), commands, aliases, usage, errors, sendChat"
+say "/gamedata"
+wait_for "$L" "data off-thread"
+grep -q "data off-thread refused" "$L" || fail "game data was read off the client thread"
+grep -q "data me Tester 00000000-0000-0000-0000-000000000001 at 1.5,64.0,-2.5 health=18.0/20.0 food=17 xp=7 slot=2 mode=SURVIVAL held=1x minecraft:stone_sword stone sword team=Red/c" "$L" || fail "wrong local player"
+grep -q "data world dim=0 time=6000 players=3" "$L" || fail "wrong world"
+grep -q "data player Alice team=Red/c sneaking=true health=20.0 held=1x minecraft:diamond_sword Blade armor=\[1x minecraft:leather_helmet leather helmet, null, null, 1x minecraft:iron_boots iron boots\] dist=5.0" "$L" || fail "wrong other player"
+grep -q "data player Bob team=Blue/9 sneaking=false health=6.0 held=null" "$L" || fail "wrong second player"
+grep -q "data item minecraft:diamond_sword name=§bBlade enchanted=true lore=\[§7Sharp, §7Shiny\]" "$L" || fail "wrong item"
+grep -q "data tab §9§lB §9Bob §7\[1\] 80 | §6Alice the Great 40 | §c§lR §cTester 25 | Watcher 9 | " "$L" || fail "wrong tab list"
+grep -q "data sidebar §e§lBED WARS \[§7Map: Lighthouse, §fDiamonds, §c§lR §cTester\]" "$L" || fail "wrong sidebar"
+say "/nearby"   # the example plugin, sorted by distance, in team colours
+wait_for "$O" "§cAlice §75 blocks, 20 hp"
+wait_for "$O" "§9Bob §729 blocks, 6 hp"
+echo "ok  game data: you, players, items, tab list order, sidebar, client thread only, example /nearby"
 
 # settings
 C="$W/home/config"

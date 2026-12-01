@@ -1,0 +1,212 @@
+package prism.core.game;
+
+import java.lang.reflect.Array;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+import prism.api.Logger;
+import prism.api.game.GameMode;
+import prism.api.game.Item;
+import prism.api.game.LocalPlayer;
+import prism.api.game.Player;
+import prism.api.game.Sidebar;
+import prism.api.game.TabEntry;
+import prism.api.game.Team;
+import prism.api.game.World;
+import prism.core.game.Snapshots.ItemSnap;
+import prism.core.game.Snapshots.LocalSnap;
+import prism.core.game.Snapshots.PlayerSnap;
+import prism.core.game.Snapshots.SidebarSnap;
+import prism.core.game.Snapshots.TabSnap;
+import prism.core.game.Snapshots.TeamSnap;
+import prism.core.game.Snapshots.WorldSnap;
+
+/**
+ * Reads the game's state into snapshots for plugins. Client thread only (the caller checks).
+ * If something can't be read on this client, it's logged once and that part returns null or empty.
+ */
+public final class GameData {
+    private final Mapped m;
+    private final Supplier<Object> minecraft;
+    private final Logger log;
+    private final java.util.Set<String> failed = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    public GameData(String mappings, ClassLoader loader, Supplier<Object> minecraft, Logger log) {
+        this.m = new Mapped(mappings, loader);
+        this.minecraft = minecraft;
+        this.log = log;
+    }
+
+    public LocalPlayer player() {
+        return safe("player", null, () -> {
+            Object mc = minecraft.get();
+            Object p = m.get("Minecraft#thePlayer", mc);
+            Object world = m.get("Minecraft#theWorld", mc);
+            if (p == null || world == null) return null;
+            LocalSnap s = new LocalSnap();
+            fill(s, p, m.call("World#getScoreboard", world));
+            s.maxHealth = (Float) m.call("EntityLivingBase#getMaxHealth", p);
+            s.absorption = (Float) m.call("EntityLivingBase#getAbsorptionAmount", p);
+            Object food = m.call("EntityPlayer#getFoodStats", p);
+            s.food = (Integer) m.call("FoodStats#getFoodLevel", food);
+            s.saturation = (Float) m.call("FoodStats#getSaturationLevel", food);
+            s.xpLevel = (Integer) m.get("EntityPlayer#experienceLevel", p);
+            s.hotbarSlot = (Integer) m.get("InventoryPlayer#currentItem", m.get("EntityPlayer#inventory", p));
+            s.gameMode = mode(m.call("PlayerControllerMP#getCurrentGameType", m.get("Minecraft#playerController", mc)));
+            return s;
+        });
+    }
+
+    public World world() {
+        return safe("world", null, () -> {
+            Object world = m.get("Minecraft#theWorld", minecraft.get());
+            if (world == null) return null;
+            Object scoreboard = m.call("World#getScoreboard", world);
+            List<Player> players = new ArrayList<>();
+            for (Object e : ((List<?>) m.get("World#playerEntities", world)).toArray()) {
+                PlayerSnap s = new PlayerSnap();
+                fill(s, e, scoreboard);
+                players.add(s);
+            }
+            Object provider = m.get("World#provider", world);
+            int dimension = provider == null ? 0 : (Integer) m.call("WorldProvider#getDimensionId", provider);
+            return new WorldSnap(players, dimension, (Long) m.call("World#getWorldTime", world));
+        });
+    }
+
+    /** Sorted like the game's tab list: spectators last, then by team name, then by name; at most 80. */
+    public List<TabEntry> tabList() {
+        return safe("tab list", Collections.<TabEntry>emptyList(), () -> {
+            Object p = m.get("Minecraft#thePlayer", minecraft.get());
+            Object net = m.get("EntityPlayerSP#sendQueue", p);
+            if (net == null) return Collections.<TabEntry>emptyList();
+            List<TabSnap> out = new ArrayList<>();
+            for (Object info : ((Collection<?>) m.call("NetHandlerPlayClient#getPlayerInfoMap", net)).toArray()) {
+                Object profile = m.call("NetworkPlayerInfo#getGameProfile", info);
+                String name = profileName(profile);
+                Team team = team(m.call("NetworkPlayerInfo#getPlayerTeam", info));
+                Object display = m.call("NetworkPlayerInfo#getDisplayName", info);
+                String shown = display != null ? (String) m.call("IChatComponent#getFormattedText", display)
+                        : team == null ? name : team.prefix() + name + team.suffix();
+                out.add(new TabSnap(name, profileId(profile), shown,
+                        (Integer) m.call("NetworkPlayerInfo#getResponseTime", info),
+                        mode(m.call("NetworkPlayerInfo#getGameType", info)), team));
+            }
+            out.sort((a, b) -> {
+                int c = Boolean.compare(a.gameMode == GameMode.SPECTATOR, b.gameMode == GameMode.SPECTATOR);
+                if (c == 0) c = (a.team == null ? "" : a.team.name()).compareTo(b.team == null ? "" : b.team.name());
+                return c != 0 ? c : a.name.compareTo(b.name);
+            });
+            return Collections.<TabEntry>unmodifiableList(new ArrayList<>(out.subList(0, Math.min(80, out.size()))));
+        });
+    }
+
+    /** Like the game draws it: the 15 highest scores, highest first, hidden "#" entries left out. */
+    public Sidebar sidebar() {
+        return safe("sidebar", null, () -> {
+            Object world = m.get("Minecraft#theWorld", minecraft.get());
+            Object scoreboard = m.call("World#getScoreboard", world);
+            Object objective = m.call("Scoreboard#getObjectiveInDisplaySlot", scoreboard, 1);
+            if (objective == null) return null;
+            List<String> names = new ArrayList<>();
+            for (Object score : ((Collection<?>) m.call("Scoreboard#getSortedScores", scoreboard, objective)).toArray()) {
+                String n = (String) m.call("Score#getPlayerName", score);
+                if (n != null && !n.startsWith("#")) names.add(n);
+            }
+            List<String> lines = new ArrayList<>();
+            for (int i = names.size() - 1; i >= Math.max(0, names.size() - 15); i--) {
+                String n = names.get(i);
+                Object t = m.call("Scoreboard#getPlayersTeam", scoreboard, n);
+                lines.add(t == null ? n : str(m.call("ScorePlayerTeam#getColorPrefix", t)) + n
+                        + str(m.call("ScorePlayerTeam#getColorSuffix", t)));
+            }
+            return new SidebarSnap((String) m.call("ScoreObjective#getDisplayName", objective), lines);
+        });
+    }
+
+    // ------------------------------------------------------------------ pieces
+
+    private void fill(PlayerSnap s, Object e, Object scoreboard) {
+        Object profile = m.call("EntityPlayer#getGameProfile", e);
+        s.name = profileName(profile);
+        s.uuid = (UUID) m.call("Entity#getUniqueID", e);
+        s.entityId = (Integer) m.call("Entity#getEntityId", e);
+        s.x = (Double) m.get("Entity#posX", e);
+        s.y = (Double) m.get("Entity#posY", e);
+        s.z = (Double) m.get("Entity#posZ", e);
+        s.yaw = (Float) m.get("Entity#rotationYaw", e);
+        s.pitch = (Float) m.get("Entity#rotationPitch", e);
+        s.onGround = (Boolean) m.get("Entity#onGround", e);
+        s.health = (Float) m.call("EntityLivingBase#getHealth", e);
+        s.sneaking = (Boolean) m.call("Entity#isSneaking", e);
+        s.sprinting = (Boolean) m.call("Entity#isSprinting", e);
+        s.invisible = (Boolean) m.call("Entity#isInvisible", e);
+        s.heldItem = item(m.call("EntityLivingBase#getHeldItem", e));
+        Object armor = m.get("InventoryPlayer#armorInventory", m.get("EntityPlayer#inventory", e));
+        Item[] a = new Item[4];   // the game keeps boots first
+        for (int i = 0; armor != null && i < 4 && i < Array.getLength(armor); i++) a[3 - i] = item(Array.get(armor, i));
+        s.armor = Collections.unmodifiableList(Arrays.asList(a));
+        s.team = scoreboard == null || s.name == null ? null : team(m.call("Scoreboard#getPlayersTeam", scoreboard, s.name));
+    }
+
+    private Item item(Object stack) {
+        if (stack == null) return null;
+        Object item = m.call("ItemStack#getItem", stack);
+        if (item == null) return null;
+        Object id = m.call("RegistryNamespaced#getNameForObject", m.getStatic("Item#itemRegistry"), item);
+        List<String> lore = new ArrayList<>();
+        Object tag = m.call("ItemStack#getTagCompound", stack);
+        if (tag != null) {
+            Object list = m.call("NBTTagCompound#getTagList", m.call("NBTTagCompound#getCompoundTag", tag, "display"), "Lore", 8);
+            int n = list == null ? 0 : (Integer) m.call("NBTTagList#tagCount", list);
+            for (int i = 0; i < n; i++) lore.add((String) m.call("NBTTagList#getStringTagAt", list, i));
+        }
+        return new ItemSnap(String.valueOf(id), (Integer) m.get("ItemStack#stackSize", stack),
+                (Integer) m.call("ItemStack#getMetadata", stack), (String) m.call("ItemStack#getDisplayName", stack),
+                (Boolean) m.call("ItemStack#isItemEnchanted", stack), lore);
+    }
+
+    private Team team(Object t) {
+        if (t == null) return null;
+        return new TeamSnap((String) m.call("ScorePlayerTeam#getRegisteredName", t),
+                (String) m.call("ScorePlayerTeam#getColorPrefix", t), (String) m.call("ScorePlayerTeam#getColorSuffix", t));
+    }
+
+    private GameMode mode(Object type) {
+        return type == null ? GameMode.UNKNOWN : GameMode.byId((Integer) m.call("WorldSettings.GameType#getID", type));
+    }
+
+    // authlib's GameProfile keeps its names in every client
+    private static String profileName(Object profile) { return (String) profileCall(profile, "getName"); }
+
+    private static UUID profileId(Object profile) { return (UUID) profileCall(profile, "getId"); }
+
+    private static Object profileCall(Object profile, String method) {
+        if (profile == null) return null;
+        try {
+            Method x = profile.getClass().getMethod(method);
+            return x.invoke(profile);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("GameProfile." + method + " failed", e);
+        }
+    }
+
+    private static String str(Object o) { return o == null ? "" : (String) o; }
+
+    private interface Read<T> { T get() throws Exception; }
+
+    private <T> T safe(String what, T fallback, Read<T> read) {
+        try {
+            return read.get();
+        } catch (Throwable t) {
+            if (failed.add(what)) log.error("can't read the " + what + " on this client", t);
+            return fallback;
+        }
+    }
+}

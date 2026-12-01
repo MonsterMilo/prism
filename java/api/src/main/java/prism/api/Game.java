@@ -26,4 +26,20 @@ public interface Game {
 
     /** 2D drawing for RenderOverlayEvent handlers. */
     Draw draw();
+
+    // ------------------------------------------------------------------ game data
+    // Snapshots taken when called. Call these on the client thread (event handlers and scheduler
+    // tasks run there); they throw IllegalStateException on other threads.
+
+    /** You, or null outside a world. */
+    prism.api.game.LocalPlayer player();
+
+    /** The world you're in, or null outside one. */
+    prism.api.game.World world();
+
+    /** The tab list in the order it's shown; empty outside a server. */
+    java.util.List<prism.api.game.TabEntry> tabList();
+
+    /** The scoreboard on the right of the screen, or null if there's none. */
+    prism.api.game.Sidebar sidebar();
 }

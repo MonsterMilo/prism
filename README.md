@@ -32,7 +32,7 @@ name=Example
 version=1.0.0
 main=example.ExamplePlugin
 description=Shows what a plugin can do
-prism=0.6.0
+prism=0.8.0
 ```
 
 `description` is shown in the menu; `prism` is the oldest Prism version the plugin works with.
@@ -67,6 +67,11 @@ commands still reach the server). Use `Command.builder(...)` for aliases and usa
 Settings: toggles, sliders, choices (strings or enums), text, key bindings, colours and buttons,
 grouped in sections. Values are saved per plugin and the player edits them in the in-game menu or the app;
 `setting.get()` always has the current value and `onChange` tells you when it changes.
+
+Game data: `ctx.game().player()` (you: position, health, food, held item, armour, team, game mode),
+`world()` (players nearby), `tabList()` (in the order it's shown, with teams and ping) and `sidebar()`
+(title and lines). Each call returns a snapshot; read them on the client thread (event handlers,
+commands and scheduler tasks run there). `Text.plain(s)` removes `§` colour codes.
 
 Packets: cancel or `replace()` them in the packet events, or use `ctx.network().send(packet)` /
 `receive(packet)` with the game's own packet classes.

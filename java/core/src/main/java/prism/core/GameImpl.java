@@ -20,12 +20,32 @@ final class GameImpl implements Game {
     private boolean resolved, broken;
 
     private final DrawImpl draw;
+    private final prism.core.game.GameData data;
     private volatile ChatService chatService;
 
     GameImpl(String mappings, ClassLoader loader) {
         this.mappings = mappings;
         this.loader = loader;
         this.draw = new DrawImpl(mappings, loader);
+        this.data = new prism.core.game.GameData(mappings, loader, ClientThread::minecraft, log);
+    }
+
+    // ------------------------------------------------------------------ game data
+
+    @Override public prism.api.game.LocalPlayer player() { return onClientThread().player(); }
+
+    @Override public prism.api.game.World world() { return onClientThread().world(); }
+
+    @Override public java.util.List<prism.api.game.TabEntry> tabList() { return onClientThread().tabList(); }
+
+    @Override public prism.api.game.Sidebar sidebar() { return onClientThread().sidebar(); }
+
+    private prism.core.game.GameData onClientThread() {
+        if (ClientThread.clientThreadKnown() && !ClientThread.isClientThread()) {
+            throw new IllegalStateException("game data is read on the client thread: use it in an event handler "
+                    + "or a scheduler task");
+        }
+        return data;
     }
 
     @Override public Draw draw() { return draw; }

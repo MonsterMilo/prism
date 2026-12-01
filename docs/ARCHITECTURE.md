@@ -142,6 +142,18 @@ Prism patches a few game methods to raise its events:
 - Tests: `-Dprism.menu.debug=true` logs every clickable rectangle when the layout changes; `tests/run.sh`
   clicks them in the stand-in game.
 
+## Game data (`prism.core.game`)
+
+- `GameData` reads the game with reflection into immutable snapshots (`prism.api.game`). Members are
+  looked up by key in `Names`, which has each one's MCP (Lunar), SRG (Forge) and vanilla name; methods
+  are matched by name and descriptor, since vanilla reuses short names. Anything that can't be read is
+  logged once and returns null or empty instead of breaking plugins.
+- `Names.java` is generated: list members in `tools/game-names/names.txt` (MCP names) and run
+  `gen.py` with the MCP 1.8.9 mappings. `Verify.java` checks every vanilla name against a real client
+  jar; `VanillaCheck.java` builds a world out of the real vanilla classes and runs `GameData` on it.
+- Snapshots are read on the client thread only (`GameImpl` throws elsewhere), so the game never
+  changes underneath a read.
+
 ## Next steps (not built yet)
 
-- Game data API; then updates, Forge and vanilla testing.
+- More game data: your inventory, all entities, blocks. Then updates, Forge and vanilla testing.

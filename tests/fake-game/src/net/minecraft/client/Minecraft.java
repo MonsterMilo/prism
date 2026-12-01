@@ -67,6 +67,50 @@ public class Minecraft {
     private static int frame;
     private net.minecraft.client.network.NetHandlerPlayClient netHandler;
     public net.minecraft.client.entity.EntityPlayerSP thePlayer;
+    public net.minecraft.world.World theWorld;
+    public net.minecraft.client.multiplayer.PlayerControllerMP playerController;
+
+    /** A Bed Wars-like world: you and two others in teams, a tab list and a sidebar. */
+    private void makeWorld() {
+        theWorld = new net.minecraft.world.World();
+        playerController = new net.minecraft.client.multiplayer.PlayerControllerMP();
+        net.minecraft.scoreboard.Scoreboard sb = theWorld.getScoreboard();
+        sb.teams.put("Tester", new net.minecraft.scoreboard.ScorePlayerTeam("Red", "§c§lR §c", ""));
+        sb.teams.put("Alice", new net.minecraft.scoreboard.ScorePlayerTeam("Red", "§c§lR §c", ""));
+        sb.teams.put("Bob", new net.minecraft.scoreboard.ScorePlayerTeam("Blue", "§9§lB §9", " §7[1]"));
+        thePlayer.posX = 1.5; thePlayer.posY = 64; thePlayer.posZ = -2.5; thePlayer.health = 18; thePlayer.experienceLevel = 7;
+        thePlayer.inventory.currentItem = 2;
+        thePlayer.inventory.mainInventory[2] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item("stone_sword"), 1, 0);
+        net.minecraft.client.entity.EntityOtherPlayerMP alice = new net.minecraft.client.entity.EntityOtherPlayerMP(
+                new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-0000-0000-00000000000a"), "Alice"));
+        alice.posX = 4.5; alice.posY = 64; alice.posZ = 1.5; alice.sneaking = true;
+        alice.inventory.armorInventory[0] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item("iron_boots"), 1, 0);
+        alice.inventory.armorInventory[3] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item("leather_helmet"), 1, 0);
+        alice.inventory.mainInventory[0] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item("diamond_sword"), 1, 0)
+                .withTag(new net.minecraft.nbt.NBTTagCompound().set("ench", "sharpness")
+                        .set("display", new net.minecraft.nbt.NBTTagCompound().set("Name", "§bBlade")
+                                .set("Lore", new net.minecraft.nbt.NBTTagList().add("§7Sharp").add("§7Shiny"))));
+        net.minecraft.client.entity.EntityOtherPlayerMP bob = new net.minecraft.client.entity.EntityOtherPlayerMP(
+                new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-0000-0000-00000000000b"), "Bob"));
+        bob.posX = 30; bob.posY = 70; bob.posZ = 0; bob.health = 6;
+        theWorld.playerEntities.add(thePlayer);
+        theWorld.playerEntities.add(alice);
+        theWorld.playerEntities.add(bob);
+        net.minecraft.world.WorldSettings.GameType s = net.minecraft.world.WorldSettings.GameType.SURVIVAL;
+        // in a jumbled order: Prism sorts it like the game (team, then name; spectators last)
+        for (Object[] p : new Object[][] {{"Watcher", 9, net.minecraft.world.WorldSettings.GameType.SPECTATOR, null},
+                {"Bob", 80, s, null}, {"Tester", 25, s, null}, {"Alice", 40, s, "§6Alice the Great"}}) {
+            java.util.UUID id = java.util.UUID.nameUUIDFromBytes(((String) p[0]).getBytes());
+            netHandler.playerInfoMap.put(id, new net.minecraft.client.network.NetworkPlayerInfo(new com.mojang.authlib.GameProfile(id, (String) p[0]),
+                    (Integer) p[1], (net.minecraft.world.WorldSettings.GameType) p[2],
+                    p[3] == null ? null : new net.minecraft.util.ChatComponentText((String) p[3])));
+        }
+        sb.sidebar = new net.minecraft.scoreboard.ScoreObjective("§e§lBED WARS");
+        sb.scores.put("#hidden", 99);
+        sb.scores.put("Tester", 1);   // shown with its team prefix
+        sb.scores.put("§fDiamonds", 3);
+        sb.scores.put("§7Map: Lighthouse", 5);
+    }
     private Thread mcThread;
 
     public boolean isCallingFromMinecraftThread() { return Thread.currentThread() == mcThread; }
@@ -92,6 +136,7 @@ public class Minecraft {
             channel = connect(nm);
             netHandler = new net.minecraft.client.network.NetHandlerPlayClient(nm);
             thePlayer = new net.minecraft.client.entity.EntityPlayerSP(netHandler);
+            makeWorld();
             // singleplayer-style server side in the same game: Prism must leave it alone
             serverChannel = connect(new net.minecraft.network.NetworkManager(net.minecraft.network.EnumPacketDirection.SERVERBOUND));
             nm.setConnectionState(net.minecraft.network.EnumConnectionState.PLAY);   // logged in
@@ -142,6 +187,7 @@ public class Minecraft {
             try { net.join(); } catch (InterruptedException e) { throw new RuntimeException(e); }
         }
         if (flag("close")) {
+            theWorld = null;
             channel.close();
             serverChannel.close();
         }
