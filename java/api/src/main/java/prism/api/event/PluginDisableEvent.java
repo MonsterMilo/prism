@@ -2,7 +2,7 @@ package prism.api.event;
 
 import prism.api.PluginInfo;
 
-/** Posted before a plugin is disabled. */
+/** Posted before a plugin is disabled, on a Prism thread. */
 public final class PluginDisableEvent {
     private final PluginInfo plugin;
 

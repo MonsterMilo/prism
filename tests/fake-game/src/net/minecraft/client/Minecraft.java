@@ -58,6 +58,7 @@ public class Minecraft {
         String bind = readFlag("bind");    // an LWJGL key code, pressed while playing
         if (bind != null && currentScreen == null) {
             KeyBinding.setKeyBindState(Integer.parseInt(bind.trim()), true);
+            KeyBinding.onTick(Integer.parseInt(bind.trim()));
             KeyBinding.setKeyBindState(Integer.parseInt(bind.trim()), false);
         }
     }
@@ -253,9 +254,13 @@ public class Minecraft {
             if (theMinecraft.currentScreen != null) theMinecraft.currentScreen.drawScreen(200, 120, 0.5f);
             if (new java.io.File(System.getProperty("fake.keys", "/nonexistent")).exists()) {
                 new java.io.File(System.getProperty("fake.keys")).delete();
+                // like Minecraft.runTick: the held state, then a press for isPressed()
                 KeyBinding.setKeyBindState(30, true);    // A
+                KeyBinding.onTick(30);
                 KeyBinding.setKeyBindState(31, true);    // S
+                KeyBinding.onTick(31);
                 KeyBinding.setKeyBindState(-100, true);  // left mouse
+                KeyBinding.onTick(-100);
             }
             Thread.sleep(20);
         }

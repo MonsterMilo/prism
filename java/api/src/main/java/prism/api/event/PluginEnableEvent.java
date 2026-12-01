@@ -2,7 +2,7 @@ package prism.api.event;
 
 import prism.api.PluginInfo;
 
-/** Posted after a plugin was enabled. */
+/** Posted after a plugin was enabled, on a Prism thread. */
 public final class PluginEnableEvent {
     private final PluginInfo plugin;
 

@@ -18,9 +18,11 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.9.0";
+    public static final String VERSION = "0.10.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
+    /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
+    private static final String RUNNING_PROPERTY = "prism.core.running";
     private static Bus bus;
     private static volatile PluginManager plugins;
     private static Hooks hooks;
@@ -39,6 +41,10 @@ public final class Prism {
      */
     public static String start(String home, String mappings, Class<?> minecraft) {
         if (!running.compareAndSet(false, true)) return "already running";
+        if (System.getProperties().putIfAbsent(RUNNING_PROPERTY, VERSION) != null) {
+            running.set(false);
+            return "another Prism (" + System.getProperty(RUNNING_PROPERTY) + ") is already running in this game";
+        }
         try {
             Path dir = Paths.get(home);
             CoreLog.open(dir.resolve("logs"));
@@ -102,6 +108,8 @@ public final class Prism {
             return null;
         } catch (Throwable t) {
             CoreLog.write("ERROR", "core", "start failed", t);
+            // undo whatever got started: the agent drops this core next
+            teardown(CoreLog.forSource("core"));
             running.set(false);
             return t.toString();
         }
@@ -112,6 +120,13 @@ public final class Prism {
         if (!running.compareAndSet(true, false)) return;
         Logger log = CoreLog.forSource("core");
         log.info("stopping");
+        teardown(log);
+        log.info("stopped");
+        CoreLog.close();
+    }
+
+    /** Stops whatever is running, in reverse order; safe to call with only part of Prism started. */
+    private static void teardown(Logger log) {
         try {
             if (menu != null) menu.closeAndWait();   // its screen class goes away with the core
         } catch (Throwable t) {
@@ -124,6 +139,13 @@ public final class Prism {
         } catch (Throwable t) {
             log.error("stop failed", t);
         }
+        // hooks first: after this no new connection can get a packet handler
+        try {
+            if (hooks != null) hooks.uninstall();
+        } catch (Throwable t) {
+            log.error("removing hooks failed", t);
+        }
+        hooks = null;
         try {
             if (connections != null) connections.stop();
         } catch (Throwable t) {
@@ -131,12 +153,10 @@ public final class Prism {
         }
         connections = null;
         try {
-            if (hooks != null) hooks.uninstall();
+            if (coreSettings != null) coreSettings.close();
         } catch (Throwable t) {
-            log.error("removing hooks failed", t);
+            log.error("saving settings failed", t);
         }
-        hooks = null;
-        if (coreSettings != null) coreSettings.close();
         coreSettings = null;
         Tasks.stop();
         if (shutdownHook != null && Thread.currentThread() != shutdownHook) {
@@ -145,10 +165,10 @@ public final class Prism {
             } catch (IllegalStateException ignored) {   // JVM already shutting down
             }
         }
-        log.info("stopped");
-        CoreLog.close();
+        shutdownHook = null;
         bus = null;
         plugins = null;
+        System.getProperties().remove(RUNNING_PROPERTY);
     }
 
     public static boolean isRunning() { return running.get(); }

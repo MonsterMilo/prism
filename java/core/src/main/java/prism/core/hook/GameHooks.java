@@ -70,13 +70,22 @@ public final class GameHooks {
                 }));
 
         // all keybind input while playing goes through here; mouse buttons come as button - 100
+        java.util.Set<Integer> cancelledPresses = java.util.concurrent.ConcurrentHashMap.newKeySet();
         hooks.add(Hook.head("input", "net/minecraft/client/settings/KeyBinding", "setKeyBindState", "func_74510_a", "(IZ)V",
                 new int[] {0, 1}, true, args -> {
                     int code = (Integer) args[0];
                     boolean pressed = (Boolean) args[1];
-                    if (code < 0) return t.post(new MouseButtonEvent(code + 100, pressed)).isCancelled();
-                    return t.post(new KeyEvent(code, pressed)).isCancelled();
+                    boolean cancel = code < 0
+                            ? t.post(new MouseButtonEvent(code + 100, pressed)).isCancelled()
+                            : t.post(new KeyEvent(code, pressed)).isCancelled();
+                    if (cancel && pressed) cancelledPresses.add(code);
+                    else cancelledPresses.remove(code);
+                    return cancel;
                 }));
+        // right after a press the game counts it with onTick (what attack, use, hotbar keys read):
+        // a cancelled press must not count either
+        hooks.add(Hook.head("input-press", "net/minecraft/client/settings/KeyBinding", "onTick", "func_74507_a", "(I)V",
+                new int[] {0}, true, args -> cancelledPresses.remove((Integer) args[0])));
 
         // server chat: called on the network thread first (the game re-queues it), then on the client thread
         hooks.add(Hook.head("chat-receive", "net/minecraft/client/network/NetHandlerPlayClient", "handleChat", "func_147251_a",

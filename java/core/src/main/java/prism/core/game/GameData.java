@@ -90,7 +90,12 @@ public final class GameData {
             List<Player> players = new ArrayList<>();
             for (Object e : ((List<?>) m.get("World#playerEntities", world)).toArray()) {
                 PlayerSnap s = new PlayerSnap();
-                fill(s, e, scoreboard, tab);
+                try {
+                    fill(s, e, scoreboard, tab);
+                } catch (Throwable t) {
+                    skipped(t);   // one odd entity (e.g. a client's own type) doesn't hide the world
+                    continue;
+                }
                 seen.put(e, s);
                 players.add(s);
             }
@@ -99,13 +104,18 @@ public final class GameData {
             for (Object e : ((List<?>) m.get("World#loadedEntityList", world)).toArray()) {
                 EntitySnap s = seen.get(e);
                 if (s == null) {
-                    if (playerClass.isInstance(e)) {
-                        PlayerSnap p = new PlayerSnap();
-                        fill(p, e, scoreboard, tab);
-                        s = p;
-                    } else {
-                        s = new EntitySnap();
-                        fillEntity(s, e);
+                    try {
+                        if (playerClass.isInstance(e)) {
+                            PlayerSnap p = new PlayerSnap();
+                            fill(p, e, scoreboard, tab);
+                            s = p;
+                        } else {
+                            s = new EntitySnap();
+                            fillEntity(s, e);
+                        }
+                    } catch (Throwable t) {
+                        skipped(t);
+                        continue;
                     }
                 }
                 entities.add(s);
@@ -274,6 +284,10 @@ public final class GameData {
     private static String str(Object o) { return o == null ? "" : (String) o; }
 
     private interface Read<T> { T get() throws Exception; }
+
+    private void skipped(Throwable t) {
+        if (failed.add("entity")) log.error("can't read an entity on this client (left out)", t);
+    }
 
     private <T> T safe(String what, T fallback, Read<T> read) {
         try {

@@ -15,7 +15,14 @@ pub fn open(logs_dir: &Path) {
         .truncate(true)
         .open(logs_dir.join("agent.log"))
         .ok();
-    *FILE.lock().unwrap() = f;
+    *FILE.lock().unwrap_or_else(|e| e.into_inner()) = f;
+}
+
+/// Lets go of the file (before the DLL is unloaded).
+pub fn close() {
+    if let Ok(mut g) = FILE.lock() {
+        *g = None;
+    }
 }
 
 pub fn log(line: &str) {

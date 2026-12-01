@@ -2,7 +2,8 @@ package prism.core.menu;
 
 /**
  * Static entry points for the generated screen class. Everything is forwarded to the open
- * {@link Menu}; if Prism has stopped meanwhile, the screen closes itself.
+ * {@link Menu}. If Prism has stopped meanwhile (and closing the screen didn't happen), keys go to the
+ * game's own screen code, so Esc still closes it.
  */
 public final class MenuBridge {
     private MenuBridge() {}
@@ -33,9 +34,12 @@ public final class MenuBridge {
         if (m != null) m.mouseDragged(x, y, button);
     }
 
-    public static void keyTyped(char c, int key) {
+    /** False when there's no menu: the screen then lets the game handle the key. */
+    public static boolean keyTyped(char c, int key) {
         Menu m = menu;
-        if (m != null) m.keyTyped(c, key);
+        if (m == null) return false;
+        m.keyTyped(c, key);
+        return true;
     }
 
     public static void mouseInput() {

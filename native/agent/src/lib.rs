@@ -61,11 +61,11 @@ mod win {
 
     fn find_vm() -> Option<*mut JavaVM> {
         unsafe {
-            let jvm = GetModuleHandleA(b"jvm.dll\0".as_ptr());
+            let jvm = GetModuleHandleA(c"jvm.dll".as_ptr().cast());
             if jvm.is_null() {
                 return None;
             }
-            let f = GetProcAddress(jvm, b"JNI_GetCreatedJavaVMs\0".as_ptr())?;
+            let f = GetProcAddress(jvm, c"JNI_GetCreatedJavaVMs".as_ptr().cast())?;
             let f: GetCreatedJavaVMs = std::mem::transmute(f);
             let mut vm: *mut JavaVM = null_mut();
             let mut n: jsize = 0;
@@ -80,16 +80,26 @@ mod win {
     }
 
     unsafe extern "system" fn agent_thread(_: *mut c_void) -> u32 {
+        // a panic must not take the game down, and the DLL must still be freed after one
+        if std::panic::catch_unwind(agent_main).is_err() {
+            log::log("agent thread panicked");
+        }
+        // give any thread that was just inside our code a moment to leave, then unload the DLL
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        FreeLibraryAndExitThread(SELF, 0);
+    }
+
+    fn agent_main() {
         let paths = paths_from_dll(&own_path());
         log::open(&paths.home.join("logs"));
         log::log(&format!(
             "Prism agent {} loaded into pid {}",
             env!("CARGO_PKG_VERSION"),
-            GetCurrentProcessId()
+            unsafe { GetCurrentProcessId() }
         ));
         let unload_file = paths
             .core_jar
-            .with_file_name(format!("unload-{}", GetCurrentProcessId()));
+            .with_file_name(format!("unload-{}", unsafe { GetCurrentProcessId() }));
         let _ = std::fs::remove_file(&unload_file);
         let mut vm = None;
         for _ in 0..60 {
@@ -109,9 +119,6 @@ mod win {
             }),
             None => log::log("no JVM in this process"),
         }
-        // give any thread that was just inside our code a moment to leave, then unload the DLL
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        FreeLibraryAndExitThread(SELF, 0);
     }
 
     #[no_mangle]
@@ -135,6 +142,8 @@ mod win {
 #[cfg(not(windows))]
 #[no_mangle]
 #[allow(non_snake_case)]
+// called by the JVM, which passes a valid C string or null
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "system" fn Agent_OnAttach(
     vm: *mut jni_sys::JavaVM,
     options: *const std::ffi::c_char,
@@ -168,11 +177,10 @@ pub extern "system" fn Agent_OnAttach(
             }
             hit
         };
-        boot::run(
-            vm_addr as *mut jni_sys::JavaVM,
-            boot::Paths { home, core_jar },
-            unload,
-        )
+        let run = || boot::run(vm_addr as *mut jni_sys::JavaVM, boot::Paths { home, core_jar }, unload);
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {
+            log::log("agent thread panicked");
+        }
     });
     0
 }

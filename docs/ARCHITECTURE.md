@@ -60,7 +60,7 @@ Prism patches a few game methods to raise its events:
 | `RenderOverlayEvent` | `GuiIngame.renderGameOverlay` / `func_175180_a` | every return |
 | `RenderWorldEvent` | `EntityRenderer.renderWorldPass` / `func_175068_a` | before `renderHand` |
 | (packets) | `NetworkManager.channelActive` | start: adds the packet handler |
-| `KeyEvent`, `MouseButtonEvent` | `KeyBinding.setKeyBindState` / `func_74510_a` | start, cancelable |
+| `KeyEvent`, `MouseButtonEvent` | `KeyBinding.setKeyBindState` / `func_74510_a`, then `KeyBinding.onTick` / `func_74507_a` | start, cancelable (a cancelled press doesn't count for `isPressed()` either) |
 | `ChatReceiveEvent` | `NetHandlerPlayClient.handleChat` / `func_147251_a` | start, cancelable |
 | commands, `ChatSendEvent` | `EntityPlayerSP.sendChatMessage` / `func_71165_d` | start, cancelable, message write-back |
 
@@ -73,7 +73,9 @@ Prism patches a few game methods to raise its events:
 - A hook can write values back: the handler changes its args array and the method continues with
   the new values (used to edit outgoing chat).
 - On unload every patched class is retransformed without the hook, which puts back the original.
-  The property is set before patching and only removed once the class is restored.
+  The property is set before patching and never removed: on unload it becomes a no-op made by a
+  JDK class, because a thread can still be inside the old patched code (JVMTI only swaps code for
+  new calls). Every handler is wrapped so nothing it throws reaches the game.
 
 ## Packets (`prism.core.net`)
 
@@ -114,9 +116,11 @@ Prism patches a few game methods to raise its events:
 | `config\actions\<id>@<key>` | app | a button press; the core runs it and deletes the file |
 | `config\prism.settings.json` (+ `.schema.json`) | core, app | Prism's own settings (menu key, theme, menu opacity, plugin messages); buttons as `prism.settings@<key>` |
 
-- Every write is atomic (temp file, then rename). The core polls once a second: values the app
-  changed are loaded (listeners fire on the client thread), dirty values are saved, the disabled
-  list is applied (plugins start or stop) and button presses run.
+- Every write is atomic (temp file, then rename), by both sides. The core polls once a second: values
+  the app changed are loaded (listeners fire on the client thread), dirty values are saved, the
+  disabled list is applied (plugins start or stop) and button presses run.
+- Neither side drops the other's edits: the core only writes a file it has seen in its current state
+  (otherwise it reads it first and keeps its own unsaved keys), and the app re-reads before each change.
 - Saved values that don't fit the setting (wrong type, unknown choice) fall back to the default with
   a warning; unknown keys are kept, so an older plugin version never wipes newer settings.
 - JSON is Prism's own small parser (`prism.core.config.Json`), so nothing clashes with the game's libraries.

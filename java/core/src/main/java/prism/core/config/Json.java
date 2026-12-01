@@ -115,8 +115,10 @@ public final class Json {
     }
 
     private static final class Parser {
+        /** Deeper than any real config: a hostile or broken file can't overflow the stack. */
+        static final int MAX_DEPTH = 64;
         final String s;
-        int i;
+        int i, depth;
 
         Parser(String s) { this.s = s; }
 
@@ -132,8 +134,8 @@ public final class Json {
             if (i >= s.length()) throw error("unexpected end");
             char c = s.charAt(i);
             switch (c) {
-                case '{': return object();
-                case '[': return array();
+                case '{': return nested(true);
+                case '[': return nested(false);
                 case '"': return string();
                 case 't': return literal("true", Boolean.TRUE);
                 case 'f': return literal("false", Boolean.FALSE);
@@ -142,6 +144,13 @@ public final class Json {
                     if (c == '-' || (c >= '0' && c <= '9')) return number();
                     throw error("unexpected '" + c + "'");
             }
+        }
+
+        Object nested(boolean object) {
+            if (++depth > MAX_DEPTH) throw error("nested deeper than " + MAX_DEPTH);
+            Object o = object ? object() : array();
+            depth--;
+            return o;
         }
 
         Object literal(String word, Object v) {

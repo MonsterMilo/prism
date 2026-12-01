@@ -37,6 +37,16 @@ public final class ConfigFile {
         return parse(text);
     }
 
+    /**
+     * Writes {@code data} unless someone else changed the file since we last read or wrote it.
+     * Returns false then (nothing written): read it again, merge, and write once more.
+     */
+    public synchronized boolean writeIfUnchanged(Map<String, Object> data) throws IOException {
+        if (known != null && !load().equals(known)) return false;
+        write(data);
+        return true;
+    }
+
     public synchronized void write(Map<String, Object> data) throws IOException {
         String text = Json.write(data);
         if (text.equals(known)) return;
@@ -63,7 +73,7 @@ public final class ConfigFile {
             Object o = Json.parse(text);
             if (o instanceof Map) return (Map<String, Object>) o;
             throw new IllegalArgumentException("not a JSON object");
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | ClassCastException e) {
             Files.copy(path, path.resolveSibling(path.getFileName() + ".bad"), StandardCopyOption.REPLACE_EXISTING);
             throw new IOException(path.getFileName() + " is broken (" + e.getMessage() + "); saved a copy as .bad", e);
         }

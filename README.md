@@ -10,7 +10,8 @@ An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running g
 
 ## Using it
 
-1. Download `Prism.exe` from the latest build.
+1. Download `Prism.exe`: the `prism-windows` artifact of the latest
+   [build](https://github.com/MonsterMilo/prism/actions/workflows/build.yml) on `main`.
 2. Start Lunar Client 1.8.9 and run `Prism.exe`.
 3. Prism injects on its own (or press **Inject**). You'll see `[Prism] Loaded` in chat.
 4. Drop plugin `.jar` files into the plugins folder (**Open folder** in the app).
@@ -71,8 +72,8 @@ grouped in sections. Values are saved per plugin and the player edits them in th
 Game data: `ctx.game().player()` (you: position, health, food, inventory, armour, team, game mode),
 `world()` (players and all other entities nearby, `blockAt(x, y, z)`), `tabList()` (in the order it's
 shown, with teams and ping) and `sidebar()` (title and lines). `player.inTabList()` tells real players
-from a server's NPCs. Each call returns a snapshot; read them on the client thread (event handlers,
-commands and scheduler tasks run there). `Text.plain(s)` removes `§` colour codes.
+from a server's NPCs. Each call returns a snapshot; read them on the client thread (commands, scheduler
+tasks and game events like ticks, keys and chat run there; `onEnable`, packet and connect events don't). `Text.plain(s)` removes `§` colour codes.
 
 Packets: cancel or `replace()` them in the packet events, or use `ctx.network().send(packet)` /
 `receive(packet)` with the game's own packet classes.

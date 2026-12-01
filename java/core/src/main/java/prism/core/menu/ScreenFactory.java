@@ -108,11 +108,21 @@ final class ScreenFactory {
         mv.visitMaxs(0, 0);
         mv.visitEnd();
 
-        mv = cw.visitMethod(Opcodes.ACC_PUBLIC, n("keyTyped", "func_73869_a"), "(CI)V", null, null);
+        // keyTyped: the menu's; if Prism has gone meanwhile, the game's own (Esc closes the screen)
+        String keyTyped = n("keyTyped", "func_73869_a");
+        mv = cw.visitMethod(Opcodes.ACC_PUBLIC, keyTyped, "(CI)V", null, null);
         mv.visitCode();
         mv.visitVarInsn(Opcodes.ILOAD, 1);
         mv.visitVarInsn(Opcodes.ILOAD, 2);
-        mv.visitMethodInsn(Opcodes.INVOKESTATIC, BRIDGE, "keyTyped", "(CI)V", false);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, BRIDGE, "keyTyped", "(CI)Z", false);
+        org.objectweb.asm.Label handled = new org.objectweb.asm.Label();
+        mv.visitJumpInsn(Opcodes.IFNE, handled);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitVarInsn(Opcodes.ILOAD, 1);
+        mv.visitVarInsn(Opcodes.ILOAD, 2);
+        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, SCREEN, keyTyped, "(CI)V", false);
+        mv.visitLabel(handled);
+        mv.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
         mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();

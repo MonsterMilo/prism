@@ -140,7 +140,11 @@ impl Env {
     /// A Java string from Rust text (via UTF-16, so any path survives).
     pub fn string(&self, s: &str) -> jstring {
         let w: Vec<u16> = s.encode_utf16().collect();
-        jni!(self, NewString, w.as_ptr(), w.len() as jsize)
+        let r = jni!(self, NewString, w.as_ptr(), w.len() as jsize);
+        if r.is_null() {
+            let _ = self.take_exception(); // out of memory: callers get null
+        }
+        r
     }
 
     pub fn rust_string(&self, s: jstring) -> String {
@@ -159,7 +163,14 @@ impl Env {
     }
 
     pub fn call_to_string(&self, o: jobject) -> Option<String> {
+        if o.is_null() {
+            return None;
+        }
         let obj = jni!(self, FindClass, c("java/lang/Object").as_ptr());
+        if obj.is_null() {
+            jni!(self, ExceptionClear);
+            return None;
+        }
         let m = jni!(
             self,
             GetMethodID,
@@ -167,9 +178,15 @@ impl Env {
             c("toString").as_ptr(),
             c("()Ljava/lang/String;").as_ptr()
         );
+        if m.is_null() {
+            jni!(self, ExceptionClear);
+            self.delete_local(obj);
+            return None;
+        }
         let s = jni!(self, CallObjectMethod, o, m);
         if jni!(self, ExceptionCheck) != JNI_FALSE {
             jni!(self, ExceptionClear);
+            self.delete_local(obj);
             return None;
         }
         let r = self.rust_string(s);
@@ -212,13 +229,21 @@ impl Env {
         jni!(self, GetObjectArrayElement, a, i)
     }
 
-    pub fn new_object_array(&self, cls: jclass, len: jsize, first: jobject) -> jobjectArray {
-        jni!(self, NewObjectArray, len, cls, first)
+    pub fn new_object_array(&self, cls: jclass, len: jsize, first: jobject) -> Result<jobjectArray, String> {
+        let a = jni!(self, NewObjectArray, len, cls, first);
+        self.ok()?;
+        if a.is_null() {
+            return Err("NewObjectArray failed".into());
+        }
+        Ok(a)
     }
 
+    /// A Java byte[] copy of `data`, or null (exception cleared) when out of memory.
     pub fn new_byte_array(&self, data: &[u8]) -> jbyteArray {
         let a = jni!(self, NewByteArray, data.len() as jsize);
-        if !a.is_null() {
+        if a.is_null() {
+            let _ = self.take_exception();
+        } else {
             jni!(
                 self,
                 SetByteArrayRegion,
@@ -283,8 +308,13 @@ impl Env {
         let _ = self.take_exception();
     }
 
+    /// False (exception cleared) when the frame can't be made; then don't pop it.
     pub fn push_frame(&self, n: jint) -> bool {
-        jni!(self, PushLocalFrame, n) == 0
+        if jni!(self, PushLocalFrame, n) == 0 {
+            return true;
+        }
+        let _ = self.take_exception();
+        false
     }
 
     pub fn pop_frame(&self) {
@@ -326,7 +356,7 @@ pub fn detach(vm: *mut JavaVM) {
 pub fn env_of(vm: *mut JavaVM) -> Option<Env> {
     let mut env: *mut c_void = null_mut();
     let r = unsafe { ((**vm).GetEnv.unwrap())(vm, &mut env, JNI_VERSION_1_6) };
-    (r == JNI_OK && !env.is_null()).then(|| Env(env as *mut JNIEnv))
+    (r == JNI_OK && !env.is_null()).then_some(Env(env as *mut JNIEnv))
 }
 
 // ---------------------------------------------------------------------------------- JVMTI
@@ -356,7 +386,7 @@ impl Jvmti {
     pub fn get(vm: *mut JavaVM) -> Option<Jvmti> {
         let mut env: *mut c_void = null_mut();
         let r = unsafe { ((**vm).GetEnv.unwrap())(vm, &mut env, JVMTI_VERSION_1_2) };
-        (r == JNI_OK && !env.is_null()).then(|| Jvmti(env as *mut *const *const c_void))
+        (r == JNI_OK && !env.is_null()).then_some(Jvmti(env as *mut *const *const c_void))
     }
 
     fn slot(&self, number: usize) -> *const c_void {

@@ -41,6 +41,10 @@ import prism.core.config.ConfigFile;
  *
  * <p>The player can switch plugins off; the list is {@code config/prism.json} ("disabled"), which
  * the desktop app may also edit. Settings files are saved and re-read on the same once-a-second scan.
+ *
+ * <p>Threads: every change (scan, on/off, unload) holds {@link #life} and runs plugin code on a Prism
+ * thread, never the client thread. Readers ({@link #states()}, the menu every frame) only read
+ * {@link #view}, a copy made after each change, so they never wait for a plugin's onEnable.
  */
 final class PluginManager {
     private static final long SCAN_MS = 1000;
@@ -75,6 +79,8 @@ final class PluginManager {
     private final ConfigFile prismConfig;
     private final Logger log = CoreLog.forSource("plugins");
 
+    /** Held while plugins are scanned, started or stopped; guards everything below up to {@link #view}. */
+    private final Object life = new Object();
     /** file name -> entry */
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     /** file name -> signature seen on the previous scan (to wait until a copy has finished) */
@@ -85,6 +91,8 @@ final class PluginManager {
     private volatile boolean running;
     private int cacheCounter;
     private boolean firstScan = true;
+    /** What readers see; replaced (never changed) after each change. */
+    private volatile List<State> view = Collections.emptyList();
 
     PluginManager(Path home, ClassLoader parent, Bus bus, Game game, Network network, CommandRegistry commands) {
         this.network = network;
@@ -95,7 +103,7 @@ final class PluginManager {
         this.configDir = home.resolve("config");
         this.actionsDir = configDir.resolve("actions");
         this.prismConfig = new ConfigFile(configDir.resolve("prism.json"));
-        this.parent = parent;
+        this.parent = new PluginParent(parent);
         this.bus = bus;
         this.game = game;
     }
@@ -126,13 +134,18 @@ final class PluginManager {
         }
         readPrismConfig(true);
         running = true;
-        List<String> first = scan();
+        List<String> first;
+        synchronized (life) {
+            first = scan();
+            publish();
+        }
         if (!first.isEmpty()) message("§fLoaded " + String.join(", ", first));
         else message("§fLoaded");
         thread = new Thread(this::loop, "Prism Plugins");
         thread.setDaemon(true);
         thread.start();
     }
+
 
     void stop() {
         running = false;
@@ -144,33 +157,37 @@ final class PluginManager {
                 Thread.currentThread().interrupt();
             }
         }
-        synchronized (this) {
+        synchronized (life) {
             List<Entry> list = new ArrayList<>(entries.values());
             for (int i = list.size() - 1; i >= 0; i--) disable(list.get(i));
             entries.clear();
+            publish();
         }
         clearDir(cacheDir);
     }
 
     /** Running plugins. */
-    synchronized List<PluginInfo> plugins() {
+    List<PluginInfo> plugins() {
         List<PluginInfo> out = new ArrayList<>();
-        for (Entry e : entries.values()) if (e.loaded != null) out.add(e.info);
+        for (State s : view) if (s.enabled) out.add(s.info);
         return out;
     }
 
-    /** Every plugin jar, running or not, sorted by name. */
-    synchronized List<State> states() {
+    /** Every plugin jar, running or not, sorted by name. Never waits. */
+    List<State> states() { return view; }
+
+    /** Makes {@link #view} match the entries. Call with {@link #life} held. */
+    private void publish() {
         List<State> out = new ArrayList<>();
         for (Entry e : entries.values()) {
             out.add(new State(e.file, e.info, e.loaded != null, e.error, e.loaded == null ? null : e.loaded.ctx.settings));
         }
         out.sort((a, b) -> a.name().compareToIgnoreCase(b.name()));
-        return out;
+        view = Collections.unmodifiableList(out);
     }
 
     /** Finds a plugin by id or name (any case). */
-    synchronized State find(String idOrName) {
+    State find(String idOrName) {
         for (State s : states()) {
             if (s.info != null && (s.info.id().equalsIgnoreCase(idOrName) || s.info.name().equalsIgnoreCase(idOrName))) return s;
         }
@@ -181,13 +198,57 @@ final class PluginManager {
      * Switches a plugin on or off and remembers it. Returns what happened, for chat.
      * @throws IllegalArgumentException if there's no such plugin
      */
-    synchronized String setEnabled(String idOrName, boolean on) {
-        State s = find(idOrName);
-        if (s == null) throw new IllegalArgumentException("no plugin called '" + idOrName + "'");
-        String id = s.info.id();
-        if (on ? !disabled.remove(id) : !disabled.add(id)) return s.name() + " is already " + (on ? "on" : "off");
-        savePrismConfig();
-        return applyDisabled();
+    String setEnabled(String idOrName, boolean on) {
+        synchronized (life) {
+            if (!running) return "Prism is stopping";
+            State s = find(idOrName);
+            if (s == null || s.info == null) throw new IllegalArgumentException("no plugin called '" + idOrName + "'");
+            String id = s.info.id();
+            boolean changed = on ? disabled.remove(id) : disabled.add(id);
+            if (changed) savePrismConfig();
+            String result;
+            if (on && !changed && !s.enabled && s.error != null) {
+                result = retry(id);   // switching on a plugin that failed: try again
+            } else if (!changed) {
+                return s.name() + " is already " + (on ? "on" : "off");
+            } else {
+                result = applyDisabled();
+            }
+            publish();
+            return result;
+        }
+    }
+
+    /**
+     * {@link #setEnabled} on its own thread (starting a plugin can take a while, and the client thread
+     * must never wait for it). {@code done} gets the result for chat.
+     */
+    void setEnabledLater(String idOrName, boolean on, java.util.function.Consumer<String> done) {
+        Thread t = new Thread(() -> {
+            String result;
+            try {
+                result = setEnabled(idOrName, on);
+            } catch (IllegalArgumentException e) {
+                result = "§c" + e.getMessage();
+            } catch (Throwable e) {
+                log.error("switching " + idOrName + " failed", e);
+                result = "§cSwitching " + idOrName + " failed (see log)";
+            }
+            if (!result.isEmpty()) done.accept(result);
+        }, "Prism Toggle");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Starts a plugin that failed before. Call with {@link #life} held. */
+    private String retry(String id) {
+        for (Entry e : entries.values()) {
+            if (e.info == null || !e.info.id().equals(id) || e.loaded != null) continue;
+            if (e.error != null && e.error.startsWith("id '")) return e.error;   // another jar has its id
+            e.error = null;
+            return enable(e) ? "Enabled " + e.info.name() : "";
+        }
+        return "";
     }
 
     private void loop() {
@@ -197,18 +258,25 @@ final class PluginManager {
             } catch (InterruptedException e) {
                 return;
             }
-            List<String> changed = new ArrayList<>();
-            if (readPrismConfig(false)) {
-                String applied;
-                synchronized (this) {
-                    applied = applyDisabled();
+            try {
+                List<String> changed = new ArrayList<>();
+                boolean listChanged = readPrismConfig(false);
+                synchronized (life) {
+                    if (!running) return;
+                    if (listChanged) {
+                        String applied = applyDisabled();
+                        if (!applied.isEmpty()) changed.add(applied);
+                    }
+                    changed.addAll(scan());
+                    publish();
                 }
-                if (!applied.isEmpty()) changed.add(applied);
+                if (!changed.isEmpty()) message("§f" + String.join(", ", changed));
+                syncSettings();
+                runActions();
+            } catch (Throwable t) {
+                // keep going: one bad file must not end hot reload and settings sync for the session
+                log.error("plugin scan failed", t);
             }
-            changed.addAll(scan());
-            if (!changed.isEmpty()) message("§f" + String.join(", ", changed));
-            syncSettings();
-            runActions();
         }
     }
 
@@ -227,7 +295,7 @@ final class PluginManager {
         Set<String> now = new LinkedHashSet<>();
         Object list = m.get("disabled");
         if (list instanceof List) for (Object o : (List<?>) list) if (o instanceof String) now.add((String) o);
-        synchronized (this) {
+        synchronized (life) {
             prismSettings = m;
             if (now.equals(disabled)) return false;
             disabled.clear();
@@ -236,12 +304,20 @@ final class PluginManager {
         return true;
     }
 
+    /** Call with {@link #life} held. Keeps whatever else the app put in the file meanwhile. */
     private void savePrismConfig() {
-        Map<String, Object> m = new LinkedHashMap<>(prismSettings);
-        m.put("disabled", new ArrayList<Object>(disabled));
-        prismSettings = m;
         try {
-            prismConfig.write(m);
+            for (int attempt = 0; attempt < 3; attempt++) {
+                Map<String, Object> fresh = prismConfig.readIfChanged();
+                if (fresh != null) prismSettings = fresh;
+                Map<String, Object> m = new LinkedHashMap<>(prismSettings);
+                m.put("disabled", new ArrayList<Object>(disabled));
+                if (prismConfig.writeIfUnchanged(m)) {
+                    prismSettings = m;
+                    return;
+                }
+            }
+            log.warn("prism.json keeps changing; not saved");
         } catch (IOException e) {
             log.error("can't save prism.json", e);
         }
@@ -265,8 +341,8 @@ final class PluginManager {
 
     // ------------------------------------------------------------------ folder scan
 
-    /** One pass over the folder. Returns what changed, e.g. "Loaded Example" or "Reloaded Example". */
-    private synchronized List<String> scan() {
+    /** One pass over the folder. Returns what changed, e.g. "Loaded Example" or "Reloaded Example". Call with {@link #life} held. */
+    private List<String> scan() {
         List<String> done = new ArrayList<>();
         Map<String, String> now = new HashMap<>();
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(pluginsDir, "*.jar")) {
@@ -276,7 +352,7 @@ final class PluginManager {
                 } catch (IOException ignored) {
                 }
             }
-        } catch (IOException e) {
+        } catch (IOException | java.nio.file.DirectoryIteratorException e) {
             log.error("can't read plugins folder", e);
             return done;
         }
@@ -284,6 +360,12 @@ final class PluginManager {
             if (!now.containsKey(name)) {
                 disable(entries.remove(name));
                 log.info(name + " removed");
+                // a jar turned away for using this one's id gets another look below
+                for (Entry other : entries.values()) {
+                    if (other.loaded == null && other.error != null && other.error.endsWith("already used by " + name)) {
+                        other.signature = "";
+                    }
+                }
             }
         }
         List<String> names = new ArrayList<>(now.keySet());
@@ -372,9 +454,7 @@ final class PluginManager {
 
     private void syncSettings() {
         List<PluginSettings> list = new ArrayList<>();
-        synchronized (this) {
-            for (Entry e : entries.values()) if (e.loaded != null) list.add(e.loaded.ctx.settings);
-        }
+        for (State s : view) if (s.settings != null) list.add(s.settings);
         if (coreSettings != null) list.add(coreSettings);
         for (PluginSettings s : list) {
             s.reloadIfChanged();
@@ -387,7 +467,7 @@ final class PluginManager {
         List<Path> files = new ArrayList<>();
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(actionsDir)) {
             for (Path p : ds) files.add(p);
-        } catch (IOException e) {
+        } catch (IOException | java.nio.file.DirectoryIteratorException e) {
             return;
         }
         for (Path p : files) {
@@ -474,8 +554,32 @@ final class PluginManager {
         }
     }
 
+    /**
+     * Parent of every plugin's class loader: {@code prism.api} from the core, everything else from the
+     * game. Prism's internals ({@code prism.core}, the bundled ASM) stay hidden, so no plugin comes to
+     * depend on them and breaks when they change.
+     */
+    static final class PluginParent extends ClassLoader {
+        static { registerAsParallelCapable(); }
+
+        private final ClassLoader core;
+
+        PluginParent(ClassLoader core) {
+            super(core.getParent());
+            this.core = core;
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (name.startsWith("prism.api.")) return core.loadClass(name);
+            if (name.startsWith("prism.")) throw new ClassNotFoundException(name + " is not part of Prism's API");
+            return super.loadClass(name, resolve);
+        }
+    }
+
     private static final class Entry {
-        final String file, signature;
+        final String file;
+        String signature;
         PluginInfo info;
         Loaded loaded;
         String error;

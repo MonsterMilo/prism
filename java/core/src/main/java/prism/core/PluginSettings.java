@@ -6,10 +6,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
@@ -38,6 +41,8 @@ final class PluginSettings implements Settings {
     private final Map<String, SectionImpl> sections = new LinkedHashMap<>();
     private final Map<String, SettingImpl<?>> settings = new LinkedHashMap<>();
     private volatile boolean dirty, schemaDirty, closed;
+    /** Keys changed here and not written yet: an outside edit of the file doesn't undo them. */
+    private final Set<String> unsaved = new HashSet<>();
 
     PluginSettings(PluginInfo info, Path configDir, Logger log) {
         this(info, configDir, log, info.id());
@@ -95,21 +100,35 @@ final class PluginSettings implements Settings {
 
     /** Writes values and layout if they changed. Called about once a second and on disable. */
     void flush() {
-        try {
-            if (schemaDirty) {
-                schemaDirty = false;
+        if (schemaDirty) {
+            schemaDirty = false;
+            try {
                 schema.write(schemaJson());
+            } catch (IOException e) {
+                schemaDirty = true;   // try again next time (e.g. the file was locked for a moment)
+                log.error("can't save settings layout", e);
             }
-            if (dirty) {
-                dirty = false;
-                Map<String, Object> copy;
-                synchronized (this) {
-                    copy = new LinkedHashMap<>(stored);
+        }
+        if (dirty) {
+            dirty = false;
+            Map<String, Object> copy;
+            Set<String> keys;
+            synchronized (this) {
+                copy = new LinkedHashMap<>(stored);
+                keys = new HashSet<>(unsaved);
+            }
+            try {
+                if (values.writeIfUnchanged(copy)) {
+                    synchronized (this) {
+                        unsaved.removeAll(keys);
+                    }
+                } else {
+                    dirty = true;   // the app wrote it meanwhile: merge its edit first (next scan)
                 }
-                values.write(copy);
+            } catch (IOException e) {
+                dirty = true;
+                log.error("can't save settings", e);
             }
-        } catch (IOException e) {
-            log.error("can't save settings", e);
         }
     }
 
@@ -125,8 +144,11 @@ final class PluginSettings implements Settings {
         if (fresh == null) return;
         List<SettingImpl<?>> list;
         synchronized (this) {
+            Map<String, Object> mine = new HashMap<>();
+            for (String k : unsaved) mine.put(k, stored.get(k));
             stored.clear();
             stored.putAll(fresh);
+            stored.putAll(mine);
             list = new ArrayList<>(settings.values());
         }
         for (SettingImpl<?> s : list) s.loadStored(true);
@@ -188,8 +210,14 @@ final class PluginSettings implements Settings {
             return this;
         }
 
-        @SuppressWarnings("unchecked")
         private <T> SettingImpl<T> add(String key, String label, SettingType type, T def, Codec<T> codec) {
+            return add(key, label, type, def, codec, null);
+        }
+
+        /** {@code init} fills in range/options before anyone (the schema, the menu) can see the setting. */
+        @SuppressWarnings("unchecked")
+        private <T> SettingImpl<T> add(String key, String label, SettingType type, T def, Codec<T> codec,
+                                       Consumer<SettingImpl<T>> init) {
             check(key, "setting key");
             String full = this.key + "." + key;
             synchronized (PluginSettings.this) {
@@ -199,6 +227,7 @@ final class PluginSettings implements Settings {
                     return (SettingImpl<T>) existing;
                 }
                 SettingImpl<T> s = new SettingImpl<>(full, label == null ? key : label, type, codec.normalize(def), codec);
+                if (init != null) init.accept(s);
                 settings.put(full, s);
                 items.add(s);
                 schemaDirty = true;
@@ -217,21 +246,21 @@ final class PluginSettings implements Settings {
         @Override
         public Setting<Integer> slider(String key, String label, int def, int min, int max) {
             if (min > max) throw new IllegalArgumentException("min > max");
-            SettingImpl<Integer> s = add(key, label, SettingType.SLIDER, def, new Codec<Integer>() {
+            return add(key, label, SettingType.SLIDER, def, new Codec<Integer>() {
                 Integer decode(Object o) { return ((Number) o).intValue(); }
                 Integer normalize(Integer v) { return Math.max(min, Math.min(max, v)); }
+            }, s -> {
+                s.min = min;
+                s.max = max;
+                s.step = 1;
             });
-            s.min = min;
-            s.max = max;
-            s.step = 1;
-            return s;
         }
 
         @Override
         public Setting<Double> slider(String key, String label, double def, double min, double max, double step) {
             if (!(min <= max) || !(step > 0)) throw new IllegalArgumentException("need min <= max and step > 0");
             int scale = Math.max(0, BigDecimal.valueOf(step).stripTrailingZeros().scale());
-            SettingImpl<Double> s = add(key, label, SettingType.SLIDER, def, new Codec<Double>() {
+            return add(key, label, SettingType.SLIDER, def, new Codec<Double>() {
                 Double decode(Object o) { return ((Number) o).doubleValue(); }
                 Double normalize(Double v) {
                     if (v.isNaN()) throw new IllegalArgumentException("NaN");
@@ -239,12 +268,12 @@ final class PluginSettings implements Settings {
                     double stepped = min + Math.round((clamped - min) / step) * step;
                     return BigDecimal.valueOf(Math.min(max, stepped)).setScale(scale, BigDecimal.ROUND_HALF_UP).doubleValue();
                 }
+            }, s -> {
+                s.min = min;
+                s.max = max;
+                s.step = step;
+                s.decimal = true;
             });
-            s.min = min;
-            s.max = max;
-            s.step = step;
-            s.decimal = true;
-            return s;
         }
 
         @Override
@@ -257,29 +286,29 @@ final class PluginSettings implements Settings {
                 names.add(e.name());
                 labels.add(e.toString().equals(e.name()) ? readable(e.name()) : e.toString());
             }
-            SettingImpl<E> s = add(key, label, SettingType.CHOICE, def, new Codec<E>() {
+            return add(key, label, SettingType.CHOICE, def, new Codec<E>() {
                 E decode(Object o) { return Enum.valueOf(type, (String) o); }
                 Object encode(E v) { return v.name(); }
+            }, s -> {
+                s.options = Collections.unmodifiableList(names);
+                s.labels = Collections.unmodifiableList(labels);
             });
-            s.options = Collections.unmodifiableList(names);
-            s.labels = Collections.unmodifiableList(labels);
-            return s;
         }
 
         @Override
         public Setting<String> choice(String key, String label, String def, String... options) {
             List<String> opts = Collections.unmodifiableList(new ArrayList<>(Arrays.asList(options)));
             if (opts.isEmpty() || !opts.contains(def)) throw new IllegalArgumentException("default must be one of the options");
-            SettingImpl<String> s = add(key, label, SettingType.CHOICE, def, new Codec<String>() {
+            return add(key, label, SettingType.CHOICE, def, new Codec<String>() {
                 String decode(Object o) { return (String) o; }
                 String normalize(String v) {
                     if (!opts.contains(v)) throw new IllegalArgumentException("'" + v + "' isn't one of " + opts);
                     return v;
                 }
+            }, s -> {
+                s.options = opts;
+                s.labels = opts;
             });
-            s.options = opts;
-            s.labels = opts;
-            return s;
         }
 
         @Override
@@ -318,12 +347,10 @@ final class PluginSettings implements Settings {
         @Override
         public Setting<Void> button(String key, String label, Runnable action) {
             if (action == null) throw new IllegalArgumentException("action is null");
-            SettingImpl<Void> s = add(key, label, SettingType.BUTTON, null, new Codec<Void>() {
+            return add(key, label, SettingType.BUTTON, null, new Codec<Void>() {
                 Void decode(Object o) { return null; }
                 Void normalize(Void v) { return null; }
-            });
-            s.action = action;
-            return s;
+            }, s -> s.action = action);
         }
     }
 
@@ -350,10 +377,11 @@ final class PluginSettings implements Settings {
         private volatile T value;
         private volatile String description = "";
         private final List<Consumer<? super T>> listeners = new CopyOnWriteArrayList<>();
-        double min, max, step;
-        boolean decimal;
-        List<String> options = Collections.emptyList(), labels = Collections.emptyList();
-        Runnable action;
+        // set once by add()'s init, before the setting is published (under the settings lock)
+        volatile double min, max, step;
+        volatile boolean decimal;
+        volatile List<String> options = Collections.emptyList(), labels = Collections.emptyList();
+        volatile Runnable action;
 
         SettingImpl(String key, String label, SettingType type, T def, Codec<T> codec) {
             this.key = key;
@@ -391,6 +419,7 @@ final class PluginSettings implements Settings {
                 if (v.equals(value)) return;
                 value = v;
                 stored.put(key, codec.encode(v));
+                unsaved.add(key);
                 dirty = true;
             }
             fire(v);
@@ -431,20 +460,19 @@ final class PluginSettings implements Settings {
         /** Takes the stored value (or the default if missing or invalid). */
         void loadStored(boolean notify) {
             if (type == SettingType.BUTTON) return;
-            Object raw;
-            synchronized (PluginSettings.this) {
-                raw = stored.get(key);
-            }
-            T v = def;
-            if (raw != null) {
-                try {
-                    v = decodeChecked(raw);
-                } catch (RuntimeException e) {
-                    log.warn("setting " + key + ": ignoring saved value " + raw + " (" + e.getMessage() + ")");
+            T v = def, old;
+            synchronized (PluginSettings.this) {   // same lock as set(), so neither undoes the other
+                Object raw = stored.get(key);
+                if (raw != null) {
+                    try {
+                        v = decodeChecked(raw);
+                    } catch (RuntimeException e) {
+                        log.warn("setting " + key + ": ignoring saved value " + raw + " (" + e.getMessage() + ")");
+                    }
                 }
+                old = value;
+                value = v;
             }
-            T old = value;
-            value = v;
             if (notify && !v.equals(old)) fire(v);
         }
 

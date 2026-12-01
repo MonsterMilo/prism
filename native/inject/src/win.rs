@@ -16,7 +16,7 @@ use windows_sys::Win32::System::ProcessStatus::{
     EnumProcessModulesEx, GetModuleBaseNameW, LIST_MODULES_ALL,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateRemoteThread, GetExitCodeThread, OpenProcess, WaitForSingleObject, PROCESS_CREATE_THREAD,
+    CreateRemoteThread, IsWow64Process, OpenProcess, WaitForSingleObject, PROCESS_CREATE_THREAD,
     PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -78,7 +78,20 @@ unsafe extern "system" fn collect_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
     TRUE
 }
 
-/// Every process with a visible window that has a JVM loaded (Minecraft Java clients).
+/// True for a 32-bit process on 64-bit Windows: the 64-bit agent can't load there.
+fn is_32_bit(pid: u32) -> bool {
+    let Some(p) = open(pid, PROCESS_QUERY_INFORMATION) else {
+        return false;
+    };
+    let mut wow64: BOOL = 0;
+    unsafe { IsWow64Process(p.0, &mut wow64) != 0 && wow64 != 0 }
+}
+
+fn has_agent(mods: &[String]) -> bool {
+    mods.iter().any(|m| m.starts_with("prism_agent"))
+}
+
+/// Every 64-bit process with a visible window that has a JVM loaded (Minecraft Java clients).
 pub fn list_games() -> Vec<GameProcess> {
     let mut windows: HashMap<u32, String> = HashMap::new();
     unsafe { EnumWindows(Some(collect_window), &mut windows as *mut _ as LPARAM) };
@@ -86,10 +99,10 @@ pub fn list_games() -> Vec<GameProcess> {
         .into_iter()
         .filter_map(|(pid, title)| {
             let mods = modules(pid);
-            if !mods.iter().any(|m| m == "jvm.dll") {
+            if !mods.iter().any(|m| m == "jvm.dll") || is_32_bit(pid) {
                 return None;
             }
-            let injected = mods.iter().any(|m| m.starts_with("prism_agent"));
+            let injected = has_agent(&mods);
             Some(GameProcess {
                 pid,
                 title,
@@ -101,8 +114,15 @@ pub fn list_games() -> Vec<GameProcess> {
     games
 }
 
-/// Loads `dll` into process `pid`.
+/// Loads `dll` into process `pid`. Refuses when Prism is already loaded there (loading it twice
+/// would leave a DLL nothing can unload) and for 32-bit games.
 pub fn inject(pid: u32, dll: &Path) -> Result<(), String> {
+    if has_agent(&modules(pid)) {
+        return Err("Prism is already loaded in this game".into());
+    }
+    if is_32_bit(pid) {
+        return Err("this game runs on 32-bit Java; Prism needs 64-bit Java".into());
+    }
     let wide: Vec<u16> = dll
         .as_os_str()
         .encode_wide()
@@ -134,18 +154,18 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), String> {
         let result = (|| {
             if WriteProcessMemory(p.0, mem, wide.as_ptr() as *const c_void, bytes, null_mut()) == 0
             {
-                return Err("WriteProcessMemory failed".to_string());
+                return Err(Failed("WriteProcessMemory failed".to_string()));
             }
             // kernel32 is mapped at the same address in every process of a boot session
-            let k32 = GetModuleHandleA(b"kernel32.dll\0".as_ptr());
-            let load =
-                GetProcAddress(k32, b"LoadLibraryW\0".as_ptr()).ok_or("LoadLibraryW not found")?;
+            let k32 = GetModuleHandleA(c"kernel32.dll".as_ptr().cast());
+            let load = GetProcAddress(k32, c"LoadLibraryW".as_ptr().cast())
+                .ok_or_else(|| Failed("LoadLibraryW not found".to_string()))?;
             let thread = CreateRemoteThread(
                 p.0,
                 null_mut(),
                 0,
                 Some(std::mem::transmute::<
-                    _,
+                    unsafe extern "system" fn() -> isize,
                     unsafe extern "system" fn(*mut c_void) -> u32,
                 >(load)),
                 mem,
@@ -153,22 +173,40 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), String> {
                 null_mut(),
             );
             if thread.is_null() {
-                return Err("CreateRemoteThread failed".to_string());
+                return Err(Failed("CreateRemoteThread failed".to_string()));
             }
             let t = Handle(thread);
             if WaitForSingleObject(t.0, 15_000) != WAIT_OBJECT_0 {
-                return Err("the game didn't load the DLL in time".to_string());
+                // still loading (antivirus scan, loader lock): the game still reads the path, so it
+                // must not be freed; the few bytes are left behind
+                return Err(StillLoading);
             }
-            let mut code = 0u32;
-            GetExitCodeThread(t.0, &mut code);
-            if code == 0 {
-                return Err(
-                    "LoadLibraryW failed in the game (antivirus or missing file?)".to_string(),
-                );
+            // the thread's exit code only holds half of the module address, so look for the module
+            if !has_agent(&modules(pid)) {
+                return Err(Failed(
+                    "the game didn't load the DLL (antivirus or missing file?)".to_string(),
+                ));
             }
             Ok(())
         })();
-        VirtualFreeEx(p.0, mem, 0, MEM_RELEASE);
-        result
+        match result {
+            Ok(()) => {
+                VirtualFreeEx(p.0, mem, 0, MEM_RELEASE);
+                Ok(())
+            }
+            Err(Failed(m)) => {
+                VirtualFreeEx(p.0, mem, 0, MEM_RELEASE);
+                Err(m)
+            }
+            Err(StillLoading) => {
+                Err("the game is still loading Prism; check again in a moment".to_string())
+            }
+        }
     }
 }
+
+enum InjectError {
+    Failed(String),
+    StillLoading,
+}
+use InjectError::{Failed, StillLoading};

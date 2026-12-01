@@ -22,6 +22,9 @@ const MUTED: Color32 = Color32::from_rgb(0x9a, 0x94, 0xa8);
 const AUTO_DELAY: Duration = Duration::from_secs(3);
 
 fn main() -> eframe::Result<()> {
+    if !single_instance() {
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Prism")
@@ -34,6 +37,62 @@ fn main() -> eframe::Result<()> {
 
 enum Job {
     Injected(u32, Result<(), String>),
+}
+
+/// What the refresh thread reads from disk and the system, so the UI never waits on it.
+struct Snapshot {
+    /// when reading started; dropped if the app wrote a file after this
+    taken: Instant,
+    games: Vec<GameProcess>,
+    plugins: Vec<files::PluginFile>,
+    disabled: Vec<String>,
+    schemas: HashMap<String, Vec<files::SectionSchema>>,
+    values: HashMap<String, Map<String, Value>>,
+    log: String,
+}
+
+impl Snapshot {
+    fn read(home: &std::path::Path) -> Snapshot {
+        let taken = Instant::now();
+        let games = prism_inject::list_games();
+        let plugins = files::plugins(home);
+        let disabled = files::disabled(home);
+        let mut schemas = HashMap::new();
+        let mut values = HashMap::new();
+        let ids = plugins.iter().filter_map(|p| p.id.clone());
+        for id in std::iter::once(files::CORE_SETTINGS.to_string()).chain(ids) {
+            if let Some(s) = files::schema(home, &id) {
+                values.insert(id.clone(), files::values(home, &id));
+                schemas.insert(id, s);
+            }
+        }
+        // prism.log once the core runs; agent.log when it's newer (e.g. the core failed to start)
+        let name = match (files::log_modified(home, "prism.log"), files::log_modified(home, "agent.log")) {
+            (Some(p), Some(a)) if a > p => "agent.log",
+            (None, Some(_)) => "agent.log",
+            _ => "prism.log",
+        };
+        let log = files::log_tail(home, name, 200);
+        Snapshot { taken, games, plugins, disabled, schemas, values, log }
+    }
+}
+
+/// Reads a snapshot every 2 seconds, or sooner when asked.
+fn spawn_refresher(home: PathBuf, ctx: egui::Context) -> (mpsc::Sender<()>, mpsc::Receiver<Snapshot>) {
+    let (ask_tx, ask_rx) = mpsc::channel::<()>();
+    let (snap_tx, snap_rx) = mpsc::channel();
+    std::thread::spawn(move || loop {
+        if snap_tx.send(Snapshot::read(&home)).is_err() {
+            return;
+        }
+        ctx.request_repaint();
+        match ask_rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(()) => while ask_rx.try_recv().is_ok() {},
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+    });
+    (ask_tx, snap_rx)
 }
 
 struct App {
@@ -52,7 +111,12 @@ struct App {
     edit: settings_ui::EditState,
     log: String,
     status: Option<(String, bool)>,
-    last_refresh: Instant,
+    /// last time the app wrote a file the refresher reads
+    last_write: Instant,
+    refresh_tx: mpsc::Sender<()>,
+    snap_rx: mpsc::Receiver<Snapshot>,
+    /// games asked to unload, until they show as not injected
+    unloading: HashSet<u32>,
     /// pid -> when its window was first seen (for the auto-inject delay)
     first_seen: HashMap<u32, Instant>,
     /// pids we already tried to auto-inject (never retried automatically)
@@ -69,7 +133,8 @@ impl App {
         let install = files::install(&home);
         let settings = files::load_settings(&home);
         let (jobs_tx, jobs_rx) = mpsc::channel();
-        let mut app = App {
+        let (refresh_tx, snap_rx) = spawn_refresher(home.clone(), cc.egui_ctx.clone());
+        App {
             home,
             install,
             settings,
@@ -82,38 +147,46 @@ impl App {
             edit: Default::default(),
             log: String::new(),
             status: None,
-            last_refresh: Instant::now() - Duration::from_secs(60),
+            last_write: Instant::now(),
+            refresh_tx,
+            snap_rx,
+            unloading: HashSet::new(),
             first_seen: HashMap::new(),
             auto_tried: HashSet::new(),
             busy: HashSet::new(),
             jobs_tx,
             jobs_rx,
-        };
-        app.refresh();
-        app
+        }
     }
 
-    fn refresh(&mut self) {
-        self.games = prism_inject::list_games();
+    fn refresh(&self) {
+        let _ = self.refresh_tx.send(());
+    }
+
+    fn apply(&mut self, snap: Snapshot) {
+        if snap.taken < self.last_write {
+            // may hold values from before our own write; a newer one is on its way
+            self.refresh();
+            return;
+        }
         let now = Instant::now();
-        let live: HashSet<u32> = self.games.iter().map(|g| g.pid).collect();
+        let live: HashSet<u32> = snap.games.iter().map(|g| g.pid).collect();
         self.first_seen.retain(|pid, _| live.contains(pid));
-        for g in &self.games {
+        for g in &snap.games {
             self.first_seen.entry(g.pid).or_insert(now);
         }
-        self.plugins = files::plugins(&self.home);
-        self.disabled = files::disabled(&self.home);
-        self.schemas.clear();
-        self.values.clear();
-        let ids = self.plugins.iter().filter_map(|p| p.id.clone());
-        for id in std::iter::once(files::CORE_SETTINGS.to_string()).chain(ids) {
-            if let Some(s) = files::schema(&self.home, &id) {
-                self.values.insert(id.clone(), files::values(&self.home, &id));
-                self.schemas.insert(id, s);
-            }
+        let injected: HashSet<u32> = snap.games.iter().filter(|g| g.injected).map(|g| g.pid).collect();
+        let before = self.unloading.len();
+        self.unloading.retain(|pid| injected.contains(pid));
+        if self.unloading.len() < before && self.unloading.is_empty() {
+            self.status = Some(("Unloaded".into(), true));
         }
-        self.log = files::log_tail(&self.home, 200);
-        self.last_refresh = now;
+        self.games = snap.games;
+        self.plugins = snap.plugins;
+        self.disabled = snap.disabled;
+        self.schemas = snap.schemas;
+        self.values = snap.values;
+        self.log = snap.log;
     }
 
     fn inject(&mut self, pid: u32) {
@@ -128,7 +201,11 @@ impl App {
 
     fn unload(&mut self, pid: u32) {
         match prism_inject::request_unload(&self.home.join("bin"), pid) {
-            Ok(()) => self.status = Some(("Unloading…".into(), true)),
+            Ok(()) => {
+                self.unloading.insert(pid);
+                self.status = Some(("Unloading…".into(), true));
+                self.refresh();
+            }
             Err(e) => self.status = Some((format!("Unload failed: {e}"), false)),
         }
     }
@@ -169,11 +246,16 @@ impl eframe::App for App {
                 }
             }
         }
-        if self.last_refresh.elapsed() >= Duration::from_secs(2) {
-            self.refresh();
+        let mut fresh = false;
+        while let Ok(snap) = self.snap_rx.try_recv() {
+            self.apply(snap);
+            fresh = true;
+        }
+        if fresh {
             self.auto_inject();
         }
-        ctx.request_repaint_after(Duration::from_millis(500));
+        // the refresher wakes us on new data; this only keeps the auto-inject delay moving
+        ctx.request_repaint_after(Duration::from_secs(1));
 
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
             ui.add_space(8.0);
@@ -257,7 +339,9 @@ impl eframe::App for App {
                 let before = self.settings.clone();
                 ui.checkbox(&mut self.settings.auto_inject, "Auto-inject Lunar 1.8.9");
                 if self.settings != before {
-                    files::save_settings(&self.home, &self.settings);
+                    if let Err(e) = files::save_settings(&self.home, &self.settings) {
+                        self.status = Some((format!("Couldn't save: {e}"), false));
+                    }
                 }
 
                 let game_running = self.games.iter().any(|g| g.injected);
@@ -350,6 +434,9 @@ impl eframe::App for App {
                         self.expanded.insert(id);
                     }
                 }
+                if !toggles.is_empty() || !actions.is_empty() {
+                    self.last_write = Instant::now();
+                }
                 for (id, on) in toggles {
                     match files::set_enabled(&self.home, &id, on) {
                         Ok(()) => {
@@ -410,6 +497,34 @@ impl eframe::App for App {
             });
         });
     }
+}
+
+/// False when another Prism window is already open (that one is brought to the front instead).
+#[cfg(windows)]
+fn single_instance() -> bool {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE};
+    let name: Vec<u16> = "Local\\PrismApp".encode_utf16().chain([0]).collect();
+    // kept open for the life of the process
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    if handle.is_null() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+        return true;
+    }
+    let title: Vec<u16> = "Prism".encode_utf16().chain([0]).collect();
+    let hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+    if !hwnd.is_null() {
+        unsafe {
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+        }
+    }
+    false
+}
+
+#[cfg(not(windows))]
+fn single_instance() -> bool {
+    true
 }
 
 fn section(ui: &mut egui::Ui, title: &str) {

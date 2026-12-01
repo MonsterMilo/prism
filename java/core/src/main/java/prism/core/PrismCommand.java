@@ -51,12 +51,11 @@ final class PrismCommand {
 
     private static void toggle(CommandCall call, PluginManager plugins, boolean on) throws CommandException {
         if (call.args().size() < 2) throw new CommandException("Usage: /prism " + (on ? "on" : "off") + " <plugin>");
-        try {
-            String result = plugins.setEnabled(join(call, 1), on);
-            if (!result.isEmpty()) call.reply(result);
-        } catch (IllegalArgumentException e) {
-            throw new CommandException(e.getMessage());
-        }
+        String name = join(call, 1);
+        PluginManager.State s = plugins.find(name);
+        if (s == null || s.info == null) throw new CommandException("No plugin called '" + name + "'");
+        // never on the client thread: a plugin's onEnable/onDisable may wait for it
+        plugins.setEnabledLater(s.info.id(), on, call::reply);
     }
 
     private static PluginManager.State running(CommandCall call, PluginManager plugins, String name) throws CommandException {

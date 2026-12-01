@@ -1,5 +1,5 @@
 // Embeds the agent DLL and the core jar into Prism.exe so the app is a single file.
-// Set PRISM_AGENT_DLL and PRISM_CORE_JAR (build.sh / build.ps1 do). Without them the app looks for
+// Set PRISM_AGENT_DLL and PRISM_CORE_JAR (build.sh and CI do). Without them the app looks for
 // prism_agent.dll and prism-core.jar next to the exe instead (handy while developing).
 use std::{env, fs, path::Path};
 
