@@ -8,17 +8,18 @@ import prism.api.command.CommandCall;
 import prism.api.command.CommandException;
 import prism.api.settings.SettingType;
 
-/** {@code /prism}: help, plugins, turning them on and off, settings, version. */
+/** {@code /prism}: the menu (no arguments), help, plugins, turning them on and off, settings, version. */
 final class PrismCommand {
     private PrismCommand() {}
 
-    static void register(CommandRegistry registry, PluginManager plugins, String version, String mappings) {
+    static void register(CommandRegistry registry, PluginManager plugins, String version, String mappings, Runnable openMenu) {
         registry.owned("prism", "Prism").register(Command.builder("prism")
                 .description("Prism itself")
-                .usage("[help|plugins|on|off|settings|set|version]")
+                .usage("[menu|help|plugins|on|off|settings|set|version]")
                 .executes(call -> {
-                    String sub = call.args().isEmpty() ? "help" : call.args().get(0).toLowerCase(Locale.ROOT);
+                    String sub = call.args().isEmpty() ? "menu" : call.args().get(0).toLowerCase(Locale.ROOT);
                     switch (sub) {
+                        case "menu": openMenu.run(); break;
                         case "help": registry.help(call); break;
                         case "plugins": list(call, plugins); break;
                         case "on": case "enable": toggle(call, plugins, true); break;

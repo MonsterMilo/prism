@@ -96,9 +96,12 @@ Prism patches a few game methods to raise its events:
   Prism skips that first call, so `ChatReceiveEvent` fires once, on the client thread (the thread
   is learned from the tick hook). Replacing a message swaps the packet's chat component.
 - Outgoing chat: a message whose first word is a registered command runs it and never reaches
-  the server; anything else raises `ChatSendEvent`. Forge's own client commands run before this.
+  the server; anything else raises `ChatSendEvent`. Commands typed in the chat box are caught in
+  `GuiScreen.sendChatMessage(String, boolean)` (hook `chat-command`), before Forge's client commands,
+  so a Forge mod that registers the same word (e.g. an older Prism mod's `/prism`) can't take it.
+  `EntityPlayerSP.sendChatMessage` (hook `chat-send`) catches everything else.
 - Name clashes: the first registration owns the name; `/ownerid:name` always works. `/prism`
-  (help, plugins, version) is Prism's own and the plugin id `prism` is reserved.
+  (menu, help, plugins, on/off, settings, set, version) is Prism's own and the plugin id `prism` is reserved.
 - `Game.sendChat` calls `sendChatMessage` with a thread-local flag set, so it skips commands and events.
 
 ## Settings and plugins on/off (`PluginSettings`, `config\`)
@@ -109,6 +112,7 @@ Prism patches a few game methods to raise its events:
 | `config\<id>.json` | core, app | setting values, `{"section.key": value}` (colours `"#AARRGGBB"`, choices by name) |
 | `config\<id>.schema.json` | core | sections and settings (type, label, default, range, options) so the app can show them while the game is closed |
 | `config\actions\<id>@<key>` | app | a button press; the core runs it and deletes the file |
+| `config\prism.settings.json` (+ `.schema.json`) | core, app | Prism's own settings (menu key, menu opacity, plugin messages); buttons as `prism.settings@<key>` |
 
 - Every write is atomic (temp file, then rename). The core polls once a second: values the app
   changed are loaded (listeners fire on the client thread), dirty values are saved, the disabled
@@ -117,6 +121,22 @@ Prism patches a few game methods to raise its events:
   a warning; unknown keys are kept, so an older plugin version never wipes newer settings.
 - JSON is Prism's own small parser (`prism.core.config.Json`), so nothing clashes with the game's libraries.
 
+## In-game menu (`MenuService`, `prism.core.menu`)
+
+- `ScreenFactory` generates `PrismScreen extends GuiScreen` with ASM at runtime (Prism isn't built
+  against Minecraft) in a child of the core's loader; its methods call the static `MenuBridge`,
+  which forwards to `Menu`. Opened with `displayGuiScreen` on the next tick (so a `/prism` typed in
+  chat opens it after the chat has closed); the menu key (default Right Shift, a Prism setting) is
+  a cancelled `KeyEvent`. Unloading Prism closes it and frees its textures.
+- Drawing is plain GL11 inside `glPushAttrib(GL_ALL_ATTRIB_BITS)`/`glPopAttrib`, so the game's
+  GlStateManager cache stays right. `Paint` draws anti-aliased (feathered) rounded shapes at the real
+  pixel scale; `Text` rasterises Inter with Java2D into a texture per pixel size, so text stays sharp
+  at every GUI scale.
+- Pages: Prism's own settings, then one per plugin (switch in the header, settings in cards). Rows are
+  built from the same `Settings` objects the app reads from the schema files.
+- Tests: `-Dprism.menu.debug=true` logs every clickable rectangle when the layout changes; `tests/run.sh`
+  clicks them in the stand-in game.
+
 ## Next steps (not built yet)
 
-- In-game menu, game data API; then updates, Forge and vanilla testing.
+- Game data API; then updates, Forge and vanilla testing.

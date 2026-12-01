@@ -28,6 +28,11 @@ final class ChatService {
     private Constructor<?> textComponent;
     private boolean receiveResolved, receiveBroken;
 
+    // Minecraft.ingameGUI -> getChatGUI() -> addToSentMessages, resolved on the first typed command
+    private Field ingameField;
+    private Method chatGui, addToSent;
+    private boolean historyResolved, historyBroken;
+
     // EntityPlayerSP, resolved on the first sendChat()
     private Field playerField;
     private Method sendChatMessage;
@@ -103,6 +108,55 @@ final class ChatService {
             log.error("chat send handling failed", t);
         }
         return false;
+    }
+
+    /**
+     * From the hook on GuiScreen.sendChatMessage: the player pressed Enter in chat. Runs a Prism command
+     * here, before Forge's client commands get a chance; true means it ran. Everything else carries on
+     * to {@link #sending}.
+     */
+    boolean typed(Object screen, String message, boolean addToChat) {
+        if (message == null || !message.startsWith(CommandRegistry.PREFIX)) return false;
+        try {
+            if (!commands.tryRun(message)) return false;
+        } catch (Throwable t) {
+            log.error("command failed", t);
+            return false;
+        }
+        if (addToChat) addToHistory(message);   // so the up arrow still finds it
+        return true;
+    }
+
+    private void addToHistory(String message) {
+        if (!resolveHistory()) return;
+        try {
+            Object ingame = ingameField.get(ClientThread.minecraft());
+            if (ingame != null) addToSent.invoke(chatGui.invoke(ingame), message);
+        } catch (Throwable t) {
+            log.error("adding to chat history failed", t);
+        }
+    }
+
+    private synchronized boolean resolveHistory() {
+        if (historyResolved || historyBroken) return historyResolved;
+        try {
+            Class<?> mc = ClientThread.minecraftClass();
+            for (Field f : mc.getDeclaredFields()) {
+                if (f.getType().getName().equals("net.minecraft.client.gui.GuiIngame")) ingameField = f;
+            }
+            if (ingameField == null) throw new NoSuchFieldException("Minecraft.ingameGUI");
+            ingameField.setAccessible(true);
+            for (Method m : ingameField.getType().getMethods()) {
+                if (m.getParameterCount() == 0 && m.getReturnType().getName().equals("net.minecraft.client.gui.GuiNewChat")) chatGui = m;
+            }
+            if (chatGui == null) throw new NoSuchMethodException("GuiIngame.getChatGUI");
+            addToSent = chatGui.getReturnType().getMethod("srg".equals(mappings) ? "func_146239_a" : "addToSentMessages", String.class);
+            historyResolved = true;
+        } catch (Throwable t) {
+            historyBroken = true;
+            log.error("chat history not available for " + mappings + " names", t);
+        }
+        return historyResolved;
     }
 
     /** Game.sendChat: as if the player typed it, skipping commands and ChatSendEvent. */

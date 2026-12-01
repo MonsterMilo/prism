@@ -28,6 +28,9 @@ public final class GameHooks {
 
         /** EntityPlayerSP.sendChatMessage: args[0] is the message, which may be replaced. True cancels. */
         boolean chatSending(Object[] args);
+
+        /** GuiScreen.sendChatMessage(message, addToChat): the player pressed Enter in chat. True cancels. */
+        boolean chatTyped(Object screen, String message, boolean addToChat);
     }
 
     public static void register(Hooks hooks, Target t) {
@@ -79,6 +82,12 @@ public final class GameHooks {
         hooks.add(Hook.head("chat-receive", "net/minecraft/client/network/NetHandlerPlayClient", "handleChat", "func_147251_a",
                 "(Lnet/minecraft/network/play/server/S02PacketChat;)V", new int[] {1}, true,
                 args -> t.chatReceived(args[0])));
+
+        // the player pressed Enter in chat, before Forge's client commands: Prism's commands win over a
+        // Forge mod that registers the same word (e.g. an older Prism mod's /prism)
+        hooks.add(Hook.head("chat-command", "net/minecraft/client/gui/GuiScreen", "sendChatMessage", "func_175281_b",
+                "(Ljava/lang/String;Z)V", new int[] {0, 1, 2}, true,
+                args -> t.chatTyped(args[0], (String) args[1], (Boolean) args[2])).optional());
 
         // everything the player sends as chat or a server command (after Forge's client commands)
         hooks.add(Hook.head("chat-send", "net/minecraft/client/entity/EntityPlayerSP", "sendChatMessage", "func_71165_d",

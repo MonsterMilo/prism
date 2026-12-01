@@ -9,6 +9,9 @@ public interface Section {
 
     String label();
 
+    /** The line shown under the section title, "" if none. */
+    default String description() { return ""; }
+
     /** Sets the line shown under the section title. Returns this section. */
     Section describe(String description);
 
@@ -20,7 +23,10 @@ public interface Section {
     /** Decimal numbers from min to max in steps of {@code step} (e.g. 0.05). */
     Setting<Double> slider(String key, String label, double defaultValue, double min, double max, double step);
 
-    /** One of an enum's constants (saved by name, shown with {@code toString()}). */
+    /**
+     * One of an enum's constants, saved by name. Shown with {@code toString()}, or, if that isn't
+     * overridden, the name made readable ({@code TOP_LEFT} shows as "Top left").
+     */
     <E extends Enum<E>> Setting<E> choice(String key, String label, E defaultValue);
 
     /** One of a list of strings. */

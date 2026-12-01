@@ -105,7 +105,8 @@ impl App {
         self.disabled = files::disabled(&self.home);
         self.schemas.clear();
         self.values.clear();
-        for id in self.plugins.iter().filter_map(|p| p.id.clone()) {
+        let ids = self.plugins.iter().filter_map(|p| p.id.clone());
+        for id in std::iter::once(files::CORE_SETTINGS.to_string()).chain(ids) {
             if let Some(s) = files::schema(&self.home, &id) {
                 self.values.insert(id.clone(), files::values(&self.home, &id));
                 self.schemas.insert(id, s);
@@ -259,6 +260,34 @@ impl eframe::App for App {
                     files::save_settings(&self.home, &self.settings);
                 }
 
+                let game_running = self.games.iter().any(|g| g.injected);
+                let mut actions = Vec::new();
+                let mut open: Option<String> = None;
+
+                // Prism's own settings (written by the game once Prism has run)
+                let core = files::CORE_SETTINGS.to_string();
+                if let Some(sections) = self.schemas.get(&core) {
+                    ui.add_space(10.0);
+                    section(ui, "Prism");
+                    card(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Menu and chat").strong());
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let shown = self.expanded.contains(&core);
+                                if ui.small_button(if shown { "Hide settings" } else { "Settings" }).clicked() {
+                                    open = Some(core.clone());
+                                }
+                            });
+                        });
+                        if self.expanded.contains(&core) {
+                            ui.separator();
+                            let empty = Map::new();
+                            let values = self.values.get(&core).unwrap_or(&empty);
+                            actions.extend(settings_ui::show(ui, &mut self.edit, &core, sections, values, game_running));
+                        }
+                    });
+                }
+
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     section(ui, "Plugins");
@@ -274,10 +303,7 @@ impl eframe::App for App {
                             .color(MUTED),
                     );
                 }
-                let game_running = self.games.iter().any(|g| g.injected);
-                let mut actions = Vec::new();
                 let mut toggles: Vec<(String, bool)> = Vec::new();
-                let mut open: Option<String> = None;
                 for p in &self.plugins {
                     let id = p.id.clone().unwrap_or_default();
                     let enabled = !self.disabled.contains(&id);

@@ -6,6 +6,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GAME=""; W="$(mktemp -d)"; trap 'kill $GAME 2>/dev/null || true; rm -rf "$W"' EXIT
 fail() { echo "FAIL: $1"; echo "--- game output"; cat "$W/out.txt"; echo "--- prism.log"; cat "$W/home/logs/prism.log" 2>/dev/null; exit 1; }
 say() { printf '%s\n' "$@" > "$W/net/say.tmp"; mv "$W/net/say.tmp" "$W/net/say"; for _ in $(seq 1 50); do [ -e "$W/net/say" ] || return 0; sleep 0.1; done; fail "chat lines not typed"; }
+flag() { printf '%s\n' "$2" > "$W/net/$1.tmp"; mv "$W/net/$1.tmp" "$W/net/$1"; for _ in $(seq 1 50); do [ -e "$W/net/$1" ] || return 0; sleep 0.1; done; fail "flag $1 not picked up"; }
+# centre "x y" of a clickable thing in the menu's latest layout (logged with -Dprism.menu.debug=true)
+hit() { awk '/menu layout$/{b=""; on=1; next} /^menu layout end/{last=b; on=0; next} on{b=b $0 "\n"} END{printf "%s", last}' "$W/home/logs/prism.log" \
+    | awk -v id="$1" '$1==id{printf "%d %d\n", $2+$4/2, $3+$5/2; f=1} END{exit !f}'; }
+click_on() { local xy=""; sleep 0.3; for _ in $(seq 1 50); do xy=$(hit "$1") && break; sleep 0.1; done; [ -n "$xy" ] || fail "no '$1' in the menu"; flag click "$xy"; }
+screen_is() { for _ in $(seq 1 50); do grep "GAME SCREEN" "$W/out.txt" | tail -1 | grep -q "GAME SCREEN $1$" && return 0; sleep 0.1; done; fail "screen should be $1"; }
 wait_for() { for _ in $(seq 1 100); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 0.1; done; fail "timed out waiting for '$2' in $(basename "$1")"; }
 
 (cd "$ROOT/java" && gradle -q build)
@@ -17,7 +23,7 @@ NETTY="$W/netty.jar"
 CACHED=$(find "$HOME/.gradle/caches/modules-2" -name 'netty-all-4.0.23.Final.jar' 2>/dev/null | head -1)
 if [ -n "$CACHED" ]; then cp "$CACHED" "$NETTY"
 else curl -sSfL --retry 4 --retry-all-errors -o "$NETTY" https://repo1.maven.org/maven2/io/netty/netty-all/4.0.23.Final/netty-all-4.0.23.Final.jar; fi
-javac -d "$W/classes/game" -cp "$NETTY" $(find "$SRC/net" -name '*.java')
+javac -d "$W/classes/game" -cp "$NETTY" $(find "$SRC/net" "$SRC/org" -name '*.java')
 (cd "$W/classes/game" && jar cf "$W/game.jar" .)
 javac -d "$W/classes/launcher" "$SRC/launcher/Launcher.java"
 cp "$ROOT/java/core/build/libs/prism-core.jar" "$W/home/bin/prism-core.jar"
@@ -27,7 +33,7 @@ javac -d "$W/hooktest" -cp "$ROOT/java/api/build/libs/prism-api.jar" "$ROOT/test
 cp "$ROOT/tests/hook-plugin/plugin.properties" "$W/hooktest/"
 (cd "$W/hooktest" && jar cf "$W/home/plugins/hooktest.jar" .)
 
-mkdir -p "$W/net"; java -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+mkdir -p "$W/net"; java -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -39,7 +45,7 @@ grep -q "mcp names" "$W/home/logs/prism.log" || fail "mappings not detected as m
 echo "ok  injected, core started on the game's class loader, plugin loaded, chat on client thread"
 
 # hooks
-grep -q "hooks placed: 8" "$W/home/logs/prism.log" || fail "not all 8 hooks placed"
+grep -q "hooks placed: 9" "$W/home/logs/prism.log" || fail "not all 9 hooks placed"
 wait_for "$W/home/logs/prism.log" "counts tick=[1-9][0-9]* overlay=[1-9][0-9]* world=[1-9]"
 grep -q "overlay size 427x240 pt 0.5" "$W/home/logs/prism.log" || fail "overlay event values wrong"
 wait_for "$W/out.txt" "DRAW text '§dPrism"
@@ -137,6 +143,38 @@ say "/prism plugins"
 wait_for "$O" "Plugins (2): §aExample"
 echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"
 
+# in-game menu
+flag type "/server-cmd typed"
+wait_for "$O" "SERVER GOT C01PacketChatMessage /server-cmd typed"
+flag type "/prism"
+screen_is prism.core.menu.PrismScreen
+grep -q "FORGE MOD COMMAND" "$O" && fail "a Forge mod's /prism ran instead of Prism's"
+grep -q "GAME HISTORY /prism" "$O" || fail "/prism not added to the chat history"
+grep -q "can't open the menu\|menu drawing failed\|closing the menu failed" "$L" && fail "menu errors in the log"
+click_on "page:hooktest"
+click_on "hooktest/general.flag"
+wait_for "$L" "setting general.flag = false"
+click_on "page:prism"
+click_on "prism/chat.pluginMessages"
+wait_for "$C/prism.settings.json" '"chat.pluginMessages": false'
+grep -q '"key": "menu.key"' "$C/prism.settings.schema.json" || fail "no schema for Prism's own settings"
+flag key 1   # Esc
+screen_is null
+flag bind 54   # the menu key (right shift) while playing
+screen_is prism.core.menu.PrismScreen
+grep -q "GAME KEY 54 true" "$O" && fail "the menu key reached the game's keybinds"
+flag key 54   # the menu key again closes it
+screen_is null
+echo '{"disabled": ["hooktest"]}' > "$C/prism.json"   # the app turns it off: only the log hears about it
+wait_for "$L" "\] Disabled HookTest"
+[ "$(grep -c 'Disabled HookTest' "$O")" = 1 ] || fail "plugin messages still shown in chat when turned off"
+sed -i 's/"chat.pluginMessages": false/"chat.pluginMessages": true/' "$C/prism.settings.json"   # the app turns them back on
+sleep 1.5
+echo '{"disabled": []}' > "$C/prism.json"
+for _ in $(seq 1 50); do [ "$(grep -c 'Enabled HookTest' "$O")" = 2 ] && break; sleep 0.1; done
+[ "$(grep -c 'Enabled HookTest' "$O")" = 2 ] || fail "plugin messages not back on after the app turned them on"
+echo "ok  in-game menu: /prism beats a Forge mod's /prism, pages, switches, Esc, menu key, Prism settings"
+
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"
 echo "ok  disconnect event"
@@ -162,10 +200,14 @@ rm "$W/home/plugins/example.jar" "$W/home/plugins/hooktest.jar"
 wait_for "$W/home/logs/prism.log" "disabled Example 1.0.1"
 echo "ok  plugin removed"
 
+flag bind 54   # leave the menu open: unloading must close it
+screen_is prism.core.menu.PrismScreen
 touch "$W/home/bin/unload-$GAME"
 wait_for "$W/home/logs/agent.log" "unloaded"
 grep -q "stopped" "$W/home/logs/prism.log" 2>/dev/null || grep -q "stopped" "$W/home/logs/prism.old.log" || fail "core not stopped"
 kill -0 $GAME || fail "game died after unload"
+screen_is null
+grep -q "GL delete texture" "$O" || fail "font textures not freed on unload"
 grep -q "hooks removed" "$W/home/logs/prism.log" "$W/home/logs/prism.old.log" 2>/dev/null || fail "hooks not removed"
 touch "$W/keys"
 wait_for "$W/out.txt" "GAME KEY 30 true"
@@ -183,8 +225,8 @@ cp "$ROOT/java/example-plugin/build/libs/example-plugin.jar" "$W/home/plugins/ex
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
 for _ in $(seq 1 100); do tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" && break; sleep 0.1; done
 tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" || fail "re-inject didn't load"
-for _ in $(seq 1 50); do grep -q "hooks placed: 8" "$W/home/logs/prism.log" && break; sleep 0.1; done
-grep -q "hooks placed: 8" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
+for _ in $(seq 1 50); do grep -q "hooks placed: 9" "$W/home/logs/prism.log" && break; sleep 0.1; done
+grep -q "hooks placed: 9" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
 wait_for "$W/home/logs/prism.log" "enabled, connected=true server=embedded"   # attached to the open connection
 echo "ok  injected again, hooks placed again"
 echo "ALL PASSED"

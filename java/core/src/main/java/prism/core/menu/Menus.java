@@ -1,0 +1,23 @@
+package prism.core.menu;
+
+import prism.api.Logger;
+
+/** The core's handle on the menu: open and close it (client thread only). */
+public final class Menus {
+    private final Menu menu;
+
+    public Menus(MenuModel model, String mappings, Class<?> minecraftClass, Logger log) {
+        this.menu = new Menu(model, new ScreenFactory(mappings, minecraftClass), log);
+    }
+
+    public void open(Object minecraft) throws Exception {
+        if (minecraft == null || menu.isOpen(minecraft)) return;
+        menu.open(minecraft);
+    }
+
+    public void close(Object minecraft) {
+        if (minecraft != null && menu.isOpen(minecraft)) menu.close();
+        MenuBridge.detach();
+        Text.dispose();
+    }
+}

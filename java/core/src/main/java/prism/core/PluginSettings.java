@@ -40,10 +40,15 @@ final class PluginSettings implements Settings {
     private volatile boolean dirty, schemaDirty, closed;
 
     PluginSettings(PluginInfo info, Path configDir, Logger log) {
+        this(info, configDir, log, info.id());
+    }
+
+    /** {@code fileBase}: the files are {@code <fileBase>.json} and {@code <fileBase>.schema.json}. */
+    PluginSettings(PluginInfo info, Path configDir, Logger log, String fileBase) {
         this.info = info;
         this.log = log;
-        this.values = new ConfigFile(configDir.resolve(info.id() + ".json"));
-        this.schema = new ConfigFile(configDir.resolve(info.id() + ".schema.json"));
+        this.values = new ConfigFile(configDir.resolve(fileBase + ".json"));
+        this.schema = new ConfigFile(configDir.resolve(fileBase + ".schema.json"));
         try {
             stored.putAll(values.read());
         } catch (IOException e) {
@@ -78,6 +83,12 @@ final class PluginSettings implements Settings {
         synchronized (this) {
             return settings.get(key);
         }
+    }
+
+    /** TOP_LEFT -> "Top left". */
+    static String readable(String name) {
+        String s = name.replace('_', ' ').trim().toLowerCase(Locale.ROOT);
+        return s.isEmpty() ? name : Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
     // ------------------------------------------------------------------ files
@@ -168,6 +179,7 @@ final class PluginSettings implements Settings {
 
         @Override public String key() { return key; }
         @Override public String label() { return label; }
+        @Override public String description() { return description; }
 
         @Override
         public Section describe(String text) {
@@ -243,7 +255,7 @@ final class PluginSettings implements Settings {
             List<String> names = new ArrayList<>(), labels = new ArrayList<>();
             for (E e : all) {
                 names.add(e.name());
-                labels.add(e.toString());
+                labels.add(e.toString().equals(e.name()) ? readable(e.name()) : e.toString());
             }
             SettingImpl<E> s = add(key, label, SettingType.CHOICE, def, new Codec<E>() {
                 E decode(Object o) { return Enum.valueOf(type, (String) o); }

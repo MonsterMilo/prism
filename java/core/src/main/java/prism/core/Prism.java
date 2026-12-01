@@ -5,6 +5,9 @@ import java.nio.file.Paths;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import prism.api.Logger;
+import prism.api.PluginInfo;
+import prism.api.event.KeyEvent;
+import prism.api.settings.Setting;
 import prism.api.event.ShutdownEvent;
 import prism.core.hook.GameHooks;
 import prism.core.hook.Hooks;
@@ -15,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.5.0";
+    public static final String VERSION = "0.6.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     private static Bus bus;
@@ -23,6 +26,8 @@ public final class Prism {
     private static Hooks hooks;
     private static Connections connections;
     private static Thread shutdownHook;
+    private static volatile MenuService menu;
+    private static PluginSettings coreSettings;
 
     private Prism() {}
 
@@ -63,11 +68,29 @@ public final class Prism {
                 public void tick() { ClientThread.markTick(); }
                 public boolean chatReceived(Object packet) { return chat.received(packet); }
                 public boolean chatSending(Object[] args) { return chat.sending(args); }
+                public boolean chatTyped(Object screen, String message, boolean addToChat) {
+                    return chat.typed(screen, message, addToChat);
+                }
             });
             log.info("hooks placed: " + hooks.install());
             conns.attachCurrent(ClientThread.minecraft());
             plugins = new PluginManager(dir, Prism.class.getClassLoader(), bus, game, connections, commands);
-            PrismCommand.register(commands, plugins, VERSION, mappings);   // before plugins can claim /prism
+            coreSettings = new PluginSettings(new PluginInfo("prism", "Prism", VERSION, ""), dir.resolve("config"),
+                    CoreLog.forSource("settings"), PluginManager.CORE_SETTINGS);
+            prism.api.settings.Section menuSection = coreSettings.section("menu", "Menu");
+            Setting<Integer> menuKey = menuSection.key("key", "Menu key", 54).describe("Opens this menu");
+            Setting<Integer> opacity = menuSection.slider("opacity", "Background opacity", 94, 50, 100)
+                    .describe("How see-through the menu is");
+            Setting<Boolean> pluginMessages = coreSettings.section("chat", "Chat")
+                    .toggle("pluginMessages", "Plugin messages", true)
+                    .describe("Shows \"Loaded\" and similar lines in chat");
+            coreSettings.flush();
+            plugins.coreSettings(coreSettings);
+            plugins.showMessages(pluginMessages::get);
+            MenuService m = new MenuService(plugins, coreSettings, menuKey, opacity, mappings, minecraft);
+            menu = m;
+            bus.owned("prism").on(KeyEvent.class, m::onKey);
+            PrismCommand.register(commands, plugins, VERSION, mappings, m::open);   // before plugins can claim /prism
             plugins.start();
             shutdownHook = new Thread(Prism::stop, "Prism Shutdown");
             Runtime.getRuntime().addShutdownHook(shutdownHook);
@@ -86,6 +109,12 @@ public final class Prism {
         Logger log = CoreLog.forSource("core");
         log.info("stopping");
         try {
+            if (menu != null) menu.closeAndWait();   // its screen class goes away with the core
+        } catch (Throwable t) {
+            log.error("closing the menu failed", t);
+        }
+        menu = null;
+        try {
             if (bus != null) bus.post(new ShutdownEvent());
             if (plugins != null) plugins.stop();
         } catch (Throwable t) {
@@ -103,6 +132,8 @@ public final class Prism {
             log.error("removing hooks failed", t);
         }
         hooks = null;
+        if (coreSettings != null) coreSettings.close();
+        coreSettings = null;
         Tasks.stop();
         if (shutdownHook != null && Thread.currentThread() != shutdownHook) {
             try {
