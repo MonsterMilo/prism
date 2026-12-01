@@ -54,7 +54,7 @@ final class PacketHandler extends ChannelDuplexHandler {
             ctx.fireChannelRead(msg);
             return;
         }
-        PacketReceiveEvent e = owner.post(new PacketReceiveEvent(msg));
+        PacketReceiveEvent e = owner.post(new PacketReceiveEvent(msg, prism.core.game.Remap::packetName));
         if (!e.isCancelled()) ctx.fireChannelRead(e.packet());
     }
 
@@ -64,7 +64,7 @@ final class PacketHandler extends ChannelDuplexHandler {
             ctx.write(msg, promise);
             return;
         }
-        PacketSendEvent e = owner.post(new PacketSendEvent(msg));
+        PacketSendEvent e = owner.post(new PacketSendEvent(msg, prism.core.game.Remap::packetName));
         if (e.isCancelled()) promise.setSuccess();
         else ctx.write(e.packet(), promise);
     }

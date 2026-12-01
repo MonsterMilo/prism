@@ -425,8 +425,13 @@ final class PluginManager {
             log.error("failed to load " + e.file, t);
             boolean newerApi = t instanceof LinkageError && String.valueOf(t.getMessage()).contains("prism/api")
                     || t instanceof LinkageError && String.valueOf(t.getMessage()).contains("prism.api");
-            e.error = newerApi ? "Made for a newer Prism. Update Prism to use it." : "Failed to start: " + t;
-            message("§c" + e.info.name() + (newerApi ? " needs a newer Prism" : " failed to load (see log)"));
+            // built for a newer Java than the game runs (vanilla and Forge 1.8.9 run Java 8, Lunar newer)
+            boolean newerJava = t instanceof UnsupportedClassVersionError;
+            e.error = newerApi ? "Made for a newer Prism. Update Prism to use it."
+                    : newerJava ? "Built for a newer Java than this game runs (Java " + javaVersion() + ")."
+                    : "Failed to start: " + t;
+            message("§c" + e.info.name() + (newerApi ? " needs a newer Prism"
+                    : newerJava ? " doesn't run on this game's Java " + javaVersion() : " failed to load (see log)"));
             if (l != null) l.ctx.close();   // drop whatever onEnable registered before failing
             closeQuietly(cl);
             deleteQuietly(copy);
@@ -649,5 +654,11 @@ final class PluginManager {
             cmds.close();
             settings.close();
         }
+    }
+
+    /** The game's Java version: 8, 17, 21... */
+    private static String javaVersion() {
+        String v = System.getProperty("java.specification.version", "?");
+        return v.startsWith("1.") ? v.substring(2) : v;
     }
 }

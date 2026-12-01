@@ -36,9 +36,9 @@ final class Patcher {
         boolean changed = false;
         for (int i = 0; i < hooks.size(); i++) {
             Hook h = hooks.get(i);
-            MethodNode m = find(cn, h.name(mappings), h.desc);
+            MethodNode m = find(cn, h.name(mappings), h.desc(mappings));
             if (m == null) {
-                r.problems[i] = "method " + h.name(mappings) + h.desc + " not found";
+                r.problems[i] = "method " + h.name(mappings) + h.desc(mappings) + " not found";
                 continue;
             }
             if (h.cancelable && (h.at != Hook.At.HEAD || Type.getReturnType(m.desc) != Type.VOID_TYPE)) {
@@ -83,7 +83,7 @@ final class Patcher {
         switch (h.at) {
             case HEAD: {
                 AbstractInsnNode first = m.instructions.getFirst();
-                m.instructions.insertBefore(first, call(m, h, first));
+                m.instructions.insertBefore(first, call(m, h, first, mappings));
                 count = 1;
                 break;
             }
@@ -91,7 +91,7 @@ final class Patcher {
                 for (AbstractInsnNode n : m.instructions.toArray()) {
                     int op = n.getOpcode();
                     if (op >= Opcodes.IRETURN && op <= Opcodes.RETURN) {
-                        m.instructions.insertBefore(n, call(m, h, null));
+                        m.instructions.insertBefore(n, call(m, h, null, mappings));
                         count++;
                     }
                 }
@@ -101,8 +101,8 @@ final class Patcher {
                 for (AbstractInsnNode n : m.instructions.toArray()) {
                     if (n instanceof MethodInsnNode) {
                         MethodInsnNode mi = (MethodInsnNode) n;
-                        if (mi.owner.equals(h.callOwner) && mi.name.equals(callName) && mi.desc.equals(h.callDesc)) {
-                            m.instructions.insertBefore(n, call(m, h, null));
+                        if (mi.owner.equals(h.callOwner(mappings)) && mi.name.equals(callName) && mi.desc.equals(h.callDesc(mappings))) {
+                            m.instructions.insertBefore(n, call(m, h, null, mappings));
                             count++;
                         }
                     }
@@ -116,7 +116,7 @@ final class Patcher {
      * ((Predicate) System.getProperties().get(key)).test(new Object[]{...})
      * then either pop, or (cancelable, HEAD only) "if true: return".
      */
-    private static InsnList call(MethodNode m, Hook h, AbstractInsnNode next) {
+    private static InsnList call(MethodNode m, Hook h, AbstractInsnNode next, String mappings) {
         InsnList l = new InsnList();
         l.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/System", "getProperties", "()Ljava/util/Properties;", false));
         l.add(new LdcInsnNode(h.key()));
@@ -165,7 +165,7 @@ final class Patcher {
             l.add(resume);
             l.add(new FrameNode(Opcodes.F_NEW, 0, null, 0, null));
             FrameNode f = (FrameNode) l.getLast();
-            f.local = initialLocals(m, isStatic, h.owner);
+            f.local = initialLocals(m, isStatic, h.owner(mappings));
             f.stack = new java.util.ArrayList<>();
         }
         return l;

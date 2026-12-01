@@ -1,7 +1,7 @@
 # Prism
 
 An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running game
-(Lunar Client first; Forge and vanilla next) and runs Java plugins inside it.
+(Lunar Client, Forge or vanilla) and runs Java plugins inside it.
 
 > Status: early. Injection, the Java core, plugin loading with hot reload, the desktop app,
 > game events (ticks, HUD/world rendering, keys and mouse), packets, chat, commands, plugin
@@ -12,7 +12,7 @@ An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running g
 
 1. Download `Prism.exe` from the latest [release](https://github.com/MonsterMilo/prism/releases/latest).
    Keep it in a folder you own (Downloads is fine): the app updates itself there.
-2. Start Lunar Client 1.8.9 and run `Prism.exe`.
+2. Start Minecraft 1.8.9 (Lunar Client, Forge or vanilla) and run `Prism.exe`.
 3. Prism injects on its own (or press **Inject**). You'll see `[Prism] Loaded` in chat.
 4. Drop plugin `.jar` files into the plugins folder (**Open folder** in the app).
    Plugins reload by themselves when a jar changes.
@@ -32,7 +32,7 @@ Everything lives in `%APPDATA%\Prism`: `plugins\`, `config\` (settings), `data\`
 
 ## Writing a plugin
 
-Compile against `prism-api.jar` (Java 8). Add a `plugin.properties` to the jar:
+Compile against `prism-api.jar` for Java 8 (`--release 8`): vanilla and Forge 1.8.9 run on Java 8. Add a `plugin.properties` to the jar:
 
 ```properties
 id=example
@@ -103,7 +103,7 @@ the app updates from.
 
 ## Good to know
 
-- Prism only runs inside your own game. It does not touch Lunar's files.
+- Prism only runs inside your own game. It does not touch the client's files.
 - Injecting into a client may be against that client's terms. Use it at your own risk.
 - Some antivirus tools flag injectors. The full source is here so you can build it yourself.
 - The menu uses the [Inter](https://github.com/rsms/inter) font (SIL Open Font License, see

@@ -2,6 +2,8 @@ package prism.core.hook;
 
 import java.util.function.Predicate;
 
+import prism.core.game.Remap;
+
 /**
  * One place in a game method where Prism calls in. The injected code only uses JDK classes:
  * {@code ((Predicate) System.getProperties().get(key)).test(new Object[]{args...})}, and for a
@@ -12,8 +14,8 @@ public final class Hook {
     public enum At { HEAD, TAIL, BEFORE_CALL }
 
     final String id;
-    final String owner;          // internal name, e.g. net/minecraft/client/Minecraft
-    final String[] names;        // method name per mapping: {mcp, srg}
+    final String owner;          // internal MCP name, e.g. net/minecraft/client/Minecraft
+    final String[] names;        // method name: {mcp, srg} (vanilla's comes from Remap)
     final String desc;
     final At at;
     final String callOwner;      // BEFORE_CALL: the called method
@@ -73,11 +75,16 @@ public final class Hook {
 
     String key() { return "prism.hook." + id; }
 
-    String name(String mappings) { return pick(names, mappings); }
+    String name(String mappings) { return Remap.member(mappings, names[0], names[1]); }
 
-    String callName(String mappings) { return pick(callNames, mappings); }
+    String callName(String mappings) { return Remap.member(mappings, callNames[0], callNames[1]); }
 
-    private static String pick(String[] n, String mappings) {
-        return "srg".equals(mappings) ? n[1] : n[0];
-    }
+    /** The class, as this client names it (internal name). */
+    String owner(String mappings) { return Remap.cls(mappings, owner); }
+
+    String desc(String mappings) { return Remap.desc(mappings, desc); }
+
+    String callOwner(String mappings) { return Remap.cls(mappings, callOwner); }
+
+    String callDesc(String mappings) { return Remap.desc(mappings, callDesc); }
 }

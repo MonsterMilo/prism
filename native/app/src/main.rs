@@ -1,4 +1,4 @@
-//! Prism desktop app: finds games, injects Prism (by hand or automatically into Lunar 1.8.9),
+//! Prism desktop app: finds games, injects Prism (by hand or automatically into 1.8.9 games),
 //! lists plugins (on/off and their settings) and shows the log.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -415,11 +415,11 @@ impl App {
                 files::app_log(
                     &self.home,
                     &format!(
-                        "game {}: \"{}\" exe={} lunar-1.8.9={} injected={}",
+                        "game {}: \"{}\" exe={} 1.8.9={} injected={}",
                         g.pid,
                         g.title,
                         g.exe.as_deref().unwrap_or("?"),
-                        g.is_lunar_189(),
+                        g.is_189(),
                         g.build.as_deref().unwrap_or(if g.injected { "yes" } else { "no" })
                     ),
                 );
@@ -554,7 +554,7 @@ impl App {
         let due: Vec<u32> = self
             .games
             .iter()
-            .filter(|g| g.is_lunar_189() && !g.injected && !self.auto_tried.contains(&g.pid))
+            .filter(|g| g.is_189() && !g.injected && !self.auto_tried.contains(&g.pid))
             .filter(|g| {
                 self.first_seen
                     .get(&g.pid)
@@ -774,7 +774,7 @@ impl eframe::App for App {
                     None => {}
                 }
                 let before = self.settings.clone();
-                ui.checkbox(&mut self.settings.auto_inject, "Auto-inject Lunar 1.8.9");
+                ui.checkbox(&mut self.settings.auto_inject, "Auto-inject 1.8.9 games");
                 ui.checkbox(&mut self.settings.check_updates, "Check for updates");
                 if self.settings.check_updates != before.check_updates {
                     self.check_updates.store(self.settings.check_updates, Ordering::Relaxed);

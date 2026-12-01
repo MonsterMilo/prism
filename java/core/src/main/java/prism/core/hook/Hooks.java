@@ -38,14 +38,10 @@ public final class Hooks {
 
     /** Patches every class that has hooks. Returns how many hooks were placed. */
     public int install() {
-        if ("notch".equals(mappings)) {
-            log.warn("hooks: vanilla (notch) names aren't supported yet");
-            return 0;
-        }
         Map<String, List<Hook>> byClass = new LinkedHashMap<>();
         for (Hook h : hooks) {
             System.getProperties().put(h.key(), guarded(h));   // before any patched code can run
-            byClass.computeIfAbsent(h.owner, k -> new ArrayList<>()).add(h);
+            byClass.computeIfAbsent(h.owner(mappings), k -> new ArrayList<>()).add(h);
         }
         int placed = 0;
         for (Map.Entry<String, List<Hook>> e : byClass.entrySet()) {

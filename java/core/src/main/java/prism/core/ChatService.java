@@ -7,6 +7,7 @@ import java.lang.reflect.Method;
 import prism.api.Logger;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.ChatSendEvent;
+import prism.core.game.Remap;
 
 /**
  * Chat in both directions: raises {@link ChatReceiveEvent} for server messages, runs Prism
@@ -73,17 +74,16 @@ final class ChatService {
         try {
             for (Field f : packetClass.getDeclaredFields()) {
                 if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
-                if (componentField == null && f.getType().getName().endsWith(".IChatComponent")) componentField = f;
+                if (componentField == null && f.getType().getName().equals(Remap.cls(mappings, "net.minecraft.util.IChatComponent"))) componentField = f;
                 if (typeField == null && f.getType() == byte.class) typeField = f;
             }
             if (componentField == null) throw new NoSuchFieldException("no IChatComponent field in " + packetClass.getName());
             componentField.setAccessible(true);
             if (typeField != null) typeField.setAccessible(true);
             Class<?> component = componentField.getType();
-            boolean srg = "srg".equals(mappings);
-            plainText = component.getMethod(srg ? "func_150260_c" : "getUnformattedText");
-            formattedText = component.getMethod(srg ? "func_150254_d" : "getFormattedText");
-            textComponent = Class.forName("net.minecraft.util.ChatComponentText", false, loader).getConstructor(String.class);
+            plainText = component.getMethod(Remap.member(mappings, "getUnformattedText", "func_150260_c"));
+            formattedText = component.getMethod(Remap.member(mappings, "getFormattedText", "func_150254_d"));
+            textComponent = Class.forName(Remap.cls(mappings, "net.minecraft.util.ChatComponentText"), false, loader).getConstructor(String.class);
             receiveResolved = true;
         } catch (Throwable t) {
             receiveBroken = true;
@@ -142,15 +142,15 @@ final class ChatService {
         try {
             Class<?> mc = ClientThread.minecraftClass();
             for (Field f : mc.getDeclaredFields()) {
-                if (f.getType().getName().equals("net.minecraft.client.gui.GuiIngame")) ingameField = f;
+                if (f.getType().getName().equals(Remap.cls(mappings, "net.minecraft.client.gui.GuiIngame"))) ingameField = f;
             }
             if (ingameField == null) throw new NoSuchFieldException("Minecraft.ingameGUI");
             ingameField.setAccessible(true);
             for (Method m : ingameField.getType().getMethods()) {
-                if (m.getParameterCount() == 0 && m.getReturnType().getName().equals("net.minecraft.client.gui.GuiNewChat")) chatGui = m;
+                if (m.getParameterCount() == 0 && m.getReturnType().getName().equals(Remap.cls(mappings, "net.minecraft.client.gui.GuiNewChat"))) chatGui = m;
             }
             if (chatGui == null) throw new NoSuchMethodException("GuiIngame.getChatGUI");
-            addToSent = chatGui.getReturnType().getMethod("srg".equals(mappings) ? "func_146239_a" : "addToSentMessages", String.class);
+            addToSent = chatGui.getReturnType().getMethod(Remap.member(mappings, "addToSentMessages", "func_146239_a"), String.class);
             historyResolved = true;
         } catch (Throwable t) {
             historyBroken = true;
@@ -186,7 +186,7 @@ final class ChatService {
     private synchronized boolean resolveSend() {
         if (sendResolved || sendBroken) return sendResolved;
         try {
-            Class<?> playerClass = Class.forName("net.minecraft.client.entity.EntityPlayerSP", false, loader);
+            Class<?> playerClass = Class.forName(Remap.cls(mappings, "net.minecraft.client.entity.EntityPlayerSP"), false, loader);
             for (Field f : ClientThread.minecraftClass().getDeclaredFields()) {
                 if (f.getType() == playerClass) {
                     playerField = f;
@@ -195,7 +195,7 @@ final class ChatService {
             }
             if (playerField == null) throw new NoSuchFieldException("no player field in Minecraft");
             playerField.setAccessible(true);
-            sendChatMessage = playerClass.getMethod("srg".equals(mappings) ? "func_71165_d" : "sendChatMessage", String.class);
+            sendChatMessage = playerClass.getMethod(Remap.member(mappings, "sendChatMessage", "func_71165_d"), String.class);
             sendResolved = true;
         } catch (Throwable t) {
             sendBroken = true;
