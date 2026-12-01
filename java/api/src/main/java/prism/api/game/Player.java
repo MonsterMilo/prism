@@ -25,10 +25,17 @@ public interface Player extends Entity {
     Team team();
 
     /**
-     * Whether they're in the tab list. Servers add fake players for NPCs and holograms, which aren't;
-     * use this to tell real players apart.
+     * Whether they're in the tab list. Servers add fake players for NPCs and holograms, which usually
+     * aren't. To tell real players apart, use {@link #npc()}.
      */
     boolean inTabList();
+
+    /**
+     * Whether this is a player the server made up (an NPC, a hologram, an anticheat bot) rather than a
+     * real person: not in the tab list, or shaped like Hypixel's NPCs (a version 2 UUID and a random
+     * 10-character name), which Hypixel lists in the tab list for a few seconds.
+     */
+    boolean npc();
 
     /** Distance to another player, in blocks. */
     default double distanceTo(Player other) { return distanceTo(other.x(), other.y(), other.z()); }

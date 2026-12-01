@@ -4,7 +4,7 @@ import java.util.List;
 
 /** The world you're in. */
 public interface World {
-    /** Every player the game knows of nearby, you included (and servers' fake players, see {@link Player#inTabList()}). */
+    /** Every player the game knows of nearby, you included (and servers' fake players, see {@link Player#npc()}). */
     List<Player> players();
 
     /** Everything the game has loaded around you (players too), in no particular order. */
