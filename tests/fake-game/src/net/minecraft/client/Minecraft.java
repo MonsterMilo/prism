@@ -11,6 +11,51 @@ import net.minecraft.client.settings.KeyBinding;
 public class Minecraft {
     private static Minecraft theMinecraft;
     public GuiIngame ingameGUI;
+    public net.minecraft.client.gui.GuiScreen currentScreen;
+
+    public void displayGuiScreen(net.minecraft.client.gui.GuiScreen screen) {
+        if (currentScreen != null) currentScreen.onGuiClosed();
+        currentScreen = screen;
+        if (screen != null) screen.setWorldAndResolution(this, 427, 240);
+        System.out.println("GAME SCREEN " + (screen == null ? "null" : screen.getClass().getName()));
+    }
+
+    private static String readFlag(String name) {
+        java.io.File f = new java.io.File(System.getProperty("fake.net", "/nonexistent"), name);
+        if (!f.exists()) return null;
+        try {
+            String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            f.delete();
+            return s;
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /** Stand-in for the player's mouse and keyboard on screens, driven by flag files from the test. */
+    private void screenInput() throws java.io.IOException {
+        String typed = readFlag("type");   // lines typed into the chat box, Enter after each
+        if (typed != null) {
+            for (String line : typed.split("\n")) {
+                if (line.isEmpty()) continue;
+                net.minecraft.client.gui.GuiChat chat = new net.minecraft.client.gui.GuiChat();
+                displayGuiScreen(chat);
+                chat.enter(line);
+            }
+        }
+        String click = readFlag("click");  // "x y"
+        if (click != null && currentScreen != null) {
+            String[] xy = click.trim().split(" ");
+            currentScreen.testClick(Integer.parseInt(xy[0]), Integer.parseInt(xy[1]));
+        }
+        String key = readFlag("key");      // an LWJGL key code, typed on the open screen
+        if (key != null && currentScreen != null) currentScreen.testKey((char) 0, Integer.parseInt(key.trim()));
+        String bind = readFlag("bind");    // an LWJGL key code, pressed while playing
+        if (bind != null && currentScreen == null) {
+            KeyBinding.setKeyBindState(Integer.parseInt(bind.trim()), true);
+            KeyBinding.setKeyBindState(Integer.parseInt(bind.trim()), false);
+        }
+    }
     public FontRenderer fontRendererObj = new FontRenderer();
     public EntityRenderer entityRenderer = new EntityRenderer();
     public static int ticks;
@@ -110,7 +155,12 @@ public class Minecraft {
 
     public void runTick() { ticks++; }
 
+    /** Like the real game: runs right away when called on the client thread, else queues it. */
     public Object addScheduledTask(Runnable r) {
+        if (isCallingFromMinecraftThread()) {
+            r.run();
+            return null;
+        }
         synchronized (scheduledTasks) { scheduledTasks.add(r); }
         return null;
     }
@@ -130,6 +180,8 @@ public class Minecraft {
             theMinecraft.network();
             theMinecraft.entityRenderer.renderWorldPass(2, 0.5f, System.nanoTime());
             theMinecraft.ingameGUI.renderGameOverlay(0.5f);
+            theMinecraft.screenInput();
+            if (theMinecraft.currentScreen != null) theMinecraft.currentScreen.drawScreen(200, 120, 0.5f);
             if (new java.io.File(System.getProperty("fake.keys", "/nonexistent")).exists()) {
                 new java.io.File(System.getProperty("fake.keys")).delete();
                 KeyBinding.setKeyBindState(30, true);    // A

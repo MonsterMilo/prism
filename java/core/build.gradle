@@ -7,6 +7,8 @@ dependencies {
     implementation 'org.ow2.asm:asm-tree:9.7.1'
     // the game's own Netty (Minecraft 1.8.9 ships 4.0.23); not bundled
     compileOnly 'io.netty:netty-all:4.0.23.Final'
+    // the game's own LWJGL 2 (MC ships 2.9.4-nightly, same API; OpenGL and input for the in-game menu); not bundled
+    compileOnly 'org.lwjgl.lwjgl:lwjgl:2.9.3'
 }
 jar { enabled = false }
 shadowJar {

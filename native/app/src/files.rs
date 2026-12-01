@@ -194,6 +194,9 @@ pub fn log_tail(home: &Path, n: usize) -> String {
 
 use serde_json::{Map, Value};
 
+/// Id (file base) of Prism's own settings: config\prism.settings.json. Never a plugin id (no dots allowed).
+pub const CORE_SETTINGS: &str = "prism.settings";
+
 fn config_dir(home: &Path) -> PathBuf {
     home.join("config")
 }

@@ -1,0 +1,213 @@
+package prism.core.menu;
+
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.HashMap;
+import java.util.Map;
+
+import org.lwjgl.opengl.GL11;
+
+/**
+ * Smooth text for the menu: Inter, rasterised by Java2D at the exact screen pixel size into a
+ * texture (one per size and weight), so it stays sharp at every GUI scale. Supports {@code §}
+ * colour codes. Characters 32-255.
+ */
+final class Text {
+    private Text() {}
+
+    private static final int FIRST = 32, LAST = 255;
+    private static final int[] MC_COLORS = {
+        0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
+        0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
+    };
+
+    private static Font medium, semibold;
+    private static final Map<Integer, Atlas> atlases = new HashMap<>();
+
+    private static final class Atlas {
+        int texture, size;
+        float ascent, height;   // in screen pixels
+        final float[] advance = new float[LAST + 1];
+        final int[] gx = new int[LAST + 1], gy = new int[LAST + 1], gw = new int[LAST + 1], gh = new int[LAST + 1];
+        int texW, texH, pad;
+    }
+
+    private static synchronized void loadFonts() {
+        if (medium != null) return;
+        medium = load("/prism/fonts/Inter-Medium.ttf");
+        semibold = load("/prism/fonts/Inter-SemiBold.ttf");
+    }
+
+    private static Font load(String path) {
+        try (InputStream in = Text.class.getResourceAsStream(path)) {
+            if (in != null) return Font.createFont(Font.TRUETYPE_FONT, in);
+        } catch (Exception ignored) {
+        }
+        return new Font(Font.SANS_SERIF, Font.PLAIN, 12);
+    }
+
+    private static Atlas atlas(float sizeGui, boolean bold) {
+        int px = Math.max(6, Math.round(sizeGui * Paint.scale));
+        int key = px * 2 + (bold ? 1 : 0);
+        Atlas a = atlases.get(key);
+        if (a == null) {
+            a = build(px, bold);
+            atlases.put(key, a);
+        }
+        return a;
+    }
+
+    private static Atlas build(int px, boolean bold) {
+        loadFonts();
+        Font font = (bold ? semibold : medium).deriveFont((float) px);
+        BufferedImage probe = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D pg = probe.createGraphics();
+        hints(pg);
+        pg.setFont(font);
+        FontMetrics fm = pg.getFontMetrics();
+        Atlas a = new Atlas();
+        a.size = px;
+        a.ascent = fm.getAscent();
+        a.height = fm.getAscent() + fm.getDescent();
+        a.pad = 2;
+        int cellH = fm.getAscent() + fm.getDescent() + a.pad * 2;
+        int texW = 512, x = 0, y = 0;
+        for (int c = FIRST; c <= LAST; c++) {
+            if (c >= 127 && c < 160) continue;
+            int w = (int) Math.ceil(fm.getStringBounds(String.valueOf((char) c), pg).getWidth()) + a.pad * 2;
+            if (x + w > texW) {
+                x = 0;
+                y += cellH;
+            }
+            a.gx[c] = x;
+            a.gy[c] = y;
+            a.gw[c] = w;
+            a.gh[c] = cellH;
+            a.advance[c] = (float) fm.getStringBounds(String.valueOf((char) c), pg).getWidth();
+            x += w;
+        }
+        pg.dispose();
+        int texH = 1;
+        while (texH < y + cellH) texH <<= 1;
+        a.texW = texW;
+        a.texH = texH;
+        BufferedImage img = new BufferedImage(texW, texH, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        hints(g);
+        g.setFont(font);
+        g.setColor(Color.WHITE);
+        for (int c = FIRST; c <= LAST; c++) {
+            if (a.gw[c] == 0) continue;
+            g.drawString(String.valueOf((char) c), a.gx[c] + a.pad, a.gy[c] + a.pad + fm.getAscent());
+        }
+        g.dispose();
+        int[] argb = img.getRGB(0, 0, texW, texH, null, 0, texW);
+        ByteBuffer buf = ByteBuffer.allocateDirect(texW * texH * 4).order(ByteOrder.nativeOrder());
+        for (int p : argb) {
+            buf.put((byte) 255).put((byte) 255).put((byte) 255).put((byte) (p >>> 24));
+        }
+        buf.flip();
+        a.texture = GL11.glGenTextures();
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, a.texture);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 4);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, texW, texH, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
+        return a;
+    }
+
+    private static void hints(Graphics2D g) {
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+    }
+
+    /** Width in GUI units, ignoring colour codes. */
+    static float width(String s, float size, boolean bold) {
+        Atlas a = atlas(size, bold);
+        float w = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '§' && i + 1 < s.length()) {
+                i++;
+                continue;
+            }
+            if (c <= LAST && a.gw[c] > 0) w += a.advance[c];
+            else w += a.advance['?'];
+        }
+        return w / Paint.scale;
+    }
+
+    /** Line height in GUI units. */
+    static float height(float size) { return atlas(size, false).height / Paint.scale; }
+
+    /** Cuts the text to fit, adding "..." if it had to. */
+    static String fit(String s, float maxWidth, float size, boolean bold) {
+        if (width(s, size, bold) <= maxWidth) return s;
+        String dots = "...";
+        for (int end = s.length() - 1; end > 0; end--) {
+            String t = s.substring(0, end) + dots;
+            if (width(t, size, bold) <= maxWidth) return t;
+        }
+        return dots;
+    }
+
+    /** Draws with the top of the line at y. Returns the width drawn (GUI units). */
+    static float draw(String s, float x, float y, float size, int argb, boolean bold) {
+        Atlas a = atlas(size, bold);
+        float sc = Paint.scale;
+        float px = Math.round(x * sc), py = Math.round(y * sc);
+        float startX = px;
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, a.texture);
+        int color = argb;
+        setColor(color);
+        GL11.glBegin(GL11.GL_QUADS);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '§' && i + 1 < s.length()) {
+                char code = Character.toLowerCase(s.charAt(++i));
+                int idx = "0123456789abcdef".indexOf(code);
+                if (idx >= 0) color = (argb & 0xFF000000) | MC_COLORS[idx];
+                else if (code == 'r') color = argb;
+                setColor(color);
+                continue;
+            }
+            if (c > LAST || a.gw[c] == 0) c = '?';
+            float gx = px - a.pad, gy = py - a.pad;
+            float w = a.gw[c], h = a.gh[c];
+            float u0 = a.gx[c] / (float) a.texW, v0 = a.gy[c] / (float) a.texH;
+            float u1 = (a.gx[c] + w) / a.texW, v1 = (a.gy[c] + h) / a.texH;
+            GL11.glTexCoord2f(u0, v0);
+            GL11.glVertex2f(gx / sc, gy / sc);
+            GL11.glTexCoord2f(u0, v1);
+            GL11.glVertex2f(gx / sc, (gy + h) / sc);
+            GL11.glTexCoord2f(u1, v1);
+            GL11.glVertex2f((gx + w) / sc, (gy + h) / sc);
+            GL11.glTexCoord2f(u1, v0);
+            GL11.glVertex2f((gx + w) / sc, gy / sc);
+            px += a.advance[c];
+        }
+        GL11.glEnd();
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        return (px - startX) / sc;
+    }
+
+    private static void setColor(int argb) {
+        GL11.glColor4f(((argb >> 16) & 255) / 255f, ((argb >> 8) & 255) / 255f, (argb & 255) / 255f,
+                ((argb >>> 24) & 255) / 255f * Paint.fade);
+    }
+
+    /** Frees the textures (on the client thread, when Prism unloads). */
+    static synchronized void dispose() {
+        for (Atlas a : atlases.values()) GL11.glDeleteTextures(a.texture);
+        atlases.clear();
+    }
+}

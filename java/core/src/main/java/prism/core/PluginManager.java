@@ -44,6 +44,8 @@ import prism.core.config.ConfigFile;
  */
 final class PluginManager {
     private static final long SCAN_MS = 1000;
+    /** File base (and app id) of Prism's own settings: {@code config/prism.settings.json}. Not a valid plugin id. */
+    static final String CORE_SETTINGS = "prism.settings";
 
     /** What the player sees about one plugin jar. */
     static final class State {
@@ -98,6 +100,20 @@ final class PluginManager {
         this.game = game;
     }
 
+    private java.util.function.BooleanSupplier showMessages = () -> true;
+    private volatile PluginSettings coreSettings;
+
+    /** Prism's own settings: saved and re-read with the plugins' on the same scan; app buttons as {@code prism.settings@<key>}. */
+    void coreSettings(PluginSettings s) { coreSettings = s; }
+
+    /** Whether "Loaded X" and similar lines go to chat (a Prism setting). Errors always do. */
+    void showMessages(java.util.function.BooleanSupplier s) { showMessages = s; }
+
+    private void message(String text) {
+        if (text.startsWith("§c") || showMessages.getAsBoolean()) game.chat("§d[Prism] " + text);
+        else log.info(text.replaceAll("§.", ""));
+    }
+
     void start() {
         try {
             Files.createDirectories(pluginsDir);
@@ -111,8 +127,8 @@ final class PluginManager {
         readPrismConfig(true);
         running = true;
         List<String> first = scan();
-        if (!first.isEmpty()) game.chat("§d[Prism] §fLoaded " + String.join(", ", first));
-        else game.chat("§d[Prism] §fLoaded");
+        if (!first.isEmpty()) message("§fLoaded " + String.join(", ", first));
+        else message("§fLoaded");
         thread = new Thread(this::loop, "Prism Plugins");
         thread.setDaemon(true);
         thread.start();
@@ -190,7 +206,7 @@ final class PluginManager {
                 if (!applied.isEmpty()) changed.add(applied);
             }
             changed.addAll(scan());
-            if (!changed.isEmpty()) game.chat("§d[Prism] §f" + String.join(", ", changed));
+            if (!changed.isEmpty()) message("§f" + String.join(", ", changed));
             syncSettings();
             runActions();
         }
@@ -304,7 +320,7 @@ final class PluginManager {
         } catch (Throwable t) {
             e.error = t.getMessage();
             log.error("can't load " + file + ": " + t.getMessage());
-            game.chat("§d[Prism] §c" + file + " failed to load (see log)");
+            message("§c" + (t.getMessage() != null && t.getMessage().contains("needs Prism") ? t.getMessage() : file + " failed to load (see log)"));
         }
         return e;
     }
@@ -325,8 +341,10 @@ final class PluginManager {
             return true;
         } catch (Throwable t) {
             log.error("failed to load " + e.file, t);
-            e.error = "failed to start: " + t;
-            game.chat("§d[Prism] §c" + e.file + " failed to load (see log)");
+            boolean newerApi = t instanceof LinkageError && String.valueOf(t.getMessage()).contains("prism/api")
+                    || t instanceof LinkageError && String.valueOf(t.getMessage()).contains("prism.api");
+            e.error = newerApi ? "Made for a newer Prism. Update Prism to use it." : "Failed to start: " + t;
+            message("§c" + e.info.name() + (newerApi ? " needs a newer Prism" : " failed to load (see log)"));
             if (l != null) l.ctx.close();   // drop whatever onEnable registered before failing
             closeQuietly(cl);
             deleteQuietly(copy);
@@ -357,6 +375,7 @@ final class PluginManager {
         synchronized (this) {
             for (Entry e : entries.values()) if (e.loaded != null) list.add(e.loaded.ctx.settings);
         }
+        if (coreSettings != null) list.add(coreSettings);
         for (PluginSettings s : list) {
             s.reloadIfChanged();
             s.flush();
@@ -376,8 +395,14 @@ final class PluginManager {
             deleteQuietly(p);
             int at = name.indexOf('@');
             if (at <= 0) continue;
-            State s = find(name.substring(0, at));
-            PluginSettings.SettingImpl<?> setting = s == null || s.settings == null ? null : s.settings.impl(name.substring(at + 1));
+            String owner = name.substring(0, at), key = name.substring(at + 1);
+            PluginSettings.SettingImpl<?> setting;
+            if (owner.equals(CORE_SETTINGS)) {
+                setting = coreSettings == null ? null : coreSettings.impl(key);
+            } else {
+                State s = find(owner);
+                setting = s == null || s.settings == null ? null : s.settings.impl(key);
+            }
             if (setting != null) setting.press();
             else log.warn("button " + name + ": no such plugin or setting");
         }
@@ -397,9 +422,32 @@ final class PluginManager {
             if (id == null || main == null) throw new IOException(file + ": plugin.properties needs id and main");
             if (!id.matches("[a-z0-9][a-z0-9_-]*")) throw new IOException(file + ": id must be lowercase letters, digits, - or _");
             if (id.equals("prism")) throw new IOException(file + ": the id 'prism' is reserved");
-            return new PluginInfo(id, p.getProperty("name", id), p.getProperty("version", "0"), main);
+            PluginInfo info = new PluginInfo(id, p.getProperty("name", id), p.getProperty("version", "0"), main,
+                    p.getProperty("description", ""), p.getProperty("prism", ""));
+            if (!info.minPrism().isEmpty() && compareVersions(info.minPrism(), Prism.VERSION) > 0) {
+                throw new IOException(info.name() + " needs Prism " + info.minPrism() + " or newer (this is " + Prism.VERSION + ")");
+            }
+            return info;
         } catch (java.util.zip.ZipException e) {
             throw new IOException(file + " is not a valid jar");
+        }
+    }
+
+    /** Compares dotted versions numerically ("0.10.0" > "0.9.1"); non-numbers count as 0. */
+    static int compareVersions(String a, String b) {
+        String[] x = a.split("[.-]"), y = b.split("[.-]");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int p = i < x.length ? num(x[i]) : 0, q = i < y.length ? num(y[i]) : 0;
+            if (p != q) return Integer.compare(p, q);
+        }
+        return 0;
+    }
+
+    private static int num(String s) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 

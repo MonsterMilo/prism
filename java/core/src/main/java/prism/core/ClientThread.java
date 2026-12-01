@@ -46,9 +46,29 @@ final class ClientThread {
 
     static Class<?> minecraftClass() { return mcClass; }
 
-    /** Called from the tick hook: remembers which thread is the client thread. */
+    private static final java.util.Queue<Runnable> nextTick = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    /** Called from the tick hook: remembers which thread is the client thread and runs {@link #nextTick} tasks. */
     static void markTick() {
         if (clientThread == null) clientThread = Thread.currentThread();
+        Runnable r;
+        while ((r = nextTick.poll()) != null) {
+            try {
+                r.run();
+            } catch (Throwable t) {
+                log.error("task failed", t);
+            }
+        }
+    }
+
+    /**
+     * Runs a task at the start of the next game tick, on the client thread. Unlike {@link #run}, never runs
+     * it right away, even on the client thread: e.g. a screen opened from a chat command must open after the
+     * chat has closed. Falls back to {@link #run} until the tick hook has been seen.
+     */
+    static void nextTick(Runnable task) {
+        if (clientThread == null) run(task);
+        else nextTick.add(task);
     }
 
     static boolean isClientThread() { return Thread.currentThread() == clientThread; }

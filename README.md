@@ -4,8 +4,8 @@ An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running g
 (Lunar Client first; Forge and vanilla next) and runs Java plugins inside it.
 
 > Status: early. Injection, the Java core, plugin loading with hot reload, the desktop app,
-> game events (ticks, HUD/world rendering, keys and mouse), packets, chat, commands and plugin
-> settings work.
+> game events (ticks, HUD/world rendering, keys and mouse), packets, chat, commands, plugin
+> settings and the in-game menu work.
 > Features come next.
 
 ## Using it
@@ -15,8 +15,9 @@ An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running g
 3. Prism injects on its own (or press **Inject**). You'll see `[Prism] Loaded` in chat.
 4. Drop plugin `.jar` files into the plugins folder (**Open folder** in the app).
    Plugins reload by themselves when a jar changes.
-5. Switch plugins on or off and change their settings in the app (or with `/prism` in game:
-   `/prism plugins`, `/prism off <plugin>`, `/prism settings <plugin>`, `/prism set <plugin> <setting> <value>`).
+5. Press **Right Shift** in game (or type `/prism`) to open the menu: switch plugins on or off and
+   change their settings. The app can do the same, even while the game is closed. Commands work too:
+   `/prism plugins`, `/prism off <plugin>`, `/prism settings <plugin>`, `/prism set <plugin> <setting> <value>`.
 
 Everything lives in `%APPDATA%\Prism`: `plugins\`, `config\` (settings), `data\`, `logs\prism.log`.
 
@@ -29,7 +30,11 @@ id=example
 name=Example
 version=1.0.0
 main=example.ExamplePlugin
+description=Shows what a plugin can do
+prism=0.6.0
 ```
+
+`description` is shown in the menu; `prism` is the oldest Prism version the plugin works with.
 
 ```java
 public class ExamplePlugin implements Plugin {
@@ -59,7 +64,7 @@ commands still reach the server). Use `Command.builder(...)` for aliases and usa
 `ctx.game().sendChat("/play bedwars_eight_one")` sends chat or commands as the player.
 
 Settings: toggles, sliders, choices (strings or enums), text, key bindings, colours and buttons,
-grouped in sections. Values are saved per plugin and the player edits them in the app or in game;
+grouped in sections. Values are saved per plugin and the player edits them in the in-game menu or the app;
 `setting.get()` always has the current value and `onChange` tells you when it changes.
 
 Packets: cancel or `replace()` them in the packet events, or use `ctx.network().send(packet)` /
@@ -82,5 +87,7 @@ tests/run.sh      # end-to-end test against a stand-in game (Linux)
 - Prism only runs inside your own game. It does not touch Lunar's files.
 - Injecting into a client may be against that client's terms. Use it at your own risk.
 - Some antivirus tools flag injectors. The full source is here so you can build it yourself.
+- The menu uses the [Inter](https://github.com/rsms/inter) font (SIL Open Font License, see
+  `java/core/src/main/resources/prism/fonts/Inter-LICENSE.txt`).
 
 MIT licensed.
