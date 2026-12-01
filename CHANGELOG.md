@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.14.1
+- Two games running Prism at once (say Lunar and vanilla) no longer stop each other's plugins from loading
+
 ## 0.14.0
 - Works on **vanilla** and **Forge** 1.8.9 too, not just Lunar: hooks, chat, commands, the menu and plugins
 - Auto-inject picks up any 1.8.9 game (Lunar, Forge or vanilla)

@@ -69,6 +69,8 @@ wait_for "$W/out.txt" "CHAT\[Client thread\]: §d\[Prism\] §fLoaded Example, Ho
 wait_for "$W/out.txt" "CHAT\[Client thread\]: §d\[Example\] §fHello!"
 grep -q "mcp names" "$W/home/logs/prism.log" || fail "mappings not detected as mcp"
 grep -q "class loader from loaded classes" "$W/home/logs/agent.log" || fail "game's class loader not found with JVMTI"
+# each game copies plugins into its own cache folder (two games at once mustn't share a locked copy)
+ls "$W/home/cache/plugins/$GAME/" | grep -q -- "-example.jar" || fail "plugin not copied to cache/plugins/<pid>"
 echo "ok  injected, core started on the game's class loader, plugin loaded, chat on client thread"
 
 # hooks

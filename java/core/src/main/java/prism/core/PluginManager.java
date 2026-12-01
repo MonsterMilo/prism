@@ -37,7 +37,8 @@ import prism.core.config.ConfigFile;
 /**
  * Loads every jar in the plugins folder and hot-reloads it when the file changes.
  * Each jar is copied to a cache file first, so the original stays unlocked and can be replaced
- * while the game runs. A changed file is reloaded once it has stopped changing for one scan.
+ * while the game runs. Each game has its own cache folder ({@code cache/plugins/<pid>}), so two games
+ * running Prism at once (say Lunar and vanilla) never fight over the same copy. A changed file is reloaded once it has stopped changing for one scan.
  *
  * <p>The player can switch plugins off; the list is {@code config/prism.json} ("disabled"), which
  * the desktop app may also edit. Settings files are saved and re-read on the same once-a-second scan.
@@ -70,7 +71,7 @@ final class PluginManager {
         String name() { return info == null ? file : info.name(); }
     }
 
-    private final Path pluginsDir, cacheDir, dataDir, configDir, actionsDir;
+    private final Path pluginsDir, cacheRoot, cacheDir, dataDir, configDir, actionsDir;
     private final ClassLoader parent;
     private final Bus bus;
     private final Game game;
@@ -98,7 +99,8 @@ final class PluginManager {
         this.network = network;
         this.commands = commands;
         this.pluginsDir = home.resolve("plugins");
-        this.cacheDir = home.resolve("cache").resolve("plugins");
+        this.cacheRoot = home.resolve("cache").resolve("plugins");
+        this.cacheDir = cacheRoot.resolve(processId());
         this.dataDir = home.resolve("data");
         this.configDir = home.resolve("config");
         this.actionsDir = configDir.resolve("actions");
@@ -127,7 +129,7 @@ final class PluginManager {
             Files.createDirectories(pluginsDir);
             Files.createDirectories(cacheDir);
             Files.createDirectories(actionsDir);
-            clearDir(cacheDir);
+            clearCaches();
             clearDir(actionsDir);   // presses from before this start are stale
         } catch (IOException e) {
             log.error("can't create plugin folders", e);
@@ -164,6 +166,7 @@ final class PluginManager {
             publish();
         }
         clearDir(cacheDir);
+        deleteQuietly(cacheDir);
     }
 
     /** Running plugins. */
@@ -541,6 +544,30 @@ final class PluginManager {
             for (Path p : ds) deleteQuietly(p);
         } catch (IOException ignored) {
         }
+    }
+
+    /**
+     * Empties this game's cache folder and removes what other games left behind. A game still
+     * running holds its copies open, so on Windows they stay put; the rest is from games that closed.
+     */
+    private void clearCaches() {
+        clearDir(cacheDir);
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(cacheRoot)) {
+            for (Path p : ds) {
+                if (p.equals(cacheDir)) continue;
+                if (Files.isDirectory(p)) clearDir(p);
+                deleteQuietly(p);   // a folder only goes once it's empty
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    /** This game's process id ("pid@host" on Java 8), or a random name if it can't be read. */
+    private static String processId() {
+        String name = java.lang.management.ManagementFactory.getRuntimeMXBean().getName();
+        int at = name.indexOf('@');
+        String pid = at > 0 ? name.substring(0, at) : "";
+        return pid.matches("\\d+") ? pid : "game-" + Long.toHexString(System.nanoTime());
     }
 
     private static void closeQuietly(URLClassLoader cl) {
