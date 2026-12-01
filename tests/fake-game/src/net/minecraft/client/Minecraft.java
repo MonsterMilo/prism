@@ -102,6 +102,11 @@ public class Minecraft {
                 new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-2000-0000-0000000000ff"), "x8f2ka91"));
         npc.posX = 0; npc.posY = 64; npc.posZ = 10;
         theWorld.playerEntities.add(npc);
+        // Hypixel's kind: in the tab list for a moment, but a version 2 UUID and a random name
+        net.minecraft.client.entity.EntityOtherPlayerMP bot = new net.minecraft.client.entity.EntityOtherPlayerMP(
+                new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-2000-8000-0000000000fe"), "5991968j5u"));
+        bot.posX = 0; bot.posY = 64; bot.posZ = 12;
+        theWorld.playerEntities.add(bot);
         theWorld.loadedEntityList.addAll(theWorld.playerEntities);
         net.minecraft.entity.item.EntityArmorStand hologram = new net.minecraft.entity.item.EntityArmorStand("§bDiamond Generator");
         hologram.posX = 20; hologram.posY = 66; hologram.posZ = 20;
@@ -116,7 +121,7 @@ public class Minecraft {
         net.minecraft.world.WorldSettings.GameType s = net.minecraft.world.WorldSettings.GameType.SURVIVAL;
         // in a jumbled order: Prism sorts it like the game (team, then name; spectators last)
         for (Object[] p : new Object[][] {{"Watcher", 9, net.minecraft.world.WorldSettings.GameType.SPECTATOR, null},
-                {"Bob", 80, s, null}, {"Tester", 25, s, null}, {"Alice", 40, s, "§6Alice the Great"}}) {
+                {"Bob", 80, s, null}, {"Tester", 25, s, null}, {"Alice", 40, s, "§6Alice the Great"}, {"5991968j5u", 1, s, null}}) {
             java.util.UUID id = java.util.UUID.nameUUIDFromBytes(((String) p[0]).getBytes());
             for (net.minecraft.entity.player.EntityPlayer e : theWorld.playerEntities)   // the same players as in the world
                 if (e.getGameProfile().getName().equals(p[0])) id = e.getUniqueID();

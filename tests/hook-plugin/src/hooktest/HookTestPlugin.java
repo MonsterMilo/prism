@@ -113,7 +113,8 @@ public class HookTestPlugin implements Plugin {
                     if (!e.customName().isEmpty()) ents.append("[").append(e.customName()).append("]");
                     if (e.item() != null) ents.append("[").append(e.item()).append("]");
                     if (e instanceof prism.api.game.Player) ents.append("[").append(((prism.api.game.Player) e).name())
-                            .append(((prism.api.game.Player) e).inTabList() ? " listed" : " fake").append("]");
+                            .append(((prism.api.game.Player) e).inTabList() ? " listed" : " unlisted")
+                                    .append(((prism.api.game.Player) e).npc() ? " npc" : "").append("]");
                     ents.append(" ");
                 }
                 ctx.log().info("data entities " + ents);

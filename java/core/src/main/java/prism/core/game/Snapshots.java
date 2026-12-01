@@ -87,7 +87,7 @@ final class Snapshots {
     static class PlayerSnap extends EntitySnap implements Player {
         String name;
         float health;
-        boolean onGround, sneaking, sprinting, inTabList;
+        boolean onGround, sneaking, sprinting, inTabList, npc;
         Item heldItem;
         List<Item> armor;
         Team team;
@@ -101,6 +101,7 @@ final class Snapshots {
         @Override public List<Item> armor() { return armor; }
         @Override public Team team() { return team; }
         @Override public boolean inTabList() { return inTabList; }
+        @Override public boolean npc() { return npc; }
         @Override public String toString() { return String.format("%s (%.1f, %.1f, %.1f)", name, x, y, z); }
     }
 

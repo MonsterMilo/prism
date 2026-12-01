@@ -215,6 +215,7 @@ public final class GameData {
         Object profile = m.call("EntityPlayer#getGameProfile", e);
         s.name = profileName(profile);
         s.inTabList = tab.contains(s.uuid);
+        s.npc = !s.inTabList || looksMadeUp(s.uuid, s.name);
         s.onGround = (Boolean) m.get("Entity#onGround", e);
         s.health = (Float) m.call("EntityLivingBase#getHealth", e);
         s.sneaking = (Boolean) m.call("Entity#isSneaking", e);
@@ -284,6 +285,13 @@ public final class GameData {
     private static String str(Object o) { return o == null ? "" : (String) o; }
 
     private interface Read<T> { T get() throws Exception; }
+
+    private static final java.util.regex.Pattern RANDOM_NAME = java.util.regex.Pattern.compile("[a-z0-9]{10}");
+
+    /** Hypixel's NPCs and bots: version 2 UUIDs (real accounts are version 4) with random lowercase names. */
+    static boolean looksMadeUp(UUID uuid, String name) {
+        return uuid != null && uuid.version() == 2 && name != null && RANDOM_NAME.matcher(name).matches();
+    }
 
     private void skipped(Throwable t) {
         if (failed.add("entity")) log.error("can't read an entity on this client (left out)", t);
