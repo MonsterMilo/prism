@@ -450,6 +450,13 @@ impl Jvmti {
     }
 
     /// Memory the JVM takes ownership of (for new class bytes).
+    /// AddToBootstrapClassLoaderSearch (149): a jar whose classes the bootstrap loader can find.
+    pub fn add_to_bootstrap_search(&self, jar: &std::ffi::CStr) -> jint {
+        let f: extern "system" fn(Jvmti, *const std::ffi::c_char) -> jint =
+            unsafe { std::mem::transmute(self.slot(149)) };
+        f(*self, jar.as_ptr())
+    }
+
     pub fn allocate(&self, len: usize) -> *mut u8 {
         let mut p: *mut u8 = null_mut();
         let f: extern "system" fn(Jvmti, i64, *mut *mut u8) -> jint =

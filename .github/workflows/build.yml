@@ -51,8 +51,9 @@ jobs:
           Copy-Item target\release\Prism.exe dist\
           Copy-Item java\api\build\libs\prism-api.jar dist\prism-api.jar
           Copy-Item java\example-plugin\build\libs\example-plugin.jar dist\example-plugin.jar
-      - name: Update check against the real GitHub (Windows TLS and certificates)
-        run: cargo test --release --locked -p prism-app -- --ignored live_github
+      - name: Update check against the real GitHub (Windows TLS and certificates), code signature check
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: cargo test --release --locked -p prism-app -- --ignored live_github live_signer
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prism-windows

@@ -1,12 +1,17 @@
 # Prism
 
 An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running game
-(Lunar Client, Forge or vanilla) and runs Java plugins inside it.
+(Lunar Client, Forge or vanilla) and runs Java plugins inside it, with an in-game menu,
+one-click plugin installs and updates that install themselves.
 
-> Status: early. Injection, the Java core, plugin loading with hot reload, the desktop app,
-> game events (ticks, HUD/world rendering, keys and mouse), packets, chat, commands, plugin
-> settings and the in-game menu work.
-> Features come next.
+<p>
+  <img src="docs/images/menu.png" width="49%" alt="The Prism menu in game">
+  <img src="docs/images/drawer.png" width="49%" alt="The drawer layout, with a plugin's settings open">
+</p>
+
+> Status: the platform is done (injection, plugins with hot reload, events, packets, chat,
+> commands, settings, game data, the menu, the plugin catalog and self-updates). Built-in
+> features come next.
 
 ## Using it
 
@@ -32,60 +37,23 @@ Everything lives in `%APPDATA%\Prism`: `plugins\`, `config\` (settings), `data\`
 
 ## Writing a plugin
 
-Compile against `prism-api.jar` for Java 8 (`--release 8`): vanilla and Forge 1.8.9 run on Java 8. Add a `plugin.properties` to the jar:
-
-```properties
-id=example
-name=Example
-version=1.0.0
-main=example.ExamplePlugin
-description=Shows what a plugin can do
-prism=0.11.0
-```
-
-`description` is shown in the menu; `prism` is the oldest Prism version the plugin works with.
+A plugin is a Java 8 jar with a `plugin.properties` and a class that implements `Plugin`:
 
 ```java
-public class ExamplePlugin implements Plugin {
+public class HelloPlugin implements Plugin {
     @Override
     public void onEnable(PluginContext ctx) {
-        ctx.game().chat("§dHello!");
-        ctx.events().on(RenderOverlayEvent.class, e -> ctx.game().draw().text("§dHi", 4, 4, -1));
-        ctx.events().on(KeyEvent.class, e -> { if (e.key() == 30) e.cancel(); });   // block A
-        ctx.events().on(ChatReceiveEvent.class, e -> { if (e.message().contains("spam")) e.cancel(); });
-        ctx.commands().register("hi", "Says hi", call -> call.reply("Hi!"));          // /hi
-
-        Section hud = ctx.settings().section("hud", "HUD");
-        Setting<Boolean> show = hud.toggle("show", "Show label", true);
-        Setting<Integer> color = hud.color("color", "Colour", 0xFFB37DFF);
-        ctx.events().on(RenderOverlayEvent.class, e -> { if (show.get()) ctx.game().draw().text("Hi", 4, 14, color.get()); });
+        Setting<Boolean> show = ctx.settings().section("hud", "HUD").toggle("show", "Show label", true);
+        ctx.events().on(RenderOverlayEvent.class, e -> { if (show.get()) ctx.game().draw().text("§dHello", 4, 4, -1); });
+        ctx.commands().register("hi", "Says hi", call -> call.reply("Hi!"));   // /hi
     }
 }
 ```
 
-Events: `TickEvent`, `RenderOverlayEvent`, `RenderWorldEvent`, `KeyEvent`, `MouseButtonEvent`,
-`ChatReceiveEvent`, `ChatSendEvent`, `PacketReceiveEvent`, `PacketSendEvent`, `ConnectEvent`, `DisconnectEvent`,
-`PluginEnableEvent`, `PluginDisableEvent`, `ShutdownEvent`.
-
-Commands: `/name args` runs a registered command instead of going to the server (other `/`
-commands still reach the server). Use `Command.builder(...)` for aliases and usage text;
-`/prism help` lists everything, and `/pluginid:name` always works if two plugins pick the same name.
-`ctx.game().sendChat("/play bedwars_eight_one")` sends chat or commands as the player.
-
-Settings: toggles, sliders, choices (strings or enums), text, key bindings, colours and buttons,
-grouped in sections. Values are saved per plugin and the player edits them in the in-game menu or the app;
-`setting.get()` always has the current value and `onChange` tells you when it changes.
-
-Game data: `ctx.game().player()` (you: position, health, food, inventory, armour, team, game mode),
-`world()` (players and all other entities nearby, `blockAt(x, y, z)`), `tabList()` (in the order it's
-shown, with teams and ping) and `sidebar()` (title and lines). `player.npc()` tells real players
-from a server's NPCs. Each call returns a snapshot; read them on the client thread (commands, scheduler
-tasks and game events like ticks, keys and chat run there; `onEnable`, packet and connect events don't). `Text.plain(s)` removes `§` colour codes.
-
-Packets: cancel or `replace()` them in the packet events, or use `ctx.network().send(packet)` /
-`receive(packet)` with the game's own packet classes.
-
-See [`java/example-plugin`](java/example-plugin) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Events (ticks, rendering, keys, mouse, chat, packets, connecting), commands, settings that show up
+in the menu, game data (you, players, entities, blocks, tab list, sidebar), the game's own classes
+on every client, and publishing to the catalog: see the **[plugin guide](docs/PLUGINS.md)** and
+[`java/example-plugin`](java/example-plugin). How Prism works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Building
 

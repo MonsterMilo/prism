@@ -8,6 +8,7 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
@@ -28,7 +29,8 @@ final class Patcher {
         String[] problems;
     }
 
-    static Result patch(byte[] original, List<Hook> hooks, String mappings) {
+    /** @param table whether the hook handlers are in {@link BootTable} (else in system properties) */
+    static Result patch(byte[] original, List<Hook> hooks, String mappings, boolean table) {
         ClassNode cn = new ClassNode();
         new ClassReader(original).accept(cn, ClassReader.EXPAND_FRAMES);
         Result r = new Result();
@@ -50,7 +52,7 @@ final class Patcher {
                 r.problems[i] = bad;
                 continue;
             }
-            int placed = place(m, h, mappings);
+            int placed = place(m, h, mappings, table);
             if (placed == 0) r.problems[i] = "no injection point in " + m.name;
             else changed = true;
         }
@@ -78,12 +80,12 @@ final class Patcher {
         return null;
     }
 
-    private static int place(MethodNode m, Hook h, String mappings) {
+    private static int place(MethodNode m, Hook h, String mappings, boolean table) {
         int count = 0;
         switch (h.at) {
             case HEAD: {
                 AbstractInsnNode first = m.instructions.getFirst();
-                m.instructions.insertBefore(first, call(m, h, first, mappings));
+                m.instructions.insertBefore(first, call(m, h, first, mappings, table));
                 count = 1;
                 break;
             }
@@ -91,7 +93,7 @@ final class Patcher {
                 for (AbstractInsnNode n : m.instructions.toArray()) {
                     int op = n.getOpcode();
                     if (op >= Opcodes.IRETURN && op <= Opcodes.RETURN) {
-                        m.instructions.insertBefore(n, call(m, h, null, mappings));
+                        m.instructions.insertBefore(n, call(m, h, null, mappings, table));
                         count++;
                     }
                 }
@@ -102,7 +104,7 @@ final class Patcher {
                     if (n instanceof MethodInsnNode) {
                         MethodInsnNode mi = (MethodInsnNode) n;
                         if (mi.owner.equals(h.callOwner(mappings)) && mi.name.equals(callName) && mi.desc.equals(h.callDesc(mappings))) {
-                            m.instructions.insertBefore(n, call(m, h, null, mappings));
+                            m.instructions.insertBefore(n, call(m, h, null, mappings, table));
                             count++;
                         }
                     }
@@ -113,14 +115,20 @@ final class Patcher {
     }
 
     /**
-     * ((Predicate) System.getProperties().get(key)).test(new Object[]{...})
-     * then either pop, or (cancelable, HEAD only) "if true: return".
+     * ((Predicate) HookTable.HOOKS.get(key)).test(new Object[]{...}) (or System.getProperties()
+     * in place of the table), then either pop, or (cancelable, HEAD only) "if true: return".
      */
-    private static InsnList call(MethodNode m, Hook h, AbstractInsnNode next, String mappings) {
+    private static InsnList call(MethodNode m, Hook h, AbstractInsnNode next, String mappings, boolean table) {
         InsnList l = new InsnList();
-        l.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/System", "getProperties", "()Ljava/util/Properties;", false));
-        l.add(new LdcInsnNode(h.key()));
-        l.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/util/Properties", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", false));
+        if (table) {
+            l.add(new FieldInsnNode(Opcodes.GETSTATIC, BootTable.CLASS, BootTable.FIELD, "Ljava/util/Map;"));
+            l.add(new LdcInsnNode(h.key()));
+            l.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/Map", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", true));
+        } else {
+            l.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/System", "getProperties", "()Ljava/util/Properties;", false));
+            l.add(new LdcInsnNode(h.key()));
+            l.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/util/Properties", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", false));
+        }
         l.add(new TypeInsnNode(Opcodes.CHECKCAST, "java/util/function/Predicate"));
         l.add(new IntInsnNode(Opcodes.BIPUSH, h.argLocals.length));
         l.add(new TypeInsnNode(Opcodes.ANEWARRAY, "java/lang/Object"));

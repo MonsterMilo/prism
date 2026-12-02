@@ -1,0 +1,184 @@
+# Writing a Prism plugin
+
+A plugin is a jar with a `plugin.properties` file and a class that implements `prism.api.Plugin`.
+Prism loads it into the running game, reloads it whenever the jar changes, and gives it events,
+commands, settings and the game's data. The same jar works on Lunar Client, Forge and vanilla 1.8.9.
+
+## 1. Set up a project
+
+Get `prism-api.jar` from the latest [release](https://github.com/MonsterMilo/prism/releases/latest).
+Compile against it, but don't put it in your jar (Prism provides it). Target **Java 8**: vanilla
+and Forge 1.8.9 run on Java 8, and a jar built for a newer Java won't load there.
+
+With Gradle:
+
+```groovy
+plugins { id 'java' }
+java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+tasks.withType(JavaCompile).configureEach { options.release = 8 }
+dependencies { compileOnly files('libs/prism-api.jar') }
+```
+
+Or by hand: `javac --release 8 -cp prism-api.jar -d out src/**/*.java`, then `jar cf myplugin.jar -C out . plugin.properties`.
+
+## 2. plugin.properties
+
+At the root of the jar:
+
+```properties
+id=bed-timer
+name=Bed Timer
+version=1.0.0
+main=bedtimer.BedTimerPlugin
+description=Counts down to bed destruction
+prism=0.16.0
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | Lowercase letters, digits, `-` and `_`. Unique: it names your config and data folders. |
+| `name` | Shown in the menu (60 characters at most). |
+| `version` | Your version, like `1.2.0`. |
+| `main` | Your class that implements `Plugin`, with a public no-argument constructor. |
+| `description` | One line, shown in the menu (what it does, 300 characters at most). |
+| `prism` | The oldest Prism version your plugin works with. Older Prism versions refuse to load it. |
+
+## 3. The plugin class
+
+```java
+public class BedTimerPlugin implements Plugin {
+    @Override
+    public void onEnable(PluginContext ctx) {
+        ctx.log().info("enabled");
+        ctx.events().on(TickEvent.class, e -> { /* every game tick, on the client thread */ });
+        ctx.commands().register("timer", "Shows the bed timer", call -> call.reply("§a42s"));
+    }
+
+    @Override
+    public void onDisable() {
+        // optional: event handlers, commands and scheduled tasks are removed for you
+    }
+}
+```
+
+`onEnable` runs once per load, and again after every hot reload. Register everything there.
+
+## 4. Threads (read this one)
+
+The game is single-threaded: its state may only be touched on the **client thread**.
+
+- Runs on the client thread: ticks, rendering, key and mouse events, chat events, commands
+  and everything you schedule with `ctx.scheduler()`.
+- Doesn't: `onEnable`/`onDisable` (a Prism thread), packet events and connect/disconnect events
+  (the network thread).
+- Game data calls (`player()`, `world()`, `tabList()`, `sidebar()`) throw `IllegalStateException`
+  off the client thread. From elsewhere, hop over with `ctx.scheduler().runOnClientThread(...)`.
+- Never block the client thread (no network calls or sleeps in a handler). Do slow work on your own
+  thread and come back with `runOnClientThread`.
+- `ctx.game().chat(...)` and `sendChat(...)` are safe from any thread.
+
+## 5. Events
+
+`ctx.events().on(Type.class, handler)` returns a `Subscription` you can `cancel()`.
+
+| Event | When | Notes |
+|---|---|---|
+| `TickEvent` | every client tick (20 per second) | |
+| `RenderOverlayEvent` | the HUD is drawn | draw with `ctx.game().draw()` |
+| `RenderWorldEvent` | the world is drawn | |
+| `KeyEvent`, `MouseButtonEvent` | key or button pressed/released | cancellable |
+| `ChatReceiveEvent` | a chat line arrives | cancel it, or `replace(...)` the text |
+| `ChatSendEvent` | the player sends chat | cancel it, or `setMessage(...)` |
+| `PacketReceiveEvent`, `PacketSendEvent` | any packet | network thread; cancel or `replace(...)`; `name()` is the MCP name (`S02PacketChat`) |
+| `ConnectEvent`, `DisconnectEvent` | joining or leaving a server | network thread |
+| `PluginEnableEvent`, `PluginDisableEvent` | another plugin loads or unloads | |
+| `ShutdownEvent` | Prism is stopping | |
+
+A handler that throws is logged once and the other handlers still run.
+
+## 6. Commands
+
+```java
+ctx.commands().register(Command.builder("timer")
+        .alias("bt")
+        .description("Shows the bed timer")
+        .usage("[reset]")
+        .executes(call -> {
+            if (call.args().length > 0 && call.arg(0).equals("reset")) reset();
+            call.reply("§a" + seconds + "s");
+        }).build());
+```
+
+`/timer` then runs your code instead of going to the server. Other `/` commands still reach the
+server. If two plugins pick the same name, `/<pluginid>:timer` always reaches yours, and
+`/prism help` lists everything. Throw `CommandException` to show the player an error.
+
+## 7. Settings
+
+Settings are saved per plugin, and the player changes them in the in-game menu or the app.
+
+```java
+Section hud = ctx.settings().section("hud", "HUD");
+Setting<Boolean> show = hud.toggle("show", "Show timer", true).describe("Shows the timer on screen");
+Setting<Integer> size = hud.slider("size", "Size", 2, 1, 4);
+Setting<Corner> corner = hud.choice("corner", "Corner", Corner.TOP_LEFT);   // any enum
+Setting<Integer> colour = hud.color("colour", "Colour", 0xFFFFFFFF);
+Setting<Integer> key = hud.key("key", "Toggle key", 36);                     // LWJGL key code
+hud.button("reset", "Reset", this::reset);
+
+show.get();                                  // always the current value
+show.onChange(v -> ctx.log().info("show = " + v));
+```
+
+Also `text(...)` and decimal sliders. Keep labels short and descriptions to what the setting does.
+
+## 8. Game data
+
+On the client thread, each call returns a snapshot:
+
+- `ctx.game().player()`: you (position, health, food, inventory, armour, held item, team, game mode), or null outside a world.
+- `ctx.game().world()`: players and other entities nearby, and `blockAt(x, y, z)`.
+- `ctx.game().tabList()`: in the order it's shown, with teams and ping.
+- `ctx.game().sidebar()`: the scoreboard's title and lines.
+- `player.npc()` tells real players from a server's NPCs and bots.
+- `Text.plain(s)` removes `§` colour codes.
+
+## 9. The game's own classes
+
+When the API doesn't cover something, use the game directly. Its names differ per client: MCP
+names on Lunar, MCP class names with SRG member names on Forge, and obfuscated names on vanilla.
+Give all of them and Prism picks the right one:
+
+```java
+Game g = ctx.game();
+Class<?> mc = g.gameClass("net.minecraft.client.Minecraft", "ave");
+Object minecraft = g.method(mc, "getMinecraft", "func_71410_x", "A").invoke(null);
+Object player = g.field(mc, "thePlayer", "field_71439_g", "h").get(minecraft);
+```
+
+Look the names up in the 1.8.9 mappings (MCP `stable_22`, and the SRG/notch names in
+`joined.srg`). Packets work the same way: build them with `gameClass(...)` and send them with
+`ctx.network().send(packet)`, or hand one to the game with `receive(packet)`.
+
+## 10. Files and logging
+
+- `ctx.dataFolder()`: your own folder (`data/<id>/`) for anything you want to keep.
+- `ctx.log()`: writes to `logs/prism.log` with your plugin's name.
+
+## 11. Testing
+
+Drop the jar into the plugins folder (**Open folder** in the app). Prism loads it within a second
+and reloads it every time you rebuild. If it fails to load, chat says so and `logs/prism.log` has
+the reason. [`java/example-plugin`](../java/example-plugin) shows most of the above in one file.
+
+## 12. Publishing
+
+1. Put the source on GitHub (public) and make a release with **exactly one** `.jar` attached (the
+   plugin, with its `plugin.properties`).
+2. Submit the release on the [plugins page](https://monstermilo.github.io/bedwars-frontend/plugins.html).
+3. Once approved, players can install it from the app (**Plugins → Browse**) and in game
+   (**Get plugins**, `/prism install <id>`).
+
+Approval pins the jar's download link, size and SHA-256, so what players get is exactly what was
+reviewed. Your plugin id stays with your repository: updates must come from the same repo. For a new
+version, make a new release and submit it the same way.

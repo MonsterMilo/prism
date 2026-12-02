@@ -1,11 +1,10 @@
 package prism.api;
 
 /**
- * The connection to the server. Packets are the game's own packet objects; build them with the
- * game's class loader ({@link Game#classLoader()}). Their class and member names depend on the
- * client: MCP names on Lunar ({@code net.minecraft.network.play.client.C01PacketChatMessage}), SRG
- * member names on Forge, and obfuscated names on vanilla ({@code ie}). {@link
- * prism.api.event.PacketEvent#name()} gives the MCP class name on every client.
+ * The connection to the server. Packets are the game's own packet objects. Their names depend on
+ * the client (MCP names on Lunar, SRG member names on Forge, obfuscated names on vanilla), so find
+ * their classes and members with {@link Game#gameClass}, {@link Game#field} and {@link Game#method}.
+ * {@link prism.api.event.PacketEvent#name()} gives the MCP class name on every client.
  */
 public interface Network {
     boolean connected();

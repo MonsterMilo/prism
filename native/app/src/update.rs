@@ -83,7 +83,14 @@ pub(crate) fn agent_waiting(wait: Duration) -> ureq::Agent {
 }
 
 fn get(url: &str) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
-    agent().get(url).header("Accept", "application/vnd.github+json").call()
+    let req = agent().get(url).header("Accept", "application/vnd.github+json");
+    // CI's live test runs from shared addresses that use up GitHub's anonymous limit; players never send one
+    #[cfg(test)]
+    let req = match std::env::var("GITHUB_TOKEN") {
+        Ok(t) if url.starts_with("https://api.github.com/") => req.header("Authorization", format!("Bearer {t}")),
+        _ => req,
+    };
+    req.call()
 }
 
 pub(crate) fn describe(e: ureq::Error) -> String {
@@ -241,6 +248,68 @@ pub fn swap(exe: &Path, new: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Once Prism.exe is code signed, an update must be signed by the same publisher: someone who
+/// could change a release on GitHub still can't get a build through the signing service.
+/// An unsigned exe (all builds before signing started) accepts the first signed one.
+pub fn check_signer(exe: &Path, new: &Path) -> Result<(), String> {
+    let Some(mine) = signer(exe) else { return Ok(()) };
+    match signer(new) {
+        Some(theirs) if theirs == mine => Ok(()),
+        Some(theirs) => Err(format!("the new version is signed by {theirs}, not {mine}")),
+        None => Err(format!("the new version isn't signed by {mine}")),
+    }
+}
+
+/// Who signed `file`, when its Authenticode signature is valid and trusted on this PC.
+#[cfg(windows)]
+pub fn signer(file: &Path) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Security::Cryptography::{CertGetNameStringW, CERT_NAME_SIMPLE_DISPLAY_TYPE};
+    use windows_sys::Win32::Security::WinTrust::*;
+    let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+    let mut info = WINTRUST_FILE_INFO {
+        cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
+        pcwszFilePath: path.as_ptr(),
+        hFile: std::ptr::null_mut(),
+        pgKnownSubject: std::ptr::null_mut(),
+    };
+    let mut data: WINTRUST_DATA = unsafe { std::mem::zeroed() };
+    data.cbStruct = std::mem::size_of::<WINTRUST_DATA>() as u32;
+    data.dwUIChoice = WTD_UI_NONE;
+    data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    data.dwUnionChoice = WTD_CHOICE_FILE;
+    data.Anonymous.pFile = &mut info;
+    data.dwStateAction = WTD_STATEACTION_VERIFY;
+    // no network: revocation lists and certificate downloads could stall the update
+    data.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE;
+    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    let hwnd = -1isize as windows_sys::Win32::Foundation::HWND; // INVALID_HANDLE_VALUE: no UI
+    let ok = unsafe { WinVerifyTrust(hwnd, &mut action, (&mut data as *mut WINTRUST_DATA).cast()) } == 0;
+    let mut name = None;
+    if ok {
+        unsafe {
+            let prov = WTHelperProvDataFromStateData(data.hWVTStateData);
+            let sgnr = if prov.is_null() { std::ptr::null_mut() } else { WTHelperGetProvSignerFromChain(prov, 0, 0, 0) };
+            if !sgnr.is_null() && (*sgnr).csCertChain > 0 && !(*sgnr).pasCertChain.is_null() {
+                let cert = (*(*sgnr).pasCertChain).pCert;
+                let mut buf = [0u16; 256];
+                let n = CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, std::ptr::null(), buf.as_mut_ptr(), buf.len() as u32);
+                if n > 1 {
+                    name = Some(String::from_utf16_lossy(&buf[..n as usize - 1]));
+                }
+            }
+        }
+    }
+    data.dwStateAction = WTD_STATEACTION_CLOSE;
+    unsafe { WinVerifyTrust(hwnd, &mut action, (&mut data as *mut WINTRUST_DATA).cast()) };
+    name
+}
+
+#[cfg(not(windows))]
+pub fn signer(_file: &Path) -> Option<String> {
+    None
+}
+
 /// Undoes `swap` when the new exe won't start (an antivirus took it, say): the old one goes back.
 pub fn roll_back(exe: &Path) -> Result<(), String> {
     let old = sibling(exe, ".old");
@@ -248,6 +317,43 @@ pub fn roll_back(exe: &Path) -> Result<(), String> {
         rename_patiently(exe, &sibling(exe, ".failed")).map_err(|e| e.to_string())?;
     }
     rename_patiently(&old, exe).map_err(|e| e.to_string())
+}
+
+/// The argument the old exe starts the new one with, so the new one confirms it came up.
+pub const UPDATED_ARG: &str = "--updated";
+/// How long the new exe gets to show its window (a first scan by an antivirus can take a while).
+pub const START_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Starts the new `exe` and waits until it says it is up (`confirm_started`). When it exits first,
+/// can't be started or takes longer than `timeout`, it is stopped and the error comes back, so the
+/// caller can roll back. On `Ok` the caller exits.
+pub fn hand_over(exe: &Path, timeout: Duration) -> Result<(), String> {
+    let marker = sibling(exe, ".started");
+    let _ = fs::remove_file(&marker);
+    let mut child = std::process::Command::new(exe)
+        .arg(UPDATED_ARG)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let started = std::time::Instant::now();
+    loop {
+        if marker.exists() {
+            return Ok(());
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(format!("it closed right away ({status})"));
+        }
+        if started.elapsed() > timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("it didn't open in time".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Called by the new exe once its window is up: the old one then exits.
+pub fn confirm_started(exe: &Path) {
+    let _ = fs::write(sibling(exe, ".started"), b"");
 }
 
 /// A rename that waits out an antivirus or the indexer holding the file for a moment (Windows
@@ -272,6 +378,7 @@ pub fn clean_up(exe: PathBuf) {
     std::thread::spawn(move || {
         let _ = fs::remove_file(sibling(&exe, ".download"));
         let _ = fs::remove_file(sibling(&exe, ".failed"));
+        let _ = fs::remove_file(sibling(&exe, ".started"));
         let old = sibling(&exe, ".old");
         for _ in 0..20 {
             if !old.exists() || fs::remove_file(&old).is_ok() {
@@ -348,6 +455,58 @@ mod tests {
                 {"name": "Prism.exe.sha256", "browser_download_url": format!("{base}/dl/v/Prism.exe.sha256"), "size": 80},
             ]
         })
+    }
+
+    #[cfg(unix)]
+    fn script(name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir(name);
+        let exe = dir.join("Prism");
+        fs::write(&exe, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        exe
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hand_over_waits_for_the_new_exe() {
+        // confirms (and gets the argument)
+        let ok = script("hand-ok", "[ \"$1\" = --updated ] && touch \"$0.started\"; sleep 5");
+        assert_eq!(hand_over(&ok, Duration::from_secs(5)), Ok(()));
+        // crashes at start
+        let crash = script("hand-crash", "exit 3");
+        assert!(hand_over(&crash, Duration::from_secs(5)).unwrap_err().contains("closed"));
+        // hangs: stopped after the timeout
+        let hang = script("hand-hang", "sleep 30");
+        let t = std::time::Instant::now();
+        assert!(hand_over(&hang, Duration::from_millis(500)).unwrap_err().contains("in time"));
+        assert!(t.elapsed() < Duration::from_secs(5));
+        // missing (taken by an antivirus)
+        let gone = temp_dir("hand-gone").join("Prism");
+        assert!(hand_over(&gone, Duration::from_secs(1)).is_err());
+        for e in [ok, crash, hang] {
+            let _ = fs::remove_dir_all(e.parent().unwrap());
+        }
+    }
+
+    /// Windows only, run by CI: a signed file names its publisher, a fresh build has none.
+    #[test]
+    #[ignore]
+    #[cfg(windows)]
+    fn live_signer() {
+        let git = Path::new(r"C:\Program Files\Git\bin\git.exe");
+        let edge = Path::new(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe");
+        let signed: Vec<_> = [git, edge].into_iter().filter(|p| p.exists()).collect();
+        assert!(!signed.is_empty(), "no signed file to check");
+        for p in signed {
+            let who = signer(p);
+            println!("{} signed by {who:?}", p.display());
+            assert!(who.is_some());
+        }
+        let me = std::env::current_exe().unwrap();
+        assert_eq!(signer(&me), None);
+        assert_eq!(check_signer(&me, &me), Ok(()));
+        assert!(check_signer(edge, &me).is_err() || !edge.exists());
     }
 
     #[test]

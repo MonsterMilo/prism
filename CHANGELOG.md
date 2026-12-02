@@ -3,6 +3,13 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.16.0
+- Updates wait until the new version opens, and go back to the old one if it doesn't
+- Once Prism is code signed, updates must be signed by the same publisher
+- Get plugins works on old Java 8 (the Minecraft launcher's), which lacks some newer web certificates
+- Plugins can use the game's own classes on every client: `gameClass`, `field` and `method` take each client's name
+- Prism's hooks no longer leave entries in Java's system properties, which some crash reporters can't read
+
 ## 0.15.0
 - Safer and steadier after an outside code review
 - Updates retry if the file is busy, and go back to the old version if the new one won't start

@@ -200,6 +200,28 @@ extern "system" fn n_retransform(
     guard("Native.retransform0", -1, || retransform(env, target, transformer))
 }
 
+/// Native.addToBoot0(String jar): adds a jar to the bootstrap class path (JVMTI), so its classes
+/// are visible from every class loader. Returns 0, the JVMTI error code, -1 without JVMTI, or -2
+/// for a path the JVM might misread (it takes the platform's encoding, not UTF-8).
+extern "system" fn n_add_to_boot(env: *mut JNIEnv, _: jclass, jar: jstring) -> jint {
+    guard("Native.addToBoot0", -1, || {
+        let p = JVMTI.load(Ordering::SeqCst);
+        if p.is_null() || jar.is_null() {
+            return -1;
+        }
+        let path = Env(env).rust_string(jar);
+        if !path.is_ascii() || path.contains('\0') {
+            return -2;
+        }
+        let ti: Jvmti = unsafe { std::mem::transmute(p) };
+        let r = ti.add_to_bootstrap_search(&std::ffi::CString::new(path).unwrap_or_default());
+        if r != 0 {
+            log(&format!("AddToBootstrapClassLoaderSearch failed: JVMTI error {r}"));
+        }
+        r
+    })
+}
+
 fn retransform(_env: *mut JNIEnv, target: jclass, transformer: jobject) -> jint {
     let p = JVMTI.load(Ordering::SeqCst);
     if p.is_null() || target.is_null() {
@@ -407,6 +429,7 @@ fn start_core(env: Env, paths: &Paths, game: &Game) -> Result<Core, String> {
                     "(Ljava/lang/Class;Ljava/util/function/Function;)I",
                     n_retransform as *mut c_void,
                 ),
+                ("addToBoot0", "(Ljava/lang/String;)I", n_add_to_boot as *mut c_void),
             ],
         )?;
         let prism = env

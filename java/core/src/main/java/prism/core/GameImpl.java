@@ -65,6 +65,58 @@ final class GameImpl implements Game {
 
     @Override public ClassLoader classLoader() { return loader; }
 
+    @Override public Class<?> gameClass(String mcp, String vanilla) throws ClassNotFoundException {
+        if (mcp == null) throw new NullPointerException("mcp");
+        String name = mcp;
+        if (prism.core.game.Remap.vanilla(mappings)) {
+            if (vanilla != null) name = vanilla;
+            else {
+                try {
+                    name = prism.core.game.Remap.cls(mappings, mcp);
+                } catch (IllegalArgumentException e) {
+                    throw new ClassNotFoundException(mcp + " (give its vanilla name too)");
+                }
+            }
+        }
+        return Class.forName(name, false, loader);
+    }
+
+    @Override public String member(String mcp, String srg, String vanilla) {
+        switch (mappings) {
+            case "srg": return srg != null ? srg : mcp;
+            case "notch": return vanilla != null ? vanilla : mcp;
+            default: return mcp;
+        }
+    }
+
+    @Override public java.lang.reflect.Field field(Class<?> owner, String mcp, String srg, String vanilla)
+            throws NoSuchFieldException {
+        String name = member(mcp, srg, vanilla);
+        for (Class<?> c = owner; c != null; c = c.getSuperclass()) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException ignored) {
+            }
+        }
+        throw new NoSuchFieldException(owner.getName() + "." + name + " (" + mcp + ")");
+    }
+
+    @Override public java.lang.reflect.Method method(Class<?> owner, String mcp, String srg, String vanilla,
+            Class<?>... params) throws NoSuchMethodException {
+        String name = member(mcp, srg, vanilla);
+        for (Class<?> c = owner; c != null; c = c.getSuperclass()) {
+            try {
+                java.lang.reflect.Method m = c.getDeclaredMethod(name, params);
+                m.setAccessible(true);
+                return m;
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        throw new NoSuchMethodException(owner.getName() + "." + name + " (" + mcp + ")");
+    }
+
     @Override
     public void chat(String message) {
         ClientThread.run(() -> printNow(message));

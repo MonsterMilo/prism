@@ -282,6 +282,9 @@ final class Catalog {
     private static byte[] get(String url, long max, int readTimeoutMs) throws IOException {
         for (int hops = 0; hops < 5; hops++) {
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            if (c instanceof javax.net.ssl.HttpsURLConnection && Tls.factory() != null) {
+                ((javax.net.ssl.HttpsURLConnection) c).setSSLSocketFactory(Tls.factory());
+            }
             c.setConnectTimeout(15_000);
             c.setReadTimeout(readTimeoutMs);
             c.setInstanceFollowRedirects(false);

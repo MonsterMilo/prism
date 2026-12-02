@@ -27,22 +27,27 @@ public final class Hooks {
     private final Logger log;
     private final List<Hook> hooks = new ArrayList<>();
     private final List<Class<?>> patched = new ArrayList<>();
+    private final java.nio.file.Path bootDir;
+    /** prism.boot.HookTable.HOOKS, or null: then handlers live in system properties. */
+    private Map<String, Object> table;
+    /** Hooks whose handler went into system properties (their class's loader can't see the table). */
+    private final List<Hook> inProperties = new ArrayList<>();
 
-    public Hooks(ClassLoader gameLoader, String mappings, Logger log) {
+    /** @param bootDir where the hook table's jar is written (see {@link BootTable}) */
+    public Hooks(ClassLoader gameLoader, String mappings, Logger log, java.nio.file.Path bootDir) {
         this.gameLoader = gameLoader;
         this.mappings = mappings;
         this.log = log;
+        this.bootDir = bootDir;
     }
 
     public void add(Hook h) { hooks.add(h); }
 
     /** Patches every class that has hooks. Returns how many hooks were placed. */
     public int install() {
+        table = BootTable.open(bootDir, log);
         Map<String, List<Hook>> byClass = new LinkedHashMap<>();
-        for (Hook h : hooks) {
-            System.getProperties().put(h.key(), guarded(h));   // before any patched code can run
-            byClass.computeIfAbsent(h.owner(mappings), k -> new ArrayList<>()).add(h);
-        }
+        for (Hook h : hooks) byClass.computeIfAbsent(h.owner(mappings), k -> new ArrayList<>()).add(h);
         int placed = 0;
         for (Map.Entry<String, List<Hook>> e : byClass.entrySet()) {
             List<Hook> list = e.getValue();
@@ -56,11 +61,21 @@ public final class Hooks {
                 }
                 continue;
             }
+            boolean useTable = table != null && BootTable.visibleFrom(cls.getClassLoader());
+            for (Hook h : list) {   // before any patched code can run
+                if (useTable) {
+                    table.put(h.key(), guarded(h));
+                } else {
+                    System.getProperties().put(h.key(), guarded(h));
+                    inProperties.add(h);
+                }
+            }
+            if (table != null && !useTable) log.info("hooks in " + e.getKey() + ": using system properties");
             Patcher.Result[] result = new Patcher.Result[1];
             Throwable[] failure = new Throwable[1];
             int code = Native.retransform(cls, bytes -> {
                 try {
-                    result[0] = Patcher.patch(bytes, list, mappings);
+                    result[0] = Patcher.patch(bytes, list, mappings, useTable);
                     return result[0].bytes;
                 } catch (Throwable t) {
                     failure[0] = t;
@@ -112,7 +127,10 @@ public final class Hooks {
             }
         }
         patched.clear();
-        for (Hook h : hooks) System.getProperties().put(h.key(), NOOP);
+        // old method versions can still be running: their key must keep a handler
+        if (table != null) for (Hook h : hooks) table.replace(h.key(), NOOP);
+        for (Hook h : inProperties) System.getProperties().put(h.key(), NOOP);
+        inProperties.clear();
         log.info(allRestored ? "hooks removed" : "hooks removed (some classes still call a no-op)");
     }
 }
