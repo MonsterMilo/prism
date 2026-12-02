@@ -5,10 +5,13 @@
 mod catalog;
 mod files;
 mod keys;
+mod pages;
 mod settings_ui;
+mod theme;
 mod update;
+mod widgets;
 
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui;
 use prism_inject::GameProcess;
 use std::collections::{HashMap, HashSet};
 use serde_json::{Map, Value};
@@ -17,10 +20,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-const ACCENT: Color32 = Color32::from_rgb(0xb3, 0x7d, 0xff);
-const GOOD: Color32 = Color32::from_rgb(0x6d, 0xd6, 0x8c);
-const BAD: Color32 = Color32::from_rgb(0xff, 0x6b, 0x6b);
-const MUTED: Color32 = Color32::from_rgb(0x9a, 0x94, 0xa8);
 /// Wait after a Lunar window appears before auto-injecting (the agent also waits for the game).
 const AUTO_DELAY: Duration = Duration::from_secs(3);
 /// How often the app looks for a new release (and once at start).
@@ -42,8 +41,9 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Prism")
-            .with_inner_size([520.0, 600.0])
-            .with_min_inner_size([420.0, 420.0]),
+            .with_icon(std::sync::Arc::new(theme::icon()))
+            .with_inner_size([940.0, 640.0])
+            .with_min_inner_size([720.0, 480.0]),
         ..Default::default()
     };
     eframe::run_native("Prism", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
@@ -90,7 +90,25 @@ struct Snapshot {
 impl Snapshot {
     fn read(home: &std::path::Path) -> Snapshot {
         let taken = Instant::now();
-        let games = prism_inject::list_games();
+        #[allow(unused_mut)]
+        let mut games = prism_inject::list_games();
+        // debug builds only: made-up games, for trying the app's pages without Windows
+        // ("title|injected|build" separated by ';')
+        #[cfg(debug_assertions)]
+        if let Ok(fake) = std::env::var("PRISM_PREVIEW_GAMES") {
+            games = fake
+                .split(';')
+                .filter(|g| !g.is_empty())
+                .enumerate()
+                .map(|(i, g)| {
+                    let mut f = g.split('|');
+                    let title = f.next().unwrap_or_default().to_string();
+                    let injected = f.next() == Some("1");
+                    let build = f.next().filter(|b| !b.is_empty()).map(str::to_string);
+                    GameProcess { pid: 1000 + i as u32, title, injected, build, exe: None }
+                })
+                .collect();
+        }
         let plugins = files::plugins(home);
         let disabled = files::disabled(home);
         let mut schemas = HashMap::new();
@@ -188,11 +206,17 @@ struct App {
     /// plugin id -> settings layout and values (from config\)
     schemas: HashMap<String, Vec<files::SectionSchema>>,
     values: HashMap<String, Map<String, Value>>,
-    /// plugins whose settings are open
-    expanded: HashSet<String>,
+    /// the page shown, and since when (pages fade in)
+    page: pages::Page,
+    page_at: Instant,
+    /// the menu's theme, which the app follows
+    theme: theme::Theme,
     edit: settings_ui::EditState,
     log: String,
     status: Option<(String, bool)>,
+    /// the status last drawn, and when it changed (good news fades out)
+    status_seen: Option<(String, bool)>,
+    status_at: Instant,
     /// last time the app wrote a file the refresher reads
     last_write: Instant,
     refresh_tx: mpsc::Sender<()>,
@@ -231,8 +255,6 @@ struct App {
     catalog_error: Option<String>,
     catalog_loading: bool,
     catalog_at: Option<Instant>,
-    /// the catalog is shown above the plugins list
-    browsing: bool,
     /// plugin ids being downloaded
     installing: HashSet<String>,
     /// the plugin file whose Remove was clicked once (a second click removes it)
@@ -241,7 +263,9 @@ struct App {
 
 impl App {
     fn new(cc: &eframe::CreationContext) -> Self {
-        style(&cc.egui_ctx);
+        theme::install_fonts(&cc.egui_ctx);
+        let theme = theme::Theme::named("Frost");
+        theme::apply(&cc.egui_ctx, &theme);
         let home = files::home();
         let install = files::install(&home);
         let settings = files::load_settings(&home);
@@ -260,10 +284,14 @@ impl App {
             disabled: Vec::new(),
             schemas: HashMap::new(),
             values: HashMap::new(),
-            expanded: HashSet::new(),
+            page: pages::Page::Home,
+            page_at: Instant::now(),
+            theme,
             edit: Default::default(),
             log: String::new(),
             status: None,
+            status_seen: None,
+            status_at: Instant::now(),
             last_write: Instant::now(),
             refresh_tx,
             snap_rx,
@@ -288,7 +316,6 @@ impl App {
             catalog_error: None,
             catalog_loading: false,
             catalog_at: None,
-            browsing: false,
             installing: HashSet::new(),
             confirm_remove: None,
         };
@@ -336,79 +363,6 @@ impl App {
             let r = catalog::install(&entry, &dir, existing.as_deref());
             let _ = tx.send(Job::Installed(entry.id, r));
         });
-    }
-
-    /// The catalog: plugins approved on the website, each with Install, Update or why not.
-    fn show_catalog(&mut self, ui: &mut egui::Ui) -> Option<PluginAction> {
-        let mut action = None;
-        if self.catalog_loading && self.catalog.is_none() {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(RichText::new("Loading plugins…").color(MUTED));
-            });
-            return None;
-        }
-        if let Some(e) = self.catalog_error.clone() {
-            let retry = ui
-                .horizontal(|ui| {
-                    ui.label(RichText::new(e).color(BAD));
-                    ui.small_button("Retry").clicked()
-                })
-                .inner;
-            if retry {
-                self.catalog_error = None;
-                self.load_catalog();
-            }
-        }
-        let Some(list) = &self.catalog else { return None };
-        if list.is_empty() {
-            ui.label(RichText::new("No plugins on the website yet.").color(MUTED));
-        }
-        for e in list {
-            let offer = self.offer(e);
-            card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&e.name).strong());
-                    ui.label(RichText::new(&e.version).color(MUTED));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.installing.contains(&e.id) {
-                            ui.spinner();
-                            return;
-                        }
-                        let primary = |text: &str| egui::Button::new(RichText::new(text).strong()).fill(ACCENT.linear_multiply(0.35));
-                        match offer {
-                            Offer::Install => {
-                                if ui.add(primary("Install")).clicked() {
-                                    action = Some(PluginAction::Install(Box::new(e.clone())));
-                                }
-                            }
-                            Offer::Update => {
-                                if ui.add(primary("Update")).clicked() {
-                                    action = Some(PluginAction::Install(Box::new(e.clone())));
-                                }
-                            }
-                            Offer::Installed => {
-                                ui.label(RichText::new("Installed").color(GOOD).small());
-                            }
-                            Offer::NeedsPrism(v) => {
-                                ui.label(RichText::new(format!("Needs Prism {v}")).color(MUTED).small());
-                            }
-                        }
-                    });
-                });
-                if !e.description.is_empty() {
-                    ui.label(&e.description);
-                }
-                ui.horizontal(|ui| {
-                    let by = [e.author.as_str(), e.category.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · ");
-                    ui.label(RichText::new(format!("by {by}")).color(MUTED).small());
-                    if e.page.starts_with("https://github.com/") {
-                        ui.hyperlink_to(RichText::new("Source").small(), &e.page);
-                    }
-                });
-            });
-        }
-        action
     }
 
     fn apply(&mut self, snap: Snapshot) {
@@ -489,61 +443,6 @@ impl App {
         });
     }
 
-    /// The update section at the top: what's new after an update, or the update on offer.
-    fn show_update(&mut self, ui: &mut egui::Ui) {
-        if let Some(lines) = &self.whats_new {
-            let mut dismiss = false;
-            card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("Updated to v{}", env!("CARGO_PKG_VERSION"))).strong().color(GOOD));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        dismiss = ui.small_button("OK").clicked();
-                    });
-                });
-                for l in lines {
-                    ui.label(format!("• {l}"));
-                }
-            });
-            if dismiss {
-                update::dismiss_whats_new(&self.home);
-                self.whats_new = None;
-            }
-            ui.add_space(6.0);
-        }
-        let Some(rel) = &self.update else { return };
-        let mut go = false;
-        card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("Prism {} is available", rel.version)).strong().color(ACCENT));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if self.downloading.is_none() {
-                        go = ui
-                            .add(egui::Button::new(RichText::new("Update").strong()).fill(ACCENT.linear_multiply(0.35)))
-                            .on_hover_text("Downloads it, then restarts the app")
-                            .clicked();
-                    }
-                });
-            });
-            if let Some(p) = &self.downloading {
-                let done = p.load(Ordering::Relaxed) as f32;
-                let total = rel.exe_size.max(1) as f32;
-                ui.add(egui::ProgressBar::new((done / total).min(1.0)).show_percentage());
-            }
-            let lines = update::note_lines(&rel.notes);
-            if !lines.is_empty() {
-                egui::CollapsingHeader::new("What's new").id_salt("update-notes").show(ui, |ui| {
-                    for l in &lines {
-                        ui.label(format!("• {l}"));
-                    }
-                });
-            }
-        });
-        if go {
-            self.start_update();
-        }
-        ui.add_space(6.0);
-    }
-
     fn inject(&mut self, pid: u32) {
         let Ok(install) = &self.install else { return };
         if self.busy.contains(&pid) {
@@ -622,7 +521,7 @@ impl eframe::App for App {
                             self.catalog = Some(list);
                             self.catalog_error = None;
                         }
-                        // only shown while browsing (offline is normal)
+                        // only shown on Get plugins (offline is normal)
                         Err(e) => self.catalog_error = Some(e),
                     }
                 }
@@ -708,346 +607,7 @@ impl eframe::App for App {
         }
         self.focused = focused;
 
-        egui::TopBottomPanel::top("header").show(ctx, |ui| {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Prism").size(22.0).strong().color(ACCENT));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let v = match &self.install {
-                        Ok(i) => format!("v{} · {}", env!("CARGO_PKG_VERSION"), &i.build[..6]),
-                        Err(_) => format!("v{}", env!("CARGO_PKG_VERSION")),
-                    };
-                    let hover = match (&self.update, &self.update_error) {
-                        _ if self.update_clicked => "Checking…".to_string(),
-                        (Some(r), _) => format!("Prism {} is available", r.version),
-                        (None, Some(e)) => e.clone(),
-                        _ if !self.settings.check_updates => "Click to check for updates".to_string(),
-                        (None, None) => "Up to date · click to check again".to_string(),
-                    };
-                    let label = ui
-                        .add(egui::Label::new(RichText::new(v).color(MUTED)).sense(egui::Sense::click()))
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(hover);
-                    if label.clicked() && !self.update_clicked && self.downloading.is_none() {
-                        self.update_clicked = true;
-                        self.update_at = Instant::now();
-                        self.status = Some(("Checking for updates…".into(), true));
-                        let _ = self.check_now.send(true);
-                    }
-                });
-            });
-            ui.add_space(6.0);
-        });
-
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            ui.add_space(4.0);
-            match (&self.install, &self.status) {
-                (Err(e), _) => {
-                    ui.label(RichText::new(e).color(BAD));
-                }
-                (_, Some((msg, ok))) => {
-                    ui.label(RichText::new(msg).color(if *ok { GOOD } else { BAD }));
-                }
-                _ => {
-                    ui.label(RichText::new(self.home.display().to_string()).color(MUTED));
-                }
-            }
-            ui.add_space(4.0);
-        });
-
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                self.show_update(ui);
-                section(ui, "Games");
-                if self.games.is_empty() {
-                    ui.label(RichText::new("No game running").color(MUTED));
-                }
-                let mut action: Option<(u32, GameAction)> = None;
-                let build = self.install.as_ref().ok().map(|i| i.build.as_str());
-                for g in &self.games {
-                    // injected with another build of Prism (from before an update)
-                    let older = g.injected && build.is_some() && g.build.is_some() && g.build.as_deref() != build;
-                    card(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(&g.title).strong());
-                                let (txt, col) = if older {
-                                    ("Injected · older version", ACCENT)
-                                } else if g.injected {
-                                    ("Injected", GOOD)
-                                } else {
-                                    ("Not injected", MUTED)
-                                };
-                                ui.label(RichText::new(txt).color(col).small());
-                            });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if self.busy.contains(&g.pid) || self.reloading.contains(&g.pid) {
-                                        ui.spinner();
-                                    } else if g.injected {
-                                        if ui.button("Unload").clicked() {
-                                            action = Some((g.pid, GameAction::Unload));
-                                        }
-                                        if older
-                                            && ui
-                                                .add(egui::Button::new(RichText::new("Reload").strong()).fill(ACCENT.linear_multiply(0.35)))
-                                                .on_hover_text("Switches this game to the new version")
-                                                .clicked()
-                                        {
-                                            action = Some((g.pid, GameAction::Reload));
-                                        }
-                                    } else if ui
-                                        .add_enabled(
-                                            self.install.is_ok(),
-                                            egui::Button::new(RichText::new("Inject").strong())
-                                                .fill(ACCENT.linear_multiply(0.35)),
-                                        )
-                                        .clicked()
-                                    {
-                                        action = Some((g.pid, GameAction::Inject));
-                                    }
-                                },
-                            );
-                        });
-                    });
-                }
-                match action {
-                    Some((pid, GameAction::Inject)) => self.inject(pid),
-                    Some((pid, GameAction::Unload)) => self.unload(pid),
-                    Some((pid, GameAction::Reload)) => self.reload(pid),
-                    None => {}
-                }
-                let before = self.settings.clone();
-                ui.checkbox(&mut self.settings.auto_inject, "Auto-inject 1.8.9 games");
-                ui.checkbox(&mut self.settings.check_updates, "Check for updates");
-                if self.settings.check_updates != before.check_updates {
-                    self.check_updates.store(self.settings.check_updates, Ordering::Relaxed);
-                    if self.settings.check_updates {
-                        let _ = self.check_now.send(false);
-                    } else if self.downloading.is_none() {
-                        self.update = None;
-                    }
-                }
-                if self.settings != before {
-                    if let Err(e) = files::save_settings(&self.home, &self.settings) {
-                        self.status = Some((format!("Couldn't save: {e}"), false));
-                    }
-                }
-
-                let game_running = self.games.iter().any(|g| g.injected);
-                let mut actions = Vec::new();
-                let mut open: Option<String> = None;
-
-                // Prism's own settings (written by the game once Prism has run)
-                let core = files::CORE_SETTINGS.to_string();
-                if let Some(sections) = self.schemas.get(&core) {
-                    ui.add_space(10.0);
-                    section(ui, "Prism");
-                    card(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Menu and chat").strong());
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let shown = self.expanded.contains(&core);
-                                if ui.small_button(if shown { "Hide settings" } else { "Settings" }).clicked() {
-                                    open = Some(core.clone());
-                                }
-                            });
-                        });
-                        if self.expanded.contains(&core) {
-                            ui.separator();
-                            let empty = Map::new();
-                            let values = self.values.get(&core).unwrap_or(&empty);
-                            actions.extend(settings_ui::show(ui, &mut self.edit, &core, sections, values, game_running));
-                        }
-                    });
-                }
-
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    section(ui, "Plugins");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("Open folder").clicked() {
-                            open_folder(&self.home.join("plugins"));
-                        }
-                        let browse = ui
-                            .small_button(if self.browsing { "Done" } else { "Browse" })
-                            .on_hover_text("Plugins approved on the Prism website");
-                        if browse.clicked() {
-                            self.browsing = !self.browsing;
-                            if self.browsing {
-                                self.load_catalog();
-                            }
-                        }
-                    });
-                });
-                let mut plugin_action = None;
-                if self.browsing {
-                    plugin_action = self.show_catalog(ui);
-                    ui.add_space(6.0);
-                    ui.label(RichText::new("Installed").strong());
-                }
-                if self.plugins.is_empty() {
-                    ui.label(
-                        RichText::new("No plugins. Drop .jar files in the plugins folder.")
-                            .color(MUTED),
-                    );
-                }
-                let mut toggles: Vec<(String, bool)> = Vec::new();
-                let mut confirm: Option<Option<String>> = None;
-                for p in &self.plugins {
-                    let id = p.id.clone().unwrap_or_default();
-                    let enabled = !self.disabled.contains(&id);
-                    let schema = self.schemas.get(&id);
-                    // a newer version on the website
-                    let newer = self.catalog.iter().flatten().find(|e| {
-                        e.id == id && !catalog::needs_newer_prism(e)
-                            && catalog::compare_versions(&e.version, &p.version).is_some_and(|o| o.is_gt())
-                    });
-                    card(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            if p.id.is_some() {
-                                let mut on = enabled;
-                                if settings_ui::switch(ui, &mut on)
-                                    .on_hover_text(if on { "On: click to turn off" } else { "Off: click to turn on" })
-                                    .changed()
-                                {
-                                    toggles.push((id.clone(), on));
-                                }
-                            }
-                            let name = RichText::new(&p.name).strong();
-                            ui.label(if enabled { name } else { name.color(MUTED) })
-                                .on_hover_text(&p.file);
-                            ui.label(RichText::new(&p.version).color(MUTED));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let asked = self.confirm_remove.as_deref() == Some(p.file.as_str());
-                                    let remove = if asked {
-                                        ui.small_button(RichText::new("Remove?").color(BAD)).on_hover_text("Click again to delete the plugin's file")
-                                    } else {
-                                        ui.small_button("Remove")
-                                    };
-                                    if remove.clicked() {
-                                        if asked {
-                                            plugin_action = Some(PluginAction::Remove(p.file.clone()));
-                                            confirm = Some(None);
-                                        } else {
-                                            confirm = Some(Some(p.file.clone()));
-                                        }
-                                    }
-                                    if let Some(e) = &p.error {
-                                        ui.label(RichText::new(e).color(BAD).small());
-                                    } else if schema.is_some() {
-                                        let shown = self.expanded.contains(&id);
-                                        if ui.small_button(if shown { "Hide settings" } else { "Settings" }).clicked() {
-                                            open = Some(id.clone());
-                                        }
-                                    }
-                                    if self.installing.contains(&id) {
-                                        ui.spinner();
-                                    } else if let Some(e) = newer {
-                                        if ui
-                                            .add(egui::Button::new(RichText::new(format!("Update to {}", e.version)).strong()).fill(ACCENT.linear_multiply(0.35)))
-                                            .clicked()
-                                        {
-                                            plugin_action = Some(PluginAction::Install(Box::new(e.clone())));
-                                        }
-                                    }
-                                },
-                            );
-                        });
-                        if let (Some(sections), true) = (schema, self.expanded.contains(&id)) {
-                            ui.separator();
-                            let empty = Map::new();
-                            let values = self.values.get(&id).unwrap_or(&empty);
-                            actions.extend(settings_ui::show(ui, &mut self.edit, &id, sections, values, game_running));
-                        }
-                    });
-                }
-                if let Some(id) = open {
-                    if !self.expanded.remove(&id) {
-                        self.expanded.insert(id);
-                    }
-                }
-                if let Some(c) = confirm {
-                    self.confirm_remove = c;
-                }
-                match plugin_action {
-                    Some(PluginAction::Install(e)) => self.install_plugin(*e),
-                    Some(PluginAction::Remove(file)) => {
-                        let r = catalog::remove(&self.home.join("plugins"), &file);
-                        files::app_log(&self.home, &format!("remove {file}: {}", r.as_ref().err().map_or("ok", |e| e.as_str())));
-                        self.status = Some(match r {
-                            Ok(()) => (format!("Removed {file}"), true),
-                            Err(e) => (format!("Couldn't remove: {e}"), false),
-                        });
-                        self.refresh();
-                    }
-                    None => {}
-                }
-                if !toggles.is_empty() || !actions.is_empty() {
-                    self.last_write = Instant::now();
-                }
-                for (id, on) in toggles {
-                    match files::set_enabled(&self.home, &id, on) {
-                        Ok(()) => {
-                            self.disabled.retain(|x| x != &id);
-                            if !on {
-                                self.disabled.push(id);
-                            }
-                        }
-                        Err(e) => self.status = Some((format!("Couldn't save: {e}"), false)),
-                    }
-                }
-                for a in actions {
-                    match a {
-                        settings_ui::Action::Save { id, key, value } => {
-                            match files::save_value(&self.home, &id, &key, value.clone()) {
-                                Ok(()) => {
-                                    self.values.entry(id).or_default().insert(key, value);
-                                }
-                                Err(e) => self.status = Some((format!("Couldn't save: {e}"), false)),
-                            }
-                        }
-                        settings_ui::Action::Press { id, key, label } => {
-                            self.status = Some(match files::press(&self.home, &id, &key) {
-                                Ok(()) => (format!("Pressed {label}"), true),
-                                Err(e) => (format!("Couldn't press {label}: {e}"), false),
-                            });
-                        }
-                    }
-                }
-
-                ui.add_space(10.0);
-                egui::CollapsingHeader::new(RichText::new("Log").strong())
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            if ui.small_button("Open logs folder").clicked() {
-                                open_folder(&self.home.join("logs"));
-                            }
-                        });
-                        egui::ScrollArea::vertical()
-                            .max_height(220.0)
-                            .stick_to_bottom(true)
-                            .show(ui, |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(if self.log.is_empty() {
-                                            "(empty)"
-                                        } else {
-                                            &self.log
-                                        })
-                                        .monospace()
-                                        .small(),
-                                    )
-                                    .wrap(),
-                                );
-                            });
-                    });
-            });
-        });
+        self.draw(ctx);
     }
 }
 
@@ -1103,22 +663,7 @@ fn single_instance() -> bool {
     true
 }
 
-fn section(ui: &mut egui::Ui, title: &str) {
-    ui.label(RichText::new(title).size(15.0).strong());
-    ui.add_space(2.0);
-}
 
-fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::none()
-        .fill(Color32::from_rgb(0x1d, 0x1a, 0x26))
-        .rounding(8.0)
-        .inner_margin(egui::Margin::symmetric(10.0, 8.0))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui)
-        });
-    ui.add_space(4.0);
-}
 
 /// DLLs loaded while running come from System32 (or a full path) only, never from the exe's folder,
 /// which may be Downloads.
@@ -1143,18 +688,3 @@ fn open_folder(path: &std::path::Path) {
     let _ = std::process::Command::new("xdg-open").arg(path).spawn();
 }
 
-fn style(ctx: &egui::Context) {
-    let mut v = egui::Visuals::dark();
-    v.panel_fill = Color32::from_rgb(0x13, 0x11, 0x1a);
-    v.window_fill = v.panel_fill;
-    v.selection.bg_fill = ACCENT.linear_multiply(0.5);
-    v.hyperlink_color = ACCENT;
-    v.widgets.inactive.rounding = 6.0.into();
-    v.widgets.hovered.rounding = 6.0.into();
-    v.widgets.active.rounding = 6.0.into();
-    ctx.set_visuals(v);
-    let mut s = (*ctx.style()).clone();
-    s.spacing.item_spacing = egui::vec2(8.0, 6.0);
-    s.spacing.button_padding = egui::vec2(12.0, 5.0);
-    ctx.set_style(s);
-}

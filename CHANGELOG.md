@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.17.0
+- A new look for the app, matching the in-game menu: a sidebar with Home, Prism, each plugin, Get plugins and Log
+- The app uses the menu's theme (Frost, Classic, Neon, Midnight, Cozy or Mono) and its font
+- Each plugin has its own page: on/off, settings, update and remove
+- Get plugins in the app shows what's installed, what has an update, and what needs a newer Prism
+- News (installed, updated, errors) slides in at the bottom corner
+- The window has Prism's icon
+
 ## 0.16.0
 - Updates wait until the new version opens, and go back to the old one if it doesn't
 - Once Prism is code signed, updates must be signed by the same publisher

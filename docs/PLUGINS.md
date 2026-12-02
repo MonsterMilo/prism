@@ -176,8 +176,8 @@ the reason. [`java/example-plugin`](../java/example-plugin) shows most of the ab
 1. Put the source on GitHub (public) and make a release with **exactly one** `.jar` attached (the
    plugin, with its `plugin.properties`).
 2. Submit the release on the [plugins page](https://monstermilo.github.io/bedwars-frontend/plugins.html).
-3. Once approved, players can install it from the app (**Plugins → Browse**) and in game
-   (**Get plugins**, `/prism install <id>`).
+3. Once approved, players can install it from **Get plugins** in the app or in game
+   (or `/prism install <id>`).
 
 Approval pins the jar's download link, size and SHA-256, so what players get is exactly what was
 reviewed. Your plugin id stays with your repository: updates must come from the same repo. For a new

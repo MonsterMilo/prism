@@ -156,12 +156,15 @@ pub fn save_settings(home: &Path, s: &Settings) -> Result<(), String> {
 
 // ------------------------------------------------------------------ plugins
 
+#[derive(Clone)]
 pub struct PluginFile {
     pub file: String,
     /// From plugin.properties; None if the jar couldn't be read.
     pub id: Option<String>,
     pub name: String,
     pub version: String,
+    /// One line from plugin.properties (may be empty).
+    pub description: String,
     pub error: Option<String>,
 }
 
@@ -215,6 +218,7 @@ pub fn plugins(home: &Path) -> Vec<PluginFile> {
                         .or_else(|| get("id"))
                         .unwrap_or_else(|| file.clone()),
                     version: get("version").unwrap_or_default(),
+                    description: get("description").unwrap_or_default(),
                     file,
                     error,
                 });
@@ -223,6 +227,7 @@ pub fn plugins(home: &Path) -> Vec<PluginFile> {
                 id: None,
                 name: file.clone(),
                 version: String::new(),
+                description: String::new(),
                 file,
                 error: Some(err),
             }),
