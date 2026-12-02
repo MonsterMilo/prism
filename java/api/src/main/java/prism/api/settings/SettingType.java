@@ -15,5 +15,7 @@ public enum SettingType {
     /** A colour, 0xAARRGGBB. Value: Integer. */
     COLOR,
     /** Runs an action when pressed. Has no value. */
-    BUTTON
+    BUTTON,
+    /** Several of a fixed list, in the order they were picked (e.g. columns). Value: List of String. */
+    PICKS
 }

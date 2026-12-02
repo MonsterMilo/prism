@@ -1,5 +1,7 @@
 package prism.api.settings;
 
+import java.util.List;
+
 /**
  * A titled group of settings. Each method adds a setting (or returns the one already added under
  * that key) and loads its saved value.
@@ -49,4 +51,10 @@ public interface Section {
 
     /** A button. {@code action} runs on the client thread when it's pressed. */
     Setting<Void> button(String key, String label, Runnable action);
+
+    /**
+     * Up to {@code max} of {@code options}, in the order the player picked them: shown as one row of
+     * chips (click to add at the end, click again to take out) instead of a choice per slot.
+     */
+    Setting<List<String>> picks(String key, String label, int max, List<String> defaults, String... options);
 }

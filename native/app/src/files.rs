@@ -382,6 +382,8 @@ pub enum Kind {
     Key,
     Color,
     Button,
+    /// several of the options, in the order picked (a list of strings)
+    Picks,
 }
 
 #[derive(Clone)]
@@ -430,6 +432,7 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
                 "key" => Kind::Key,
                 "color" => Kind::Color,
                 "button" => Kind::Button,
+                "picks" => Kind::Picks,
                 _ => continue, // from a newer Prism: skip what we can't show
             };
             let num = |k: &str| st.get(k).and_then(Value::as_f64).unwrap_or(0.0);

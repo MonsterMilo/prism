@@ -44,6 +44,8 @@ final class Names {
         {"EnumPlayerModelParts", "net.minecraft.entity.player.EnumPlayerModelParts", "wo"},
         {"GlStateManager", "net.minecraft.client.renderer.GlStateManager", "bfl"},
         {"Render", "net.minecraft.client.renderer.entity.Render", "biv"},
+        {"GameSettings", "net.minecraft.client.settings.GameSettings", "avh"},
+        {"RenderManager", "net.minecraft.client.renderer.entity.RenderManager", "biu"},
     };
 
     /** key, MCP, SRG, vanilla */
@@ -74,6 +76,15 @@ final class Names {
         {"GuiPlayerTabOverlay#footer", "footer", "field_175255_h", "h"},
         {"FontRenderer#FONT_HEIGHT", "FONT_HEIGHT", "field_78288_b", "a"},
         {"Minecraft#fontRendererObj", "fontRendererObj", "field_71466_p", "k"},
+        {"Entity#lastTickPosX", "lastTickPosX", "field_70142_S", "P"},
+        {"Entity#lastTickPosY", "lastTickPosY", "field_70137_T", "Q"},
+        {"Entity#lastTickPosZ", "lastTickPosZ", "field_70136_U", "R"},
+        {"Entity#height", "height", "field_70131_O", "K"},
+        {"Minecraft#gameSettings", "gameSettings", "field_71474_y", "t"},
+        {"GameSettings#hideGUI", "hideGUI", "field_74319_N", "aA"},
+        {"RenderManager#viewerPosX", "viewerPosX", "field_78730_l", "h"},
+        {"RenderManager#viewerPosY", "viewerPosY", "field_78731_m", "i"},
+        {"RenderManager#viewerPosZ", "viewerPosZ", "field_78728_n", "j"},
     };
 
     /** key, descriptor (MCP and Forge), MCP, SRG, vanilla, vanilla descriptor */
@@ -154,5 +165,9 @@ final class Names {
         {"GlStateManager#enableBlend", "()V", "enableBlend", "func_179147_l", "l", "()V"},
         {"GlStateManager#tryBlendFuncSeparate", "(IIII)V", "tryBlendFuncSeparate", "func_179120_a", "a", "(IIII)V"},
         {"Render#renderLivingLabel", "(Lnet/minecraft/entity/Entity;Ljava/lang/String;DDDI)V", "renderLivingLabel", "func_147906_a", "a", "(Lpk;Ljava/lang/String;DDDI)V"},
+        {"Entity#isInvisibleToPlayer", "(Lnet/minecraft/entity/player/EntityPlayer;)Z", "isInvisibleToPlayer", "func_98034_c", "f", "(Lwn;)Z"},
+        {"Minecraft#getRenderManager", "()Lnet/minecraft/client/renderer/entity/RenderManager;", "getRenderManager", "func_175598_ae", "af", "()Lbiu;"},
+        {"Minecraft#getRenderViewEntity", "()Lnet/minecraft/entity/Entity;", "getRenderViewEntity", "func_175606_aa", "ac", "()Lpk;"},
+        {"RenderManager#getEntityRenderObject", "(Lnet/minecraft/entity/Entity;)Lnet/minecraft/client/renderer/entity/Render;", "getEntityRenderObject", "func_78713_a", "a", "(Lpk;)Lbiv;"},
     };
 }

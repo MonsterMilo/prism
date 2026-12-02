@@ -238,11 +238,14 @@ wait_for "$C/hooktest.schema.json" '"key": "general.speed"'
 grep -q '"min": 0.5' "$C/hooktest.schema.json" || fail "schema has no slider range"
 grep -q '"labels": \["Fast", "Slow"\]' "$C/hooktest.schema.json" || fail "schema has no choice labels"
 grep -q '"default": "#FFB37DFF"' "$C/hooktest.schema.json" || fail "schema colour default wrong"
+grep -q '"type": "picks"' "$C/hooktest.schema.json" || fail "schema has no picks"
 grep -q "settings at enable speed=1.0 mode=Fast count=3 flag=true name=steve bind=54 color=ffb37dff" "$L" || fail "defaults wrong"
 say "/prism set hooktest general.speed 3.6" "/prism set hooktest general.mode slow" "/prism set hooktest general.count 99" "/prism set hooktest general.flag maybe"
 wait_for "$L" "setting general.count = 10"
 grep -q "setting general.speed = 3.5" "$L" || fail "slider not stepped (3.6 -> 3.5)"
 grep -q "setting general.mode = Slow" "$L" || fail "choice not set by name"
+say "/prism set hooktest general.cols gamma, beta, alpha"
+wait_for "$L" "setting general.cols = \[Gamma, Beta\]"   # at most 2, in the order given
 grep -q "§d\[Prism\] §fSpeed = 3.5" "$O" || fail "/prism set didn't answer"
 grep -q "§d\[Prism\] §cFlag: use on or off" "$O" || fail "bad value not rejected"
 wait_for "$C/hooktest.json" '"general.count": 10'
@@ -279,7 +282,12 @@ click_on "hooktest/general.flag"
 wait_for "$L" "setting general.flag = false"
 click_on "page:prism"
 grep -q '"key": "menu.key"' "$C/prism.settings.schema.json" || fail "no schema for Prism's own settings"
-click_on "prism/menu.theme"   # cycles to the next theme
+click_on "prism/menu.theme"   # opens the list of themes
+click_on "prism/menu.theme#Midnight"
+wait_for "$C/prism.settings.json" '"menu.theme": "Midnight"'
+click_on "prism/menu.theme<"   # the arrows step back and forward
+wait_for "$C/prism.settings.json" '"menu.theme": "Neon"'
+click_on "prism/menu.theme<"
 wait_for "$C/prism.settings.json" '"menu.theme": "Classic"'
 click_on "prism/menu.layout#Drawer"   # the drawer layout: pages as rows, settings open under them
 wait_for "$C/prism.settings.json" '"menu.layout": "Drawer"'
@@ -417,8 +425,16 @@ wait_for "$O" "GAME LABELS end"
 grep -q "GAME LABEL §f\[§f1§f0§f5§f✫§f\] §7FKDR §a3.00 at y=64.28" "$O" || fail "no stats line above k3j9x0q2m1's name"
 grep -q "GAME LABEL k3j9x0q2m1 at y=64.00" "$O" || fail "the name tag itself moved"
 [ "$(grep -c 'GAME LABEL .*FKDR' "$O")" = 1 ] || fail "a stats line above someone without stats"
+grep -q "drawn with the game's name labels" "$L" || fail "no log line for name labels"
+# a client that draws names its own way (Lunar): the line goes where the name is, after the world
+flag ownlabels 1
+wait_for "$O" "GAME OWN NAME"
+for _ in $(seq 1 25); do [ "$(grep -c 'GAME LABELS end' "$O")" -ge 2 ] && break; sleep 0.2; done
+grep -q "GAME LABEL §f\[§f1§f0§f5§f✫§f\] §7FKDR §a3.00 at y=0.28" "$O" || fail "no stats line where Lunar draws the name"
+[ "$(grep -c 'GAME LABEL .*FKDR' "$O")" = 2 ] || fail "stats lines drawn twice, or above someone without stats"
+grep -q "drawn after the world" "$L" || fail "no log line for lines drawn after the world"
 grep -q "name tags on this client" "$L" && fail "name tag errors in the log"
-echo "ok  name tags: stats line above the name"
+echo "ok  name tags: stats line above the name (with the game's labels, and after the world)"
 
 # pregame (the sidebar is waiting): the first time someone talks, their stats go in chat, once each
 flag sidebar "§fWaiting..."
@@ -473,6 +489,20 @@ click_on "prism.sources/local.on"   # opened Sources and keys
 wait_for "$C/prism.sources.json" '"off": \["local"\]'
 click_on "prism.sources/local.on"
 wait_for "$C/prism.sources.json" '"off": \[\]'
+flag key 1
+screen_is null
+# picks: chips numbered in the order picked; click takes one out or adds it at the end (at most 2)
+flag type "/prism"
+screen_is prism.core.menu.PrismScreen
+flag chars "test picks"
+click_on "hooktest/general.cols#Alpha"   # full (Gamma, Beta): nothing happens
+click_on "hooktest/general.cols#Gamma"
+wait_for "$L" "setting general.cols = \[Beta\]"
+click_on "hooktest/general.cols#Alpha"
+wait_for "$L" "setting general.cols = \[Beta, Alpha\]"
+grep -q "setting general.cols = \[Gamma, Beta, Alpha\]\|general.cols = \[Alpha, Gamma\|general.cols = \[Gamma, Beta, " "$L" && fail "picked more than allowed"
+wait_for "$C/hooktest.json" '"general.cols": \["Beta", "Alpha"\]'   # saved in order
+flag key 1
 flag key 1
 screen_is null
 echo "ok  settings search: results change settings, Esc clears, typing starts a search, sources found"

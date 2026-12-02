@@ -140,3 +140,18 @@ M net/minecraft/client/renderer/GlStateManager enableBlend
 M net/minecraft/client/renderer/GlStateManager tryBlendFuncSeparate
 C net/minecraft/client/renderer/entity/Render
 M net/minecraft/client/renderer/entity/Render renderLivingLabel
+F net/minecraft/entity/Entity lastTickPosX
+F net/minecraft/entity/Entity lastTickPosY
+F net/minecraft/entity/Entity lastTickPosZ
+F net/minecraft/entity/Entity height
+M net/minecraft/entity/Entity isInvisibleToPlayer
+M net/minecraft/client/Minecraft getRenderManager
+M net/minecraft/client/Minecraft getRenderViewEntity
+F net/minecraft/client/Minecraft gameSettings
+C net/minecraft/client/settings/GameSettings
+F net/minecraft/client/settings/GameSettings hideGUI
+C net/minecraft/client/renderer/entity/RenderManager
+F net/minecraft/client/renderer/entity/RenderManager viewerPosX
+F net/minecraft/client/renderer/entity/RenderManager viewerPosY
+F net/minecraft/client/renderer/entity/RenderManager viewerPosZ
+M net/minecraft/client/renderer/entity/RenderManager getEntityRenderObject

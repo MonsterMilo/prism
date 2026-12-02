@@ -99,8 +99,9 @@ public final class Menu implements View {
         hits.clear();
         prevChoice.clear();
         sliderX.clear();
-        capturing = colorOpen = null;
-        paletteSetting = null;
+        capturing = colorOpen = listOpen = null;
+        paletteSetting = listSetting = null;
+        listPage = null;
         capturingSetting = null;
         focusedSetting = null;
     }
@@ -159,9 +160,11 @@ public final class Menu implements View {
 
     private void drawAll(int W, int H) {
         T = Theme.named(model.theme());
+        screenH = H;
         if ("Drawer".equals(model.layout())) {
             drawDrawer(W, H);
             drawPalette();
+            drawList();
             return;
         }
         float opacity = model.opacity();
@@ -192,6 +195,7 @@ public final class Menu implements View {
         if (searching()) drawSearchPage(pages, wx + sw + 12, wy + 10, ww - sw - 24, wh - 20);
         else if (page != null) drawPage(page, wx + sw + 12, wy + 10, ww - sw - 24, wh - 20);
         drawPalette();
+        drawList();
     }
 
     /** A group's name above its pages in the sidebar. */
@@ -328,7 +332,7 @@ public final class Menu implements View {
             float cardH = headH + 4;
             List<String> cols = sec.columns();
             if (!cols.isEmpty()) cardH += gridHeight(cols, items);
-            else for (Setting<?> s : items) cardH += rowHeight(s);
+            else for (Setting<?> s : items) cardH += rowHeight(s, w);
             if (T.light && T.shadow != 0) Paint.shadow(x, cy, w, cardH, R_CARD, 4, 1, Paint.alpha(T.shadow, 0.35f));
             Paint.round(x, cy, w, cardH, R_CARD, T.card);
             if (T.cardBorder != 0) Paint.ring(x, cy, w, cardH, R_CARD, Math.max(Paint.pixel, 0.5f), T.cardBorder);
@@ -337,7 +341,7 @@ public final class Menu implements View {
             float ry = cy + headH + 2;
             if (!cols.isEmpty()) drawGrid(page, cols, items, x, ry, w, top, bodyH);
             else for (Setting<?> s : items) {
-                float rh = rowHeight(s);
+                float rh = rowHeight(s, w);
                 boolean visible = ry + rh > top && ry < top + bodyH;
                 drawRow(page, s, x, ry, w, rh, visible, top, bodyH);
                 ry += rh;
@@ -546,7 +550,7 @@ public final class Menu implements View {
                 continue;
             }
             for (Setting<?> s : items) {
-                float rh = rowHeight(s);
+                float rh = rowHeight(s, w);
                 if (draw) drawRow(p, s, x, cy, w, rh, cy + rh > clipTop && cy < clipTop + clipH, clipTop, clipH);
                 cy += rh;
             }
@@ -755,7 +759,7 @@ public final class Menu implements View {
             }
             float headH = 12;
             float listH = !g.section.columns().isEmpty() ? gridHeight(g.section.columns(), g.items) : 0;
-            if (listH == 0) for (Setting<?> st : g.items) listH += rowHeight(st);
+            if (listH == 0) for (Setting<?> st : g.items) listH += rowHeight(st, w);
             float cardH = headH + 4 + listH;
             if (cy + cardH > top && cy < top + bodyH) {
                 if (boxed) {
@@ -767,7 +771,7 @@ public final class Menu implements View {
                 float ry = cy + headH + 2;
                 if (!g.section.columns().isEmpty()) drawGrid(g.page, g.section.columns(), g.items, x, ry, w, top, bodyH);
                 else for (Setting<?> st : g.items) {
-                    float rh = rowHeight(st);
+                    float rh = rowHeight(st, w);
                     drawRow(g.page, st, x, ry, w, rh, ry + rh > top && ry < top + bodyH, top, bodyH);
                     ry += rh;
                 }
@@ -940,7 +944,32 @@ public final class Menu implements View {
         Text.draw(Text.fit(text, w, BODY, false), x, y + 4, BODY, T.muted, false);
     }
 
-    private static float rowHeight(Setting<?> s) { return s.description().isEmpty() ? 17 : 24; }
+    private static float headHeight(Setting<?> s) { return s.description().isEmpty() ? 17 : 24; }
+
+    private static float rowHeight(Setting<?> s, float w) {
+        float h = headHeight(s);
+        if (s.type() == SettingType.PICKS) h += chipRows(s, w) * (CHIP_H + CHIP_GAP) + 3;
+        return h;
+    }
+
+    private static final float CHIP_H = 12, CHIP_GAP = 3;
+
+    /** A pick's chip: its order number (or +), then its name. */
+    private static float chipWidth(String label) { return Text.width(label, BODY, false) + 17; }
+
+    private static int chipRows(Setting<?> s, float w) {
+        float avail = w - 16, cx = 0;
+        int rows = 1;
+        for (String l : s.optionLabels()) {
+            float cw = chipWidth(l);
+            if (cx > 0 && cx + cw > avail) {
+                rows++;
+                cx = 0;
+            }
+            cx += cw + CHIP_GAP;
+        }
+        return rows;
+    }
 
     private static final float GRID_HEAD = 10, GRID_ROW = 15;
 
@@ -990,9 +1019,9 @@ public final class Menu implements View {
         String id = page.id() + "/" + s.key();
         boolean rowHover = hover(x + 3, y, w - 6, h) && mouseY >= clipTop && mouseY < clipTop + clipH;
         if (rowHover) Paint.round(x + 3, y, w - 6, h, R_CTRL, T.rowHover);
-        // a switch is small: its label and description may use the rest of the row
-        float labelW = s.type() == SettingType.TOGGLE ? w - 52 : w * 0.5f;
-        float ly = y + (s.description().isEmpty() ? (h - Text.height(BODY)) / 2 : 4);
+        // a switch is small: its label and description may use the rest of the row; picks go under them
+        float labelW = s.type() == SettingType.TOGGLE ? w - 52 : s.type() == SettingType.PICKS ? w - 16 : w * 0.5f;
+        float ly = y + (s.description().isEmpty() ? (headHeight(s) - Text.height(BODY)) / 2 : 4);
         Text.draw(Text.fit(s.label(), labelW, BODY, false), x + 8, ly, BODY, T.text, false);
         if (!s.description().isEmpty()) {
             Text.draw(Text.fit(s.description(), labelW, SMALL, false), x + 8, ly + Text.height(BODY), SMALL, T.muted, false);
@@ -1012,6 +1041,7 @@ public final class Menu implements View {
             case TEXT: drawTextField(id, s, right, cy, clickable); break;
             case KEY: drawKey(id, s, right, cy, clickable); break;
             case COLOR: drawColor(id, s, right, cy, clickable); break;
+            case PICKS: drawPicks(page, id, s, x + 8, y + headHeight(s), w - 16, clickable); break;
             case BUTTON: {
                 float bw = Text.width(s.label(), BODY, true) + 14;
                 boolean bh = hover(right - bw, cy - 6.5f, bw, 13);
@@ -1101,15 +1131,122 @@ public final class Menu implements View {
                 if (clickable) hit(id + "#" + opt, ix, cy - h / 2, iw, h, () -> page.setText(key, opt));
                 ix += iw;
             }
-        } else {   // too many or too wide: a button that cycles (right-click goes back)
-            String label = "< " + labels.get(sel) + " >";
-            float bw = Text.width(label, BODY, false) + 12;
-            boolean bh = hover(right - bw, cy - 6.5f, bw, 13);
-            control(right - bw, cy - 6.5f, bw, 13, bh ? T.ctrlHover : T.ctrl);
-            Text.draw(label, right - bw + 6, cy - Text.height(BODY) / 2, BODY, T.text, false);
-            String next = opts.get((sel + 1) % opts.size());
-            if (clickable) hit(id, right - bw, cy - 6.5f, bw, 13, () -> page.setText(key, next));
-            prevChoice.put(id, () -> page.setText(key, opts.get((sel - 1 + opts.size()) % opts.size())));
+        } else {   // too many or too wide: arrows step through, the name opens a list
+            String name = labels.get(sel);
+            float aw = 10, bw = Math.max(Text.width(name, BODY, false) + 10 + aw * 2, 50), bx = right - bw, by = cy - 6.5f;
+            boolean open = id.equals(listOpen);
+            control(bx, by, bw, 13, open || hover(bx, by, bw, 13) ? T.ctrlHover : T.ctrl);
+            Runnable back = () -> page.setText(key, opts.get((sel - 1 + opts.size()) % opts.size()));
+            Runnable next = () -> page.setText(key, opts.get((sel + 1) % opts.size()));
+            boolean hl = hover(bx, by, aw, 13), hr = hover(right - aw, by, aw, 13);
+            if (hl) Paint.round(bx + 1, by + 1, aw, 11, R_CTRL - 1, T.rowHover);
+            if (hr) Paint.round(right - aw - 1, by + 1, aw, 11, R_CTRL - 1, T.rowHover);
+            Text.draw("<", bx + 3, cy - Text.height(BODY) / 2, BODY, hl ? T.text : T.muted, false);
+            Text.draw(">", right - aw + 2.5f, cy - Text.height(BODY) / 2, BODY, hr ? T.text : T.muted, false);
+            Text.draw(name, bx + (bw - Text.width(name, BODY, false)) / 2, cy - Text.height(BODY) / 2, BODY, T.text, false);
+            if (clickable) {
+                hit(id, bx + aw, by, bw - aw * 2, 13, () -> {
+                    if (id.equals(listOpen)) {
+                        listOpen = null;
+                        return;
+                    }
+                    listOpen = id;
+                    listPage = page;
+                    listSetting = s;
+                });
+                hit(id + "<", bx, by, aw, 13, () -> {
+                    listOpen = null;
+                    back.run();
+                });
+                hit(id + ">", right - aw, by, aw, 13, () -> {
+                    listOpen = null;
+                    next.run();
+                });
+            }
+            prevChoice.put(id, back);
+            if (open) {
+                listX = right;
+                listY = by + 15;
+                listW = bw;
+            }
+        }
+    }
+
+    /** Picks: one chip per option, numbered in the order picked; click adds at the end or takes out. */
+    @SuppressWarnings("unchecked")
+    private void drawPicks(MenuModel.Page page, String id, Setting<?> s, float x, float y, float w, boolean clickable) {
+        List<String> opts = s.options(), labels = s.optionLabels();
+        List<String> picked = (List<String>) s.get();
+        boolean full = picked.size() >= (int) s.max();
+        String key = s.key();
+        float cx = 0, cyy = y;
+        for (int i = 0; i < opts.size(); i++) {
+            String opt = opts.get(i), label = labels.get(i);
+            float cw = chipWidth(label);
+            if (cx > 0 && cx + cw > w) {
+                cx = 0;
+                cyy += CHIP_H + CHIP_GAP;
+            }
+            float bx = x + cx;
+            int at = picked.indexOf(opt);
+            boolean on = at >= 0, dim = !on && full, hv = hover(bx, cyy, cw, CHIP_H);
+            if (on) Paint.round(bx, cyy, cw, CHIP_H, R_CTRL, T.accent);
+            else control(bx, cyy, cw, CHIP_H, hv && !dim ? T.ctrlHover : T.ctrl);
+            String mark = on ? String.valueOf(at + 1) : "+";
+            float ty = cyy + (CHIP_H - Text.height(BODY)) / 2;
+            int markColour = on ? Paint.alpha(T.accentText, 0.7f) : dim ? Paint.alpha(T.muted, 0.4f) : T.muted;
+            Text.draw(mark, bx + 4 + (7 - Text.width(mark, BODY, false)) / 2, ty, BODY, markColour, false);
+            Text.draw(label, bx + 12, ty, BODY, on ? T.accentText : dim ? Paint.alpha(T.muted, 0.6f) : T.text, on);
+            if (clickable) hit(id + "#" + opt, bx, cyy, cw, CHIP_H, () -> {
+                List<String> next = new ArrayList<>(picked);
+                if (on) next.remove(opt);
+                else if (!full) next.add(opt);
+                else return;
+                page.setText(key, String.join(",", next));
+            });
+            cx += cw + CHIP_GAP;
+        }
+    }
+
+    // ------------------------------------------------------------------ a choice's list
+
+    private String listOpen;            // "page/key" whose list is open
+    private MenuModel.Page listPage;
+    private Setting<?> listSetting;
+    private float listX, listY, listW;
+    private int screenH = 240;
+
+    /** A long choice's options, over everything else (so drawn last); split into columns if too tall. */
+    private void drawList() {
+        if (listOpen == null || listSetting == null || listPage == null) return;
+        List<String> opts = listSetting.options(), labels = listSetting.optionLabels();
+        Object cur = listSetting.get();
+        String curName = cur instanceof Enum ? ((Enum<?>) cur).name() : String.valueOf(cur);
+        float rowH = 12;
+        int perCol = Math.max(1, (int) ((screenH - 8 - 6) / rowH));
+        int cols = (opts.size() + perCol - 1) / perCol, rows = Math.min(opts.size(), perCol);
+        float colW = 0;
+        for (String l : labels) colW = Math.max(colW, Text.width(l, BODY, false) + 14);
+        if (cols == 1) colW = Math.max(colW, listW - 6);
+        float pw = colW * cols + 6, ph = rows * rowH + 6;
+        float px = listX - pw, py = Math.max(4, Math.min(listY, screenH - ph - 4));
+        if (T.shadow != 0) Paint.shadow(px, py, pw, ph, R_CTRL, 6, 1, T.shadow);
+        Paint.round(px, py, pw, ph, R_CTRL, T.light ? 0xFFFFFFFF : 0xFF0E0C14);
+        if (T.border != 0) Paint.ring(px, py, pw, ph, R_CTRL, Math.max(Paint.pixel, 0.5f), T.border);
+        hit(listOpen + "#", px, py, pw, ph, null);   // the list's own padding isn't a click on what's under it
+        String key = listSetting.key();
+        MenuModel.Page page = listPage;
+        for (int i = 0; i < opts.size(); i++) {
+            float ix = px + 3 + (i / perCol) * colW, iy = py + 3 + (i % perCol) * rowH;
+            boolean on = opts.get(i).equals(curName), hv = hover(ix, iy, colW, rowH);
+            if (on) Paint.round(ix, iy, colW, rowH, R_CTRL - 1, T.accent);
+            else if (hv) Paint.round(ix, iy, colW, rowH, R_CTRL - 1, T.ctrlHover);
+            Text.draw(labels.get(i), ix + 6, iy + (rowH - Text.height(BODY)) / 2, BODY, on ? T.accentText : T.text, on);
+            String opt = opts.get(i);
+            hit(listOpen + "#" + opt, ix, iy, colW, rowH, () -> {
+                listOpen = null;
+                page.setText(key, opt);
+            });
         }
     }
 
@@ -1237,6 +1374,7 @@ public final class Menu implements View {
             if (!(h.id.equals(focused))) commitText();
             if (!h.id.startsWith(SEARCH_ID)) searchFocused = false;
             if (!h.id.startsWith(String.valueOf(colorOpen))) colorOpen = null;
+            if (!h.id.startsWith(String.valueOf(listOpen))) listOpen = null;
             if (button == 1) {
                 Runnable back = prevChoice.get(h.id);
                 if (back != null) back.run();
@@ -1252,7 +1390,7 @@ public final class Menu implements View {
             return;
         }
         commitText();
-        colorOpen = null;
+        colorOpen = listOpen = null;
         capturing = null;
     }
 
@@ -1272,7 +1410,7 @@ public final class Menu implements View {
         }
         if (mouseX >= bodyX && mouseX <= bodyX + bodyW && mouseY >= bodyTop && mouseY <= bodyBottom) {
             scroll = clamp(scroll - dir * 20, 0, maxScroll);
-            colorOpen = null;
+            colorOpen = listOpen = null;
         }
     }
 
@@ -1321,6 +1459,10 @@ public final class Menu implements View {
             } else if (c >= 32 && c != 127 && typed.length() < 256) {
                 typed.append(c);
             }
+            return;
+        }
+        if (key == 1 && listOpen != null) {             // Escape: an open list first
+            listOpen = null;
             return;
         }
         if (key == 1 && searching()) {                  // Escape: the search first, then the menu

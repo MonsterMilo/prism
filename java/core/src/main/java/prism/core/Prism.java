@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.23.1";
+    public static final String VERSION = "0.24.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -75,7 +75,7 @@ public final class Prism {
                     ClientThread::minecraft, CoreLog.forSource("tab"));
             NametagService nametags = new NametagService();
             prism.core.game.NametagRenderer nametagRenderer = new prism.core.game.NametagRenderer(mappings, minecraft.getClassLoader(),
-                    CoreLog.forSource("nametags"));
+                    ClientThread::minecraft, CoreLog.forSource("nametags"));
             prism.core.game.NametagRenderer.Model nametagModel = new prism.core.game.NametagRenderer.Model() {
                 public java.util.List<String> above(java.util.UUID player) { return nametags.above(player); }
                 public boolean any() { return nametags.any(); }
@@ -95,6 +95,9 @@ public final class Prism {
                 }
                 public void label(Object render, Object entity, String text, double x, double y, double z, int max) {
                     nametagRenderer.label(render, entity, text, x, y, z, max, nametagModel);
+                }
+                public void worldDrawn(float partialTicks) {
+                    nametagRenderer.world(partialTicks, nametagModel);
                 }
             });
             log.info("hooks placed: " + hooks.install());

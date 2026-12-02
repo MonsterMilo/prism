@@ -31,6 +31,13 @@ enum Stat {
         return out;
     }
 
+    /** Every stat but None, for picks. */
+    static String[] pickable() {
+        String[] out = new String[values().length - 1];
+        for (int i = 1; i < values().length; i++) out[i - 1] = values()[i].label;
+        return out;
+    }
+
     static Stat byLabel(String label) {
         for (Stat s : values()) if (s.label.equals(label)) return s;
         return NONE;

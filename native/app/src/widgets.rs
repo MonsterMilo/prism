@@ -321,6 +321,53 @@ pub fn segmented(ui: &mut Ui, id: egui::Id, labels: &[String], picked: usize) ->
     out
 }
 
+/// Picks: a chip per option, wrapping onto more lines; picked ones are filled and numbered in the
+/// order picked, the rest show a +. Returns the option clicked.
+pub fn picks(ui: &mut Ui, id: egui::Id, labels: &[String], picked: &[usize], max: usize) -> Option<usize> {
+    let t = t(ui);
+    let fnt = semi_font(13.0);
+    let full = picked.len() >= max;
+    let mut out = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for (n, l) in labels.iter().enumerate() {
+            let at = picked.iter().position(|&p| p == n);
+            let on = at.is_some();
+            let dim = !on && full;
+            let g = ui.painter().layout_no_wrap(l.clone(), fnt.clone(), Color32::PLACEHOLDER);
+            let mark = at.map_or("+".to_string(), |i| (i + 1).to_string());
+            let mg = ui.painter().layout_no_wrap(mark, semi_font(12.0), Color32::PLACEHOLDER);
+            let (rect, _) = ui.allocate_exact_size(vec2(g.size().x + 40.0, 28.0), Sense::hover());
+            let resp = ui.interact(rect, id.with(n), Sense::click());
+            let resp = if dim { resp } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand) };
+            let p = ui.painter();
+            if on {
+                if t.light {
+                    p.add(t.soft_shadow(0.35).as_shape(rect, 8.0));
+                }
+                p.rect_filled(rect, 8.0, t.accent);
+            } else {
+                let fill = if resp.hovered() && !dim { t.ctrl_hover } else { t.ctrl };
+                crisp_rect(p, rect, 8.0, fill, t.ctrl_border);
+            }
+            let (text, sub) = if on {
+                (t.accent_text, t.accent_text.gamma_multiply(0.7))
+            } else if dim {
+                (t.muted.gamma_multiply(0.6), t.muted.gamma_multiply(0.4))
+            } else {
+                (t.text, t.muted)
+            };
+            let mc = pos2(rect.left() + 15.0, rect.center().y);
+            p.galley(mc - mg.size() / 2.0, mg, sub);
+            p.galley(pos2(rect.left() + 27.0, rect.center().y - g.size().y / 2.0), g, text);
+            if resp.clicked() && !dim {
+                out = Some(n);
+            }
+        }
+    });
+    out
+}
+
 /// A slider: drag or click the track. `value` is what to show; the response says when it moved
 /// (`changed`), is being dragged, or was let go.
 pub fn slider(

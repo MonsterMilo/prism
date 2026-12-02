@@ -101,6 +101,31 @@ public class Minecraft {
     public net.minecraft.client.entity.EntityPlayerSP thePlayer;
     int mouseX = 200, mouseY = 120;
     final net.minecraft.client.renderer.entity.Render render = new net.minecraft.client.renderer.entity.Render();
+    private final net.minecraft.client.renderer.entity.RenderManager renderManager = new net.minecraft.client.renderer.entity.RenderManager(render);
+    public net.minecraft.client.settings.GameSettings gameSettings = new net.minecraft.client.settings.GameSettings();
+    /** The camera is at your feet (the game interpolates it like every entity). */
+    public net.minecraft.client.renderer.entity.RenderManager getRenderManager() {
+        renderManager.viewerPosX = thePlayer.posX;
+        renderManager.viewerPosY = thePlayer.posY;
+        renderManager.viewerPosZ = thePlayer.posZ;
+        return renderManager;
+    }
+    public net.minecraft.entity.Entity getRenderViewEntity() { return thePlayer; }
+    /** This frame's name tags: 0 none, 1 the game's labels (vanilla), 2 drawn its own way (Lunar). */
+    private static int labels;
+
+    /** Whether this frame's labels are printed (a real game draws them every frame; tests look at one). */
+    public static boolean watching() { return labels != 0; }
+
+    /** Name tags of the other players, drawn with the world. */
+    public static void drawLabels() {
+        if (labels == 0 || theMinecraft.theWorld == null) return;
+        for (net.minecraft.entity.player.EntityPlayer p : theMinecraft.theWorld.playerEntities) {
+            if (p == theMinecraft.thePlayer) continue;
+            if (labels == 1) theMinecraft.render.renderName(p, 0, 64, 0);
+            else theMinecraft.render.renderOwnName(p);
+        }
+    }
     public net.minecraft.world.World theWorld;
     public net.minecraft.client.multiplayer.PlayerControllerMP playerController;
 
@@ -172,6 +197,11 @@ public class Minecraft {
         sb.scores.put("Tester", 1);   // shown with its team prefix
         sb.scores.put("§fDiamonds", 3);
         sb.scores.put("§7Map: Lighthouse", 5);
+        for (net.minecraft.entity.Entity e : theWorld.loadedEntityList) {   // all standing still
+            e.lastTickPosX = e.posX;
+            e.lastTickPosY = e.posY;
+            e.lastTickPosZ = e.posZ;
+        }
     }
     private Thread mcThread;
 
@@ -306,14 +336,13 @@ public class Minecraft {
             }
             if (frame++ % 2 == 0) theMinecraft.runTick();
             theMinecraft.network();
+            // name tags of the other players for one frame: the game's way, or the client's own
+            labels = theMinecraft.theWorld == null ? 0 : flag("labels") ? 1 : flag("ownlabels") ? 2 : 0;
+            if (labels != 0) System.out.println("GAME LABELS start");
             theMinecraft.entityRenderer.renderWorldPass(2, 0.5f, System.nanoTime());
+            if (labels != 0) System.out.println("GAME LABELS end");
+            labels = 0;
             theMinecraft.ingameGUI.renderGameOverlay(0.5f);
-            if (flag("labels") && theMinecraft.theWorld != null) {   // name tags of the other players, for one frame
-                System.out.println("GAME LABELS start");
-                for (net.minecraft.entity.player.EntityPlayer p : theMinecraft.theWorld.playerEntities)
-                    if (p != theMinecraft.thePlayer) theMinecraft.render.renderName(p, 0, 64, 0);
-                System.out.println("GAME LABELS end");
-            }
             String side = readFlag("sidebar");   // a line added to the sidebar (its score is 2)
             if (side != null && theMinecraft.theWorld != null) theMinecraft.theWorld.getScoreboard().scores.put(side.trim(), 2);
             if (flag("tab") && theMinecraft.theWorld != null) {   // the tab key held for one frame

@@ -380,6 +380,34 @@ final class PluginSettings implements Settings {
                 Void normalize(Void v) { return null; }
             }, s -> s.action = action);
         }
+
+        @Override
+        public Setting<List<String>> picks(String key, String label, int max, List<String> defaults, String... options) {
+            List<String> opts = Collections.unmodifiableList(new ArrayList<>(Arrays.asList(options)));
+            if (opts.isEmpty() || max < 1) throw new IllegalArgumentException("need options and max >= 1");
+            if (defaults == null) throw new IllegalArgumentException("defaults is null");
+            return add(key, label, SettingType.PICKS, defaults, new Codec<List<String>>() {
+                List<String> decode(Object o) {
+                    List<String> out = new ArrayList<>();
+                    for (Object x : (List<?>) o) out.add((String) x);
+                    return out;
+                }
+                List<String> normalize(List<String> v) {
+                    if (v == null) throw new IllegalArgumentException("value is null");
+                    List<String> out = new ArrayList<>();
+                    for (String x : v) {
+                        if (!opts.contains(x)) throw new IllegalArgumentException("'" + x + "' isn't one of " + opts);
+                        if (!out.contains(x) && out.size() < max) out.add(x);
+                    }
+                    return Collections.unmodifiableList(out);
+                }
+                Object encode(List<String> v) { return new ArrayList<Object>(v); }
+            }, s -> {
+                s.options = opts;
+                s.labels = opts;
+                s.max = max;
+            });
+        }
     }
 
     // ------------------------------------------------------------------ setting
@@ -471,6 +499,18 @@ final class PluginSettings implements Settings {
                         throw new IllegalArgumentException("'" + text + "' isn't a number");
                     }
                     break;
+                case PICKS: {
+                    List<Object> picked = new ArrayList<>();
+                    for (String part : text.split(",")) {
+                        String t = part.trim(), match = null;
+                        if (t.isEmpty()) continue;
+                        for (String o : options) if (o.equalsIgnoreCase(t)) match = o;
+                        if (match == null) throw new IllegalArgumentException("pick from " + options);
+                        picked.add(match);
+                    }
+                    json = picked;
+                    break;
+                }
                 case CHOICE: {
                     String match = null;
                     for (int i = 0; i < options.size(); i++) {
@@ -512,12 +552,17 @@ final class PluginSettings implements Settings {
             }
         }
 
+        @SuppressWarnings("unchecked")
         String display() {
             if (type == SettingType.BUTTON) return "";
             if (type == SettingType.COLOR) return colorString((Integer) value);
             if (type == SettingType.CHOICE) {
                 int i = options.indexOf(codec.encode(value).toString());
                 return i >= 0 ? labels.get(i) : String.valueOf(value);
+            }
+            if (type == SettingType.PICKS) {
+                List<?> v = (List<?>) value;
+                return v.isEmpty() ? "none" : String.join(", ", (List<String>) v);
             }
             return String.valueOf(value);
         }
@@ -569,10 +614,11 @@ final class PluginSettings implements Settings {
                 m.put("step", decimal ? (Object) step : (Object) 1L);
                 m.put("decimal", decimal);
             }
-            if (type == SettingType.CHOICE) {
+            if (type == SettingType.CHOICE || type == SettingType.PICKS) {
                 m.put("options", new ArrayList<Object>(options));
                 m.put("labels", new ArrayList<Object>(labels));
             }
+            if (type == SettingType.PICKS) m.put("max", (long) max);
             return m;
         }
     }
