@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.17.1
+- Sharper outlines in the app at 125% and 150% Windows scaling
+
 ## 0.17.0
 - A new look for the app, matching the in-game menu: a sidebar with Home, Prism, each plugin, Get plugins and Log
 - The app uses the menu's theme (Frost, Classic, Neon, Midnight, Cozy or Mono) and its font

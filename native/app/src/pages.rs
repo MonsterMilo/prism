@@ -276,11 +276,8 @@ impl App {
         } else {
             Color32::from_white_alpha(10)
         };
-        ctx.layer_painter(egui::LayerId::background()).vline(
-            r.right(),
-            r.y_range(),
-            theme::stroke(1.0, line),
-        );
+        let p = ctx.layer_painter(egui::LayerId::background());
+        p.vline(p.round_to_pixel(r.right()), r.y_range(), theme::stroke(widgets::hairline(ctx), line));
     }
 
     /// Gem, name and version (click the version to look for an update).
@@ -355,9 +352,8 @@ impl App {
             .show(ctx, |ui| {
                 ui.set_opacity(k * fade);
                 let v = ui.visuals().clone();
-                egui::Frame::none()
+                let frame = egui::Frame::none()
                     .fill(v.window_fill)
-                    .stroke(v.window_stroke)
                     .rounding(12.0)
                     .shadow(v.popup_shadow)
                     .inner_margin(Margin {
@@ -399,6 +395,7 @@ impl App {
                             }
                         });
                     });
+                widgets::outline(ui.painter(), frame.response.rect, 12.0, v.window_stroke.color);
             });
         if clear {
             self.status = None;
@@ -996,9 +993,8 @@ impl App {
         }
         let h = ui.available_height() - 14.0;
         ui.allocate_ui(vec2(ui.available_width() - 30.0, h), |ui| {
-            egui::Frame::none()
+            let frame = egui::Frame::none()
                 .fill(t.card)
-                .stroke(theme::stroke(1.0, t.card_border))
                 .rounding(14.0)
                 .shadow(t.soft_shadow(0.55))
                 .inner_margin(Margin::symmetric(16.0, 12.0))
@@ -1021,6 +1017,7 @@ impl App {
                             ui.label(log_text(&self.log, &t));
                         });
                 });
+            widgets::outline(ui.painter(), frame.response.rect, 14.0, t.card_border);
         });
     }
 
@@ -1174,12 +1171,7 @@ fn nav_item(
         } else {
             Color32::TRANSPARENT
         };
-        p.rect(
-            rect,
-            10.0,
-            t.nav_active.gamma_multiply(sel),
-            theme::stroke(1.0, edge.gamma_multiply(sel)),
-        );
+        widgets::crisp_rect(p, rect, 10.0, t.nav_active.gamma_multiply(sel), edge.gamma_multiply(sel));
     } else if hover > 0.0 {
         p.rect_filled(rect, 10.0, t.nav_hover.gamma_multiply(hover));
     }
@@ -1243,9 +1235,8 @@ fn nav_item(
 /// The update on offer, in the sidebar while another page is shown. True when Update is clicked.
 fn update_nudge(ui: &mut Ui, t: &Theme, version: &str, downloading: bool) -> bool {
     let mut go = false;
-    egui::Frame::none()
+    let frame = egui::Frame::none()
         .fill(t.accent.gamma_multiply(0.1))
-        .stroke(theme::stroke(1.0, t.accent.gamma_multiply(0.3)))
         .rounding(12.0)
         .inner_margin(Margin::same(12.0))
         .show(ui, |ui| {
@@ -1260,6 +1251,7 @@ fn update_nudge(ui: &mut Ui, t: &Theme, version: &str, downloading: bool) -> boo
                 go = Btn::primary("Update").small().show(ui).clicked();
             }
         });
+    widgets::outline(ui.painter(), frame.response.rect, 12.0, t.accent.gamma_multiply(0.3));
     go
 }
 
@@ -1311,14 +1303,14 @@ fn bullets(ui: &mut Ui, t: &Theme, lines: &[String]) {
 
 /// A small rounded label with a quiet fill.
 fn chip(ui: &mut Ui, t: &Theme, text: &str) {
-    egui::Frame::none()
+    let frame = egui::Frame::none()
         .fill(t.ctrl)
-        .stroke(theme::stroke(1.0, t.ctrl_border))
         .rounding(7.0)
         .inner_margin(Margin::symmetric(8.0, 3.0))
         .show(ui, |ui| {
             ui.label(RichText::new(text).size(12.0).color(t.muted));
         });
+    widgets::outline(ui.painter(), frame.response.rect, 7.0, t.ctrl_border);
 }
 
 /// A tinted rounded label, like "✓ Installed".
