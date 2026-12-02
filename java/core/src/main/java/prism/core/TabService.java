@@ -19,6 +19,8 @@ import prism.core.game.TabRenderer;
  */
 final class TabService implements TabRenderer.Model {
     private final List<Col> columns = new CopyOnWriteArrayList<>();
+    /** Plugins' name labels, in the order plugins first set one. */
+    private final List<Owned> labellers = new CopyOnWriteArrayList<>();
     /** Plugins' sorts, latest last; the latest one sorts, and removing it brings back the one before. */
     private final List<Sorter> sorters = new ArrayList<>();
     private volatile Sorter sorter;
@@ -83,6 +85,7 @@ final class TabService implements TabRenderer.Model {
     /** One plugin's columns. */
     final class Owned implements TabList {
         final String plugin;
+        final Map<UUID, String> labels = new ConcurrentHashMap<>();
         private volatile boolean closed;
 
         Owned(String plugin) { this.plugin = plugin; }
@@ -103,8 +106,21 @@ final class TabService implements TabRenderer.Model {
             if (!closed) sortWith(this, score);
         }
 
+        @Override
+        public void label(UUID player, String text) {
+            if (player == null) throw new IllegalArgumentException("player is null");
+            if (closed) return;
+            if (text == null || text.isEmpty()) labels.remove(player);
+            else {
+                labels.put(player, text.length() > 48 ? text.substring(0, 48) : text);
+                if (!labellers.contains(this)) labellers.add(this);
+            }
+        }
+
         void close() {
             closed = true;
+            labels.clear();
+            labellers.remove(this);
             for (Col c : columns) if (c.owner == this) c.remove();
             sortWith(this, null);
         }
@@ -125,6 +141,22 @@ final class TabService implements TabRenderer.Model {
         }
         shown = now;
         return out;
+    }
+
+    @Override
+    public String label(UUID player) {
+        String out = null;
+        for (Owned o : labellers) {
+            String l = o.labels.get(player);
+            if (l != null) out = out == null ? l : out + l;
+        }
+        return out;
+    }
+
+    @Override
+    public boolean labelled() {
+        for (Owned o : labellers) if (!o.labels.isEmpty()) return true;
+        return false;
     }
 
     @Override

@@ -3,6 +3,13 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.27.0
+- Nicks: nicked players get [NICK] in tab and above their name, or their real name once found
+- Skin check (on by default): names nicks who kept their own skin, no key needed
+- External sources: Number denicker (Aurora key) names nicks from their kill and bed numbers; Denicker API (key) looks them up
+- Alerts when a nick is spotted or named (card, chat, sound or party chat)
+- Plugins can label names in tab, read players' skins, and use http APIs
+
 ## 0.26.0
 - Stats: the tab columns are an example tab list: drag columns into order, x takes one out, + Add for more
 - New columns from the same lookup: network level, karma, achievement points, quests, first login, ranks gifted

@@ -369,6 +369,22 @@ public class Minecraft {
             if (labels != 0) System.out.println("GAME LABELS end");
             labels = 0;
             theMinecraft.ingameGUI.renderGameOverlay(0.5f);
+            String add = readFlag("tabadd");   // players joining: "uuid name textures" per line ("-" for no skin), in the world too
+            if (add != null && theMinecraft.theWorld != null) {
+                for (String line : add.split("\n")) {
+                    String[] f = line.trim().split(" ");
+                    if (f.length < 3) continue;
+                    java.util.UUID id = java.util.UUID.fromString(f[0]);
+                    com.mojang.authlib.GameProfile gp = new com.mojang.authlib.GameProfile(id, f[1]);
+                    if (!f[2].equals("-")) gp.getProperties().put("textures", new com.mojang.authlib.properties.Property("textures", f[2]));
+                    theMinecraft.netHandler.playerInfoMap.put(id, new net.minecraft.client.network.NetworkPlayerInfo(gp, 50,
+                            net.minecraft.world.WorldSettings.GameType.SURVIVAL, null));
+                    net.minecraft.client.entity.EntityOtherPlayerMP e = new net.minecraft.client.entity.EntityOtherPlayerMP(gp);
+                    e.posX = e.lastTickPosX = 3; e.posY = e.lastTickPosY = 64; e.posZ = e.lastTickPosZ = 4;
+                    theMinecraft.theWorld.playerEntities.add(e);
+                    theMinecraft.theWorld.loadedEntityList.add(e);
+                }
+            }
             String side = readFlag("sidebar");   // a line added to the sidebar (its score is 2)
             if (side != null && theMinecraft.theWorld != null) theMinecraft.theWorld.getScoreboard().scores.put(side.trim(), 2);
             if (flag("tab") && theMinecraft.theWorld != null) {   // the tab key held for one frame

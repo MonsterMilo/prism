@@ -158,7 +158,7 @@ public final class GameData {
                         : team == null ? name : team.prefix() + name + team.suffix();
                 out.add(new TabSnap(name, profileId(profile), shown,
                         (Integer) m.call("NetworkPlayerInfo#getResponseTime", info),
-                        mode(m.call("NetworkPlayerInfo#getGameType", info)), team));
+                        mode(m.call("NetworkPlayerInfo#getGameType", info)), team, textures(profile)));
             }
             out.sort((a, b) -> {
                 int c = Boolean.compare(a.gameMode == GameMode.SPECTATOR, b.gameMode == GameMode.SPECTATOR);
@@ -271,6 +271,23 @@ public final class GameData {
     private static String profileName(Object profile) { return (String) profileCall(profile, "getName"); }
 
     private static UUID profileId(Object profile) { return (UUID) profileCall(profile, "getId"); }
+
+    /** The profile's "textures" property value (authlib's PropertyMap is a Guava Multimap), or null. */
+    private static String textures(Object profile) {
+        try {
+            Object props = profile.getClass().getMethod("getProperties").invoke(profile);
+            if (props == null) return null;
+            Method get = props.getClass().getMethod("get", Object.class);
+            get.setAccessible(true);
+            for (Object p : (java.util.Collection<?>) get.invoke(props, "textures")) {
+                Object v = p.getClass().getMethod("getValue").invoke(p);
+                if (v instanceof String) return (String) v;
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // no skin data on this client: plugins see null
+        }
+        return null;
+    }
 
     private static Object profileCall(Object profile, String method) {
         if (profile == null) return null;

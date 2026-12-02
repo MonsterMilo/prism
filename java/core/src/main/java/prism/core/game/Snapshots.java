@@ -122,14 +122,15 @@ final class Snapshots {
     }
 
     static final class TabSnap implements TabEntry {
-        final String name, displayName;
+        final String name, displayName, textures;
         final UUID uuid;
         final int ping;
         final GameMode gameMode;
         final Team team;
 
-        TabSnap(String name, UUID uuid, String displayName, int ping, GameMode gameMode, Team team) {
+        TabSnap(String name, UUID uuid, String displayName, int ping, GameMode gameMode, Team team, String textures) {
             this.name = name;
+            this.textures = textures;
             this.uuid = uuid;
             this.displayName = displayName;
             this.ping = ping;
@@ -143,6 +144,7 @@ final class Snapshots {
         @Override public int ping() { return ping; }
         @Override public GameMode gameMode() { return gameMode; }
         @Override public Team team() { return team; }
+        @Override public String textures() { return textures; }
         @Override public String toString() { return Text.plain(displayName) + " " + ping + "ms"; }
     }
 
