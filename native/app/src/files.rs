@@ -19,9 +19,13 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
 }
 
 /// Plugin ids the core accepts (`[a-z0-9][a-z0-9_-]*`); anything else is never used in a path.
+/// Windows device names (con, nul, com1...) are refused too: "con.jar" can't be a file there.
 pub fn valid_id(id: &str) -> bool {
     let mut chars = id.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit())
+    let device = matches!(id, "con" | "prn" | "aux" | "nul")
+        || (id.len() == 4 && (id.starts_with("com") || id.starts_with("lpt")) && id.as_bytes()[3].is_ascii_digit());
+    !device
+        && matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
@@ -173,7 +177,8 @@ pub fn jar_properties(jar: impl Read + std::io::Seek) -> Result<Vec<(String, Str
         .by_name("plugin.properties")
         .map_err(|_| "no plugin.properties".to_string())?;
     let mut text = String::new();
-    entry.read_to_string(&mut text).map_err(|e| e.to_string())?;
+    // a few KB at most; the limit keeps a "zip bomb" from filling memory
+    (&mut entry).take(64 << 10).read_to_string(&mut text).map_err(|e| e.to_string())?;
     Ok(text
         .lines()
         .filter(|l| !l.trim_start().starts_with('#'))

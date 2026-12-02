@@ -72,7 +72,7 @@ def main(srg_dir):
             classes.append((c.replace("/", "."), notch_class[c]))
     packets = sorted((n, c.rsplit("/", 1)[1].rsplit("$", 1)[-1]) for c, n in notch_class.items()
                      if c.startswith("net/minecraft/network/")
-                     and re.match(r"[CS]\d\d\w*(Packet|Handshake)", c.rsplit("/", 1)[1].rsplit("$", 1)[-1]))
+                     and re.match(r"[CS][0-9A-F]{2}\w*(Packet|Handshake)", c.rsplit("/", 1)[1].rsplit("$", 1)[-1]))
     if errors:
         sys.exit("\n".join(errors))
 

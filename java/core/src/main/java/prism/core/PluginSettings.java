@@ -157,6 +157,12 @@ final class PluginSettings implements Settings {
     void close() {
         closed = true;
         flush();
+        // listeners are the plugin's code: dropped so nothing keeps its class loader once it's gone
+        List<SettingImpl<?>> list;
+        synchronized (this) {
+            list = new ArrayList<>(settings.values());
+        }
+        for (SettingImpl<?> s : list) s.listeners.clear();
     }
 
     private Map<String, Object> schemaJson() {

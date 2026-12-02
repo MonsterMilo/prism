@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.14.1";
+    public static final String VERSION = "0.15.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -106,7 +106,7 @@ public final class Prism {
             own.on(prism.api.event.TickEvent.class, e -> m.tick());
             PrismCommand.register(commands, plugins, catalog, VERSION, mappings, m::open);   // before plugins can claim /prism
             plugins.start();
-            shutdownHook = new Thread(Prism::stop, "Prism Shutdown");
+            shutdownHook = new Thread(Prism::exit, "Prism Shutdown");
             Runtime.getRuntime().addShutdownHook(shutdownHook);
             log.info("started with " + plugins.plugins().size() + " plugin(s)");
             return null;
@@ -126,6 +126,39 @@ public final class Prism {
         log.info("stopping");
         teardown(log);
         log.info("stopped");
+        CoreLog.close();
+    }
+
+    /**
+     * At game exit (a JVM shutdown hook): plugins get onDisable and settings are saved, for at most
+     * 3 seconds, so a plugin that waits for the client thread (which is inside System.exit and never
+     * comes back) can't keep the game's process alive. The rest goes with the process.
+     */
+    private static void exit() {
+        if (!running.compareAndSet(true, false)) return;
+        Logger log = CoreLog.forSource("core");
+        log.info("game closing");
+        Thread t = new Thread(() -> {
+            try {
+                if (bus != null) bus.post(new ShutdownEvent());
+                if (plugins != null) plugins.stop();
+            } catch (Throwable x) {
+                log.error("stop failed", x);
+            }
+            try {
+                if (coreSettings != null) coreSettings.close();
+            } catch (Throwable x) {
+                log.error("saving settings failed", x);
+            }
+        }, "Prism Exit");
+        t.setDaemon(true);
+        t.start();
+        try {
+            t.join(3000);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        if (t.isAlive()) log.warn("plugins took too long to stop at exit");
         CoreLog.close();
     }
 

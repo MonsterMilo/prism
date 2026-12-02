@@ -26,6 +26,8 @@ pub struct Entry {
     pub prism: Option<String>,
     /// the release on GitHub
     pub page: String,
+    /// its GitHub project ("owner/name"): the only place its jars may come from
+    pub repo: String,
     jar_url: String,
     pub jar_size: u64,
     jar_sha256: String,
@@ -46,12 +48,31 @@ impl Source {
 
 /// "1.10.0" vs "1.9.2"; None when either isn't made of numbers.
 pub fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
-    let parse = |s: &str| s.trim().split('.').map(|p| p.parse::<u64>().ok()).collect::<Option<Vec<_>>>();
-    let (mut x, mut y) = (parse(a)?, parse(b)?);
+    // same rules as the core's Versions.java: a leading "v" is ignored, a part counts by its
+    // leading digits ("2rc" is 2), and "1.2.0-beta" comes before "1.2.0"
+    fn split(v: &str) -> (Vec<u64>, Option<String>) {
+        let v = v.trim();
+        let v = v.strip_prefix(['v', 'V']).unwrap_or(v);
+        let (core, pre) = match v.split_once('-') {
+            Some((c, p)) => (c, Some(p.to_lowercase())),
+            None => (v, None),
+        };
+        let nums = core
+            .split('.')
+            .map(|p| p.chars().take_while(char::is_ascii_digit).take(18).collect::<String>().parse().unwrap_or(0))
+            .collect();
+        (nums, pre)
+    }
+    let ((mut x, px), (mut y, py)) = (split(a), split(b));
     let n = x.len().max(y.len());
     x.resize(n, 0);
     y.resize(n, 0);
-    Some(x.cmp(&y))
+    Some(x.cmp(&y).then_with(|| match (px, py) {
+        (None, None) => std::cmp::Ordering::Equal,
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (Some(p), Some(q)) => p.cmp(&q),
+    }))
 }
 
 /// True when `entry` needs a newer Prism than this one.
@@ -96,6 +117,7 @@ pub fn parse(json: &serde_json::Value, src: &Source) -> Vec<Entry> {
                 version: s(&p["version"]),
                 prism: Some(s(&p["prism"])).filter(|v| !v.is_empty()),
                 page: s(&p["page"]),
+                repo: repo.to_lowercase(),
                 jar_url,
                 jar_size: size,
                 jar_sha256: sha,
@@ -124,6 +146,20 @@ pub fn fetch(src: &Source) -> Result<Vec<Entry>, String> {
 /// file that holds this plugin now, when updating) or as `<id>.jar`. The running game picks the
 /// new jar up by itself.
 pub fn install(entry: &Entry, plugins_dir: &Path, existing: Option<&str>) -> Result<(), String> {
+    let sources_file = sources_path(plugins_dir);
+    let mut sources = read_sources(&sources_file);
+    // an update must come from the GitHub project the plugin was first installed from, whatever the
+    // website says now (the core checks the same, see Catalog.java)
+    if existing.is_some() {
+        if let Some(was) = sources.iter().find(|(id, _)| *id == entry.id).map(|(_, r)| r) {
+            if *was != entry.repo {
+                return Err(format!(
+                    "this update comes from another GitHub project ({}) than the one you installed ({was}); remove the plugin first to switch",
+                    entry.repo
+                ));
+            }
+        }
+    }
     let mut body = agent_waiting(Duration::from_secs(30))
         .get(&entry.jar_url)
         .call()
@@ -149,7 +185,35 @@ pub fn install(entry: &Entry, plugins_dir: &Path, existing: Option<&str>) -> Res
         .map(str::to_string)
         .unwrap_or_else(|| format!("{}.jar", entry.id));
     std::fs::create_dir_all(plugins_dir).map_err(|e| format!("can't create the plugins folder: {e}"))?;
-    files::write_atomic(&plugins_dir.join(name), &bytes)
+    files::write_atomic(&plugins_dir.join(name), &bytes)?;
+    sources.retain(|(id, _)| *id != entry.id);
+    sources.push((entry.id.clone(), entry.repo.clone()));
+    write_sources(&sources_file, &sources);
+    Ok(())
+}
+
+/// Where each plugin installed from the website came from: config\plugin-sources.txt, "id=owner/repo"
+/// per line, shared with the core.
+fn sources_path(plugins_dir: &Path) -> std::path::PathBuf {
+    plugins_dir.parent().unwrap_or(plugins_dir).join("config").join("plugin-sources.txt")
+}
+
+fn read_sources(file: &Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(file)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(id, repo)| (id.trim().to_string(), repo.trim().to_lowercase()))
+        .filter(|(id, repo)| files::valid_id(id) && !repo.is_empty())
+        .collect()
+}
+
+fn write_sources(file: &Path, sources: &[(String, String)]) {
+    let text: String = sources.iter().map(|(id, repo)| format!("{id}={repo}\n")).collect();
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = files::write_atomic(file, text.as_bytes());
 }
 
 /// Removes a plugin's jar (the running game unloads it by itself).
@@ -229,7 +293,9 @@ mod tests {
         assert_eq!(compare_versions("1.10.0", "1.9.2"), Some(Greater));
         assert_eq!(compare_versions("1.2", "1.2.0"), Some(Equal));
         assert_eq!(compare_versions("1.0.0", "1.0.1"), Some(Less));
-        assert_eq!(compare_versions("1.0-beta", "1.0"), None);
+        assert_eq!(compare_versions("1.0-beta", "1.0"), Some(Less));
+        assert_eq!(compare_versions("v1.2.0", "1.1.9"), Some(Greater));
+        assert_eq!(compare_versions("1.1.1-beta", "1.1.0"), Some(Greater));
         let mut e = parse(&json!({"plugins": [entry_json("https://github.com", "x", b"jar")]}), &Source::website()).remove(0);
         assert!(!needs_newer_prism(&e));
         e.prism = Some("99.0.0".into());
@@ -265,8 +331,10 @@ mod tests {
         let list = parse(&catalog, &src);
         assert_eq!(list.len(), 1);
 
-        let dir = temp_dir("install");
+        let home = temp_dir("install");
+        let dir = home.join("plugins");
         install(&list[0], &dir, None).unwrap();
+        assert_eq!(std::fs::read_to_string(home.join("config/plugin-sources.txt")).unwrap(), "bed-timer=someone/bed-timer\n");
         assert_eq!(std::fs::read(dir.join("bed-timer.jar")).unwrap(), good);
         // an update goes over the file that holds the plugin now
         std::fs::write(dir.join("my-timer.jar"), b"old").unwrap();
@@ -284,7 +352,12 @@ mod tests {
         let lie = parse(&json!({"plugins": [entry_json(&base2, "bed-timer", &other)]}), &Source { url: String::new(), downloads: format!("{base2}/") });
         assert!(install(&lie[0], &dir, Some("y.jar")).unwrap_err().contains("isn't the plugin"));
         assert!(!dir.join("x.jar").exists() && !dir.join("y.jar").exists());
-        let _ = std::fs::remove_dir_all(&dir);
+
+        // an update from another GitHub project than the one it was installed from is refused
+        let mut moved = list[0].clone();
+        moved.repo = "thief".into();
+        assert!(install(&moved, &dir, Some("bed-timer.jar")).unwrap_err().contains("another GitHub project"));
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

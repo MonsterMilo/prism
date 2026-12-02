@@ -256,6 +256,10 @@ impl Env {
         a
     }
 
+    pub fn is_instance_of(&self, o: jobject, class: jclass) -> bool {
+        jni!(self, IsInstanceOf, o, class) != JNI_FALSE
+    }
+
     pub fn same_object(&self, a: jobject, b: jobject) -> bool {
         jni!(self, IsSameObject, a, b) != JNI_FALSE
     }

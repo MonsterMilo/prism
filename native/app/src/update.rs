@@ -73,6 +73,8 @@ pub(crate) fn agent_waiting(wait: Duration) -> ureq::Agent {
         .build();
     ureq::Agent::config_builder()
         .user_agent(format!("Prism/{}", env!("CARGO_PKG_VERSION")))
+        // https only, so no redirect can go to plain http (the tests serve over http locally)
+        .https_only(!cfg!(test))
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_per_read(Some(wait))
         .tls_config(tls)
@@ -231,12 +233,37 @@ pub fn download(rel: &Release, exe: &Path, progress: &AtomicU64) -> Result<PathB
 pub fn swap(exe: &Path, new: &Path) -> Result<(), String> {
     let old = sibling(exe, ".old");
     let _ = fs::remove_file(&old);
-    fs::rename(exe, &old).map_err(|e| format!("can't replace Prism.exe: {e}"))?;
-    if let Err(e) = fs::rename(new, exe) {
-        let _ = fs::rename(&old, exe);
+    rename_patiently(exe, &old).map_err(|e| format!("can't replace Prism.exe: {e}"))?;
+    if let Err(e) = rename_patiently(new, exe) {
+        let _ = rename_patiently(&old, exe);
         return Err(format!("can't replace Prism.exe: {e}"));
     }
     Ok(())
+}
+
+/// Undoes `swap` when the new exe won't start (an antivirus took it, say): the old one goes back.
+pub fn roll_back(exe: &Path) -> Result<(), String> {
+    let old = sibling(exe, ".old");
+    if exe.exists() {
+        rename_patiently(exe, &sibling(exe, ".failed")).map_err(|e| e.to_string())?;
+    }
+    rename_patiently(&old, exe).map_err(|e| e.to_string())
+}
+
+/// A rename that waits out an antivirus or the indexer holding the file for a moment (Windows
+/// refuses to rename a file someone has open).
+fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut wait = Duration::from_millis(100);
+    for _ in 0..6 {
+        match fs::rename(from, to) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                std::thread::sleep(wait);
+                wait *= 2;
+            }
+            r => return r,
+        }
+    }
+    fs::rename(from, to)
 }
 
 /// Removes what an update leaves behind. The old exe may still be closing, so this keeps trying
@@ -244,6 +271,7 @@ pub fn swap(exe: &Path, new: &Path) -> Result<(), String> {
 pub fn clean_up(exe: PathBuf) {
     std::thread::spawn(move || {
         let _ = fs::remove_file(sibling(&exe, ".download"));
+        let _ = fs::remove_file(sibling(&exe, ".failed"));
         let old = sibling(&exe, ".old");
         for _ in 0..20 {
             if !old.exists() || fs::remove_file(&old).is_ok() {

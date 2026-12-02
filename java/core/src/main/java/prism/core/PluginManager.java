@@ -130,7 +130,7 @@ final class PluginManager {
             Files.createDirectories(cacheDir);
             Files.createDirectories(actionsDir);
             clearCaches();
-            clearDir(actionsDir);   // presses from before this start are stale
+            clearStaleActions();   // presses from long before this start are stale
         } catch (IOException e) {
             log.error("can't create plugin folders", e);
         }
@@ -165,6 +165,7 @@ final class PluginManager {
             entries.clear();
             publish();
         }
+        unlockCache();
         clearDir(cacheDir);
         deleteQuietly(cacheDir);
     }
@@ -415,6 +416,7 @@ final class PluginManager {
         URLClassLoader cl = null;
         Loaded l = null;
         try {
+            Files.createDirectories(cacheDir);   // in case something removed it
             Files.copy(pluginsDir.resolve(e.file), copy, StandardCopyOption.REPLACE_EXISTING);
             cl = new URLClassLoader(new URL[] {copy.toUri().toURL()}, parent);
             Plugin plugin = (Plugin) Class.forName(e.info.main(), true, cl).getDeclaredConstructor().newInstance();
@@ -470,6 +472,20 @@ final class PluginManager {
         }
     }
 
+    /** Removes app button presses older than a minute (another running game handles fresh ones). */
+    private void clearStaleActions() {
+        long old = System.currentTimeMillis() - 60_000;
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(actionsDir)) {
+            for (Path p : ds) {
+                try {
+                    if (Files.getLastModifiedTime(p).toMillis() < old) deleteQuietly(p);
+                } catch (IOException ignored) {
+                }
+            }
+        } catch (IOException | java.nio.file.DirectoryIteratorException ignored) {
+        }
+    }
+
     /** Buttons pressed in the desktop app: files named {@code <pluginid>@<setting key>} in config/actions. */
     private void runActions() {
         List<Path> files = new ArrayList<>();
@@ -498,21 +514,30 @@ final class PluginManager {
 
     // ------------------------------------------------------------------ helpers
 
-    private static PluginInfo readInfo(Path jar, String file) throws IOException {
+    /** A jar's plugin.properties, read the way the loader reads it (UTF-8, like the app). */
+    static Properties readProperties(Path jar, String file) throws IOException {
         try (ZipFile zip = new ZipFile(jar.toFile())) {
             ZipEntry entry = zip.getEntry("plugin.properties");
             if (entry == null) throw new IOException(file + " has no plugin.properties");
+            if (entry.getSize() > 64 * 1024) throw new IOException(file + ": plugin.properties is too big");
             Properties p = new Properties();
             try (InputStream in = zip.getInputStream(entry)) {
-                p.load(in);
+                p.load(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
             }
+            return p;
+        }
+    }
+
+    private static PluginInfo readInfo(Path jar, String file) throws IOException {
+        try {
+            Properties p = readProperties(jar, file);
             String id = p.getProperty("id"), main = p.getProperty("main");
             if (id == null || main == null) throw new IOException(file + ": plugin.properties needs id and main");
-            if (!id.matches("[a-z0-9][a-z0-9_-]*")) throw new IOException(file + ": id must be lowercase letters, digits, - or _");
+            if (!validId(id)) throw new IOException(file + ": id must be lowercase letters, digits, - or _ (and not a Windows device name)");
             if (id.equals("prism")) throw new IOException(file + ": the id 'prism' is reserved");
-            PluginInfo info = new PluginInfo(id, p.getProperty("name", id), p.getProperty("version", "0"), main,
-                    p.getProperty("description", ""), p.getProperty("prism", ""));
-            if (!info.minPrism().isEmpty() && compareVersions(info.minPrism(), Prism.VERSION) > 0) {
+            PluginInfo info = new PluginInfo(id, cap(p.getProperty("name", id), 60), cap(p.getProperty("version", "0"), 40), main,
+                    cap(p.getProperty("description", ""), 300), p.getProperty("prism", ""));
+            if (!info.minPrism().isEmpty() && Versions.compare(info.minPrism(), Prism.VERSION) > 0) {
                 throw new IOException(info.name() + " needs Prism " + info.minPrism() + " or newer (this is " + Prism.VERSION + ")");
             }
             return info;
@@ -521,22 +546,14 @@ final class PluginManager {
         }
     }
 
-    /** Compares dotted versions numerically ("0.10.0" > "0.9.1"); non-numbers count as 0. */
-    static int compareVersions(String a, String b) {
-        String[] x = a.split("[.-]"), y = b.split("[.-]");
-        for (int i = 0; i < Math.max(x.length, y.length); i++) {
-            int p = i < x.length ? num(x[i]) : 0, q = i < y.length ? num(y[i]) : 0;
-            if (p != q) return Integer.compare(p, q);
-        }
-        return 0;
+    /** Text a plugin or the website gives, cut to a length the menu can draw every frame. */
+    static String cap(String s, int max) {
+        return s == null || s.length() <= max ? s : s.substring(0, max - 1) + "\u2026";
     }
 
-    private static int num(String s) {
-        try {
-            return Integer.parseInt(s.trim());
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+    /** Ids used in file names: lowercase letters, digits, - and _, and no Windows device name ("con.jar" can't be a file there). */
+    static boolean validId(String id) {
+        return id != null && id.matches("[a-z0-9][a-z0-9_-]*") && !id.matches("con|prn|aux|nul|com[0-9]|lpt[0-9]");
     }
 
     private static void clearDir(Path dir) {
@@ -552,13 +569,54 @@ final class PluginManager {
      */
     private void clearCaches() {
         clearDir(cacheDir);
+        lockCache();
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(cacheRoot)) {
             for (Path p : ds) {
-                if (p.equals(cacheDir)) continue;
+                if (p.equals(cacheDir) || heldByAnotherGame(p)) continue;
                 if (Files.isDirectory(p)) clearDir(p);
                 deleteQuietly(p);   // a folder only goes once it's empty
             }
         } catch (IOException ignored) {
+        }
+    }
+
+    /** Held while this game runs: tells other games (on any system) that this cache folder is in use. */
+    private java.nio.channels.FileChannel cacheLockFile;
+    private java.nio.channels.FileLock cacheLock;
+
+    private void lockCache() {
+        try {
+            cacheLockFile = java.nio.channels.FileChannel.open(cacheDir.resolve(".lock"),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+            cacheLock = cacheLockFile.tryLock();
+        } catch (IOException | RuntimeException e) {
+            log.warn("can't lock the plugin cache: " + e.getMessage());
+        }
+    }
+
+    private void unlockCache() {
+        try {
+            if (cacheLock != null) cacheLock.release();
+            if (cacheLockFile != null) cacheLockFile.close();
+        } catch (IOException ignored) {
+        }
+        cacheLock = null;
+        cacheLockFile = null;
+    }
+
+    /** True when another running game holds that cache folder's lock. */
+    private static boolean heldByAnotherGame(Path dir) {
+        Path lock = dir.resolve(".lock");
+        if (!Files.isRegularFile(lock)) return false;
+        try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(lock, java.nio.file.StandardOpenOption.WRITE)) {
+            java.nio.channels.FileLock l = ch.tryLock();
+            if (l == null) return true;
+            l.release();
+            return false;
+        } catch (java.nio.channels.OverlappingFileLockException e) {
+            return true;   // this JVM (an earlier Prism not yet unloaded)
+        } catch (IOException e) {
+            return true;   // can't tell: leave it
         }
     }
 

@@ -37,6 +37,8 @@ public final class Menu {
     private static boolean drawerCatalog;
     private long openedAt;
     private float scroll, maxScroll;
+    /** The sidebar's page list scrolls on its own when there are more pages than fit. */
+    private float navScroll, navMax, navX, navW, navTop, navBottom;
 
     // input state
     private final List<Hit> hits = new ArrayList<>();
@@ -92,6 +94,14 @@ public final class Menu {
     void closed() {
         commitText();
         dragging = null;
+        // these hold plugins' settings (and through them their class loaders): nothing kept once closed
+        hits.clear();
+        prevChoice.clear();
+        sliderX.clear();
+        capturing = colorOpen = null;
+        paletteSetting = null;
+        capturingSetting = null;
+        focusedSetting = null;
     }
 
     // ------------------------------------------------------------------ drawing
@@ -185,10 +195,20 @@ public final class Menu {
         Paint.gem(x + 15, y + 19, 11, T.gem != null ? T.gem : new int[] {T.accent, T.accent, T.accent, T.accent});
         Text.draw("Prism", x + 25, y + 10, 9.5f, T.text, true);
         Text.draw("v" + model.version(), x + 25, y + 21, SMALL, T.muted, false);
-        float iy = y + 38;
-        float listBottom = y + h - 20;
+        float listTop = y + 38, listBottom = y + h - 20;
+        navX = x;
+        navW = w;
+        navTop = listTop;
+        navBottom = listBottom;
+        navMax = Math.max(0, pages.size() * 17 - 1 - (listBottom - listTop));
+        navScroll = clamp(navScroll, 0, navMax);
+        Paint.clip(x, listTop, w, listBottom - listTop);
+        float iy = listTop - navScroll;
         for (MenuModel.Page p : pages) {
-            if (iy + 16 > listBottom) break;
+            if (iy + 16 <= listTop || iy >= listBottom) {   // scrolled out of view
+                iy += 17;
+                continue;
+            }
             boolean sel = p.id().equals(selected);
             boolean hov = hover(x + 6, iy, w - 12, 16);
             if (sel) {
@@ -204,8 +224,13 @@ public final class Menu {
             Text.draw(Text.fit(p.title(), w - 30, BODY, sel), x + 19, iy + (16 - Text.height(BODY)) / 2, BODY,
                     sel ? T.navActiveText : (p.enabled() ? T.navText : T.muted), sel);
             String id = p.id();
-            hit("page:" + id, x + 6, iy, w - 12, 16, () -> select(id));
+            if (iy >= listTop && iy + 16 <= listBottom) hit("page:" + id, x + 6, iy, w - 12, 16, () -> select(id));
             iy += 17;
+        }
+        Paint.unclip();
+        if (navMax > 0) {   // scroll bar
+            float lh = listBottom - listTop, barH = Math.max(12, lh * lh / (lh + navMax));
+            Paint.round(x + w - 4, listTop + (lh - barH) * (navScroll / navMax), 2, barH, 1, T.track);
         }
         Text.draw("Esc to close", x + 10, y + h - 14, SMALL, T.faint, false);
     }
@@ -479,6 +504,10 @@ public final class Menu {
         float cy = start - scroll;
         for (MenuModel.Card c : cards) {
             float ch = 37 + (c.error != null ? 8 : 0);
+            if (cy + ch < start || cy > start + bodyH) {   // out of view: only its height counts
+                cy += ch + 6;
+                continue;
+            }
             if (T.light && T.shadow != 0) Paint.shadow(x, cy, w, ch, R_CARD, 4, 1, Paint.alpha(T.shadow, 0.35f));
             Paint.round(x, cy, w, ch, R_CARD, T.card);
             if (T.cardBorder != 0) Paint.ring(x, cy, w, ch, R_CARD, Math.max(Paint.pixel, 0.5f), T.cardBorder);
@@ -662,8 +691,7 @@ public final class Menu {
         Paint.ring(fx, cy - fh / 2, fw, fh, R_CTRL, editing ? 0.75f : Math.max(Paint.pixel, 0.5f), edge);
         String shown = editing ? typed.toString() : String.valueOf(s.get());
         float maxW = fw - 10;
-        String visible = shown;
-        while (Text.width(visible, BODY, false) > maxW && visible.length() > 0) visible = visible.substring(1);
+        String visible = Text.tail(shown, maxW, BODY, false);
         float tw = Text.draw(visible, fx + 5, cy - Text.height(BODY) / 2, BODY, T.text, false);
         if (editing && (System.nanoTime() / 500_000_000L) % 2 == 0) {
             Paint.rect(fx + 5 + tw + 0.5f, cy - 4, Math.max(Paint.pixel, 0.6f), 8, T.text);
@@ -791,6 +819,10 @@ public final class Menu {
     void mouseReleased(int x, int y, int button) { dragging = null; }
 
     void scrolled(int dir) {
+        if (navMax > 0 && mouseX >= navX && mouseX <= navX + navW && mouseY >= navTop && mouseY <= navBottom) {
+            navScroll = clamp(navScroll - dir * 17, 0, navMax);
+            return;
+        }
         if (mouseX >= bodyX && mouseX <= bodyX + bodyW && mouseY >= bodyTop && mouseY <= bodyBottom) {
             scroll = clamp(scroll - dir * 20, 0, maxScroll);
             colorOpen = null;

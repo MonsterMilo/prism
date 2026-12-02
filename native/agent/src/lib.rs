@@ -86,7 +86,10 @@ mod win {
         }
         // give any thread that was just inside our code a moment to leave, then unload the DLL
         std::thread::sleep(std::time::Duration::from_millis(300));
-        FreeLibraryAndExitThread(SELF, 0);
+        if boot::SAFE_TO_FREE.load(std::sync::atomic::Ordering::SeqCst) {
+            FreeLibraryAndExitThread(SELF, 0);
+        }
+        0
     }
 
     fn agent_main() {

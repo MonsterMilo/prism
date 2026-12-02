@@ -5,6 +5,10 @@
 
 use std::path::Path;
 
+/// What `inject` returns when the game hasn't finished loading the DLL in time (an antivirus scan,
+/// say). The load still finishes on its own, so the game must not be injected again meanwhile.
+pub const STILL_LOADING: &str = "the game is still loading Prism; check again in a moment";
+
 #[derive(Clone, Debug)]
 pub struct GameProcess {
     pub pid: u32,
@@ -29,7 +33,7 @@ impl GameProcess {
     /// and Forge ("Minecraft 1.8.9").
     pub fn is_189(&self) -> bool {
         let t = self.title.to_lowercase();
-        t.contains("1.8.9") && (t.contains("lunar") || t.contains("minecraft"))
+        (t.starts_with("lunar client") && t.contains("1.8.9")) || t.starts_with("minecraft 1.8.9")
     }
 }
 
@@ -63,6 +67,8 @@ mod tests {
         assert!(!g("Lunar Client 1.21.4").is_189());
         assert!(!g("Minecraft 1.20.1").is_189());
         assert!(!g("Some app 1.8.9").is_189());
+        assert!(!g("minecraft-1.8.9-hud - IntelliJ IDEA").is_189());
+        assert!(!g("Badlion Minecraft Client v4 (1.8.9)").is_189());
     }
 
     #[test]

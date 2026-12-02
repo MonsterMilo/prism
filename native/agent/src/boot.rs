@@ -18,6 +18,8 @@ static JVMTI: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 /// The class file hook events are global, so only one retransform runs at a time.
 static RETRANSFORM: Mutex<()> = Mutex::new(());
+/// False when a thread was still inside our code at unload, so the DLL must stay loaded.
+pub static SAFE_TO_FREE: AtomicBool = AtomicBool::new(true);
 
 /// Counts a thread into our code for as long as it lives.
 struct InFlight;
@@ -90,7 +92,7 @@ pub struct Game {
 /// 1) JVMTI: the loader that defined the Minecraft class the game runs (exact: asking another
 ///    loader to load Minecraft could define a second copy that the game never uses),
 /// 2) without JVMTI: the context class loaders of all threads (Lunar's and Forge's show up there).
-fn find_game(env: Env, ti: Option<Jvmti>) -> Option<Game> {
+fn find_game(env: Env, ti: Option<Jvmti>, threads: bool) -> Option<Game> {
     let found = |loader: jobject, found_by: &'static str| -> Option<Game> {
         let (mode, mc) = mode_of(env, loader)?;
         Some(Game {
@@ -112,11 +114,11 @@ fn find_game(env: Env, ti: Option<Jvmti>) -> Option<Game> {
                 game.is_some()
             },
         );
-        if game.is_some() {
+        if game.is_some() || !threads {
             return game;
         }
     }
-    // 2) threads
+    // 2) threads (with JVMTI only as a last resort: asking a thread's loader can load the class early)
     (|| -> Option<Game> {
         let thread = env.find_class("java/lang/Thread").ok()?;
         let all = env.static_method(thread, "getAllStackTraces", "()Ljava/util/Map;")?;
@@ -267,7 +269,14 @@ fn transform(
         let function = env.find_class("java/util/function/Function")?;
         let apply = env.method(function, "apply", "(Ljava/lang/Object;)Ljava/lang/Object;")?;
         let out = env.call_object(transformer, apply, &[jvalue { l: input }])?;
-        Ok((!out.is_null()).then(|| env.byte_array(out)))
+        if out.is_null() {
+            return Ok(None);
+        }
+        let bytes = env.find_class("[B")?;
+        if !env.is_instance_of(out, bytes) {
+            return Err("the transformer did not return a byte[]".into());
+        }
+        Ok(Some(env.byte_array(out)))
     })();
     env.pop_frame();
     match result {
@@ -322,7 +331,8 @@ pub fn run(vm: *mut JavaVM, paths: Paths, extra_unload: impl Fn() -> bool) {
             return finish(vm, ti, None, None);
         }
         let g = if env.push_frame(256) {
-            let g = find_game(env, ti);
+            let threads = ti.is_none() || started.elapsed() > Duration::from_secs(60);
+            let g = find_game(env, ti, threads);
             env.pop_frame();
             g
         } else {
@@ -473,15 +483,24 @@ fn finish(vm: *mut JavaVM, ti: Option<Jvmti>, game: Option<Game>, core: Option<C
             env.delete_global(g.loader);
         }
     }
-    JVMTI.store(null_mut(), Ordering::SeqCst);
+    {
+        // a retransform that already started finishes first; after this none can start
+        let _one = RETRANSFORM.lock().unwrap_or_else(|e| e.into_inner());
+        JVMTI.store(null_mut(), Ordering::SeqCst);
+    }
+    // a thread may have entered a native or the class file hook just before
+    let waited = Instant::now();
+    while IN_FLIGHT.load(Ordering::SeqCst) > 0 && waited.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     if let Some(t) = ti {
         t.dispose();
     }
     jvm::detach(vm);
-    // a thread may have entered a native just before it was unregistered
-    let waited = Instant::now();
-    while IN_FLIGHT.load(Ordering::SeqCst) > 0 && waited.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(10));
+    if IN_FLIGHT.load(Ordering::SeqCst) > 0 {
+        // freeing the DLL now could crash the game; leaving it loaded costs a little memory
+        log("a thread is still inside Prism; the agent stays loaded");
+        SAFE_TO_FREE.store(false, Ordering::SeqCst);
     }
     log("unloaded");
     crate::log::close();

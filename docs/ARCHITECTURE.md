@@ -37,7 +37,7 @@ Prism.exe (Rust)                     the game (javaw.exe)
   natives, closes the core's class loader, detaches and frees the DLL. The game keeps running.
 - Files are named per build (`-<build>`), so a new version never needs to overwrite a DLL or jar
   a running game still holds.
-- **Updates** (`app/src/update.rs`): the app reads GitHub's latest release every 6 hours, takes
+- **Updates** (`app/src/update.rs`): the app reads GitHub's latest release every hour (and when its window gets focus), takes
   `Prism.exe` only from this project's release downloads and checks it against `Prism.exe.sha256`.
   The running exe is renamed to `Prism.exe.old` (Windows allows that, not overwriting), the new one
   takes its place, and the app restarts; the next start deletes the `.old`. The agent and core are

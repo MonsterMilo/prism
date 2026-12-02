@@ -29,6 +29,7 @@ const UPDATE_EVERY: Duration = Duration::from_secs(60 * 60);
 const UPDATE_ON_FOCUS: Duration = Duration::from_secs(10 * 60);
 
 fn main() -> eframe::Result<()> {
+    safe_dll_search();
     if !single_instance() {
         return Ok(());
     }
@@ -154,8 +155,12 @@ fn spawn_refresher(home: PathBuf, ctx: egui::Context) -> (mpsc::Sender<()>, mpsc
     let (ask_tx, ask_rx) = mpsc::channel::<()>();
     let (snap_tx, snap_rx) = mpsc::channel();
     std::thread::spawn(move || loop {
-        if snap_tx.send(Snapshot::read(&home)).is_err() {
-            return;
+        // a bad jar or file must not end this thread (the app would freeze on a stale list)
+        let snap = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Snapshot::read(&home)));
+        if let Ok(snap) = snap {
+            if snap_tx.send(snap).is_err() {
+                return;
+            }
         }
         ctx.request_repaint();
         match ask_rx.recv_timeout(Duration::from_secs(2)) {
@@ -437,6 +442,8 @@ impl App {
             self.status = Some(("Unloaded".into(), true));
         }
         self.reloading.retain(|pid| live.contains(pid));
+        // a load that outlasted the inject call: done once the DLL is there (or the game is gone)
+        self.busy.retain(|pid| live.contains(pid) && !injected.contains(pid));
         let reload: Vec<u32> = done.into_iter().filter(|pid| self.reloading.remove(pid) && live.contains(pid)).collect();
         self.games = snap.games;
         self.plugins = snap.plugins;
@@ -528,6 +535,9 @@ impl App {
 
     fn inject(&mut self, pid: u32) {
         let Ok(install) = &self.install else { return };
+        if self.busy.contains(&pid) {
+            return;   // a second LoadLibrary would leave a DLL that can never unload
+        }
         let dll = install.agent.clone();
         let tx = self.jobs_tx.clone();
         self.busy.insert(pid);
@@ -554,7 +564,7 @@ impl App {
         let due: Vec<u32> = self
             .games
             .iter()
-            .filter(|g| g.is_189() && !g.injected && !self.auto_tried.contains(&g.pid))
+            .filter(|g| g.is_189() && !g.injected && !self.busy.contains(&g.pid) && !self.auto_tried.contains(&g.pid))
             .filter(|g| {
                 self.first_seen
                     .get(&g.pid)
@@ -576,7 +586,11 @@ impl eframe::App for App {
             match job {
                 Job::Injected(pid, r) => {
                     files::app_log(&self.home, &format!("inject {pid}: {}", r.as_ref().err().map_or("ok", |e| e.as_str())));
-                    self.busy.remove(&pid);
+                    // still loading (antivirus scan): stays busy until the DLL shows up or the game
+                    // closes, so nothing can load it a second time meanwhile
+                    if !r.as_ref().is_err_and(|e| e == prism_inject::STILL_LOADING) {
+                        self.busy.remove(&pid);
+                    }
                     self.status = Some(match r {
                         Ok(()) => ("Injected".into(), true),
                         Err(e) => (format!("Inject failed: {e}"), false),
@@ -633,8 +647,16 @@ impl eframe::App for App {
                     Ok(()) => {
                         files::app_log(&self.home, &format!("updated to {}, restarting", rel.version));
                         update::save_whats_new(&self.home, &rel.version, &rel.notes);
-                        if let Some(exe) = &self.exe {
-                            restart(exe);
+                        if let Some(exe) = self.exe.clone() {
+                            {
+                                let e = restart(&exe);
+                                // the new exe didn't start: put the old one back and keep running
+                                let back = update::roll_back(&exe);
+                                files::app_log(&self.home, &format!("new version didn't start ({e}); rolled back: {back:?}"));
+                                single_instance();
+                                self.downloading = None;
+                                self.status = Some((format!("Update failed: the new version didn't start ({e}). Your antivirus may have blocked it."), false));
+                            }
                         }
                     }
                     Err(e) => {
@@ -1016,9 +1038,10 @@ enum GameAction {
 #[cfg(windows)]
 static INSTANCE: std::sync::atomic::AtomicPtr<std::ffi::c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 
-/// Starts the just updated `exe` and exits this one. `exe` is the path read at start: asked now,
-/// the system may name the renamed old file instead.
-fn restart(exe: &std::path::Path) -> ! {
+/// Starts the just updated `exe` and exits this one; returns only if it couldn't be started. `exe`
+/// is the path read at start: asked now, the system may name the renamed old file instead.
+/// Starts the new exe and exits; only returns when it couldn't be started.
+fn restart(exe: &std::path::Path) -> std::io::Error {
     #[cfg(windows)]
     {
         let h = INSTANCE.swap(std::ptr::null_mut(), Ordering::SeqCst);
@@ -1026,7 +1049,9 @@ fn restart(exe: &std::path::Path) -> ! {
             unsafe { windows_sys::Win32::Foundation::CloseHandle(h) };
         }
     }
-    let _ = std::process::Command::new(exe).spawn();
+    if let Err(e) = std::process::Command::new(exe).spawn() {
+        return e;
+    }
     std::process::exit(0);
 }
 
@@ -1076,10 +1101,25 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(4.0);
 }
 
+/// DLLs loaded while running come from System32 (or a full path) only, never from the exe's folder,
+/// which may be Downloads.
+fn safe_dll_search() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
+        SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+}
+
 fn open_folder(path: &std::path::Path) {
     let _ = std::fs::create_dir_all(path);
+    // by full path: a bare "explorer" is looked up in the exe's folder first
     #[cfg(windows)]
-    let _ = std::process::Command::new("explorer").arg(path).spawn();
+    let _ = std::process::Command::new(
+        std::path::Path::new(&std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("explorer.exe"),
+    )
+    .arg(path)
+    .spawn();
     #[cfg(not(windows))]
     let _ = std::process::Command::new("xdg-open").arg(path).spawn();
 }
