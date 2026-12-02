@@ -208,6 +208,16 @@ public class HookTestPlugin implements Plugin {
             probe.alert().text("no player").chat("§eown line").send();
             ctx.log().info("alert routes probe chat=" + probe.on(prism.api.alert.Route.CHAT) + " party=" + probe.on(prism.api.alert.Route.PARTY));
         });
+        // sources: a local stand-in API with a key in the query string
+        String port = System.getProperty("hooktest.port", "1");
+        prism.api.source.Source local = ctx.sources().source("local", "Local", "Test data", "127.0.0.1:" + port).key("?key").test("/check");
+        try {
+            ctx.sources().source("local", "Local", "Test data", "evil.example");
+        } catch (IllegalArgumentException e) {
+            ctx.log().info("source host change refused");
+        }
+        ctx.commands().register("src", "Asks the local source", call -> local.get("/data?x=1").thenAccept(r ->
+                ctx.log().info("src " + r.status() + " " + r.body().trim() + " " + r.error() + " on " + Thread.currentThread().getName())));
         for (Setting<?> st : ctx.settings().all()) st.onChange(v -> ctx.log().info("setting " + st.key() + " = " + v));
         ctx.log().info("settings at enable speed=" + speed.get() + " mode=" + mode.get() + " count=" + count.get()
                 + " flag=" + flag.get() + " name=" + name.get() + " bind=" + bind.get() + " color=" + Integer.toHexString(color.get()));

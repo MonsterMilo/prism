@@ -200,6 +200,21 @@ extern "system" fn n_retransform(
     guard("Native.retransform0", -1, || retransform(env, target, transformer))
 }
 
+/// Native.crypt0(byte[] data, boolean protect): encrypts or decrypts API keys for this Windows
+/// user (DPAPI). Returns null when it can't (or not on Windows).
+extern "system" fn n_crypt(env: *mut JNIEnv, _: jclass, data: jbyteArray, protect: jboolean) -> jbyteArray {
+    guard("Native.crypt0", null_mut(), || {
+        if data.is_null() {
+            return null_mut();
+        }
+        let e = Env(env);
+        match crate::secret::crypt(&e.byte_array(data), protect != 0) {
+            Some(out) => e.new_byte_array(&out),
+            None => null_mut(),
+        }
+    })
+}
+
 /// Native.addToBoot0(String jar): adds a jar to the bootstrap class path (JVMTI), so its classes
 /// are visible from every class loader. Returns 0, the JVMTI error code, -1 without JVMTI, or -2
 /// for a path the JVM might misread (it takes the platform's encoding, not UTF-8).
@@ -432,6 +447,13 @@ fn start_core(env: Env, paths: &Paths, game: &Game) -> Result<Core, String> {
                 ("addToBoot0", "(Ljava/lang/String;)I", n_add_to_boot as *mut c_void),
             ],
         )?;
+        // separately: a core from before 0.20 has no crypt0, and that mustn't stop it starting
+        if env
+            .register_natives(native, &[("crypt0", "([BZ)[B", n_crypt as *mut c_void)])
+            .is_err()
+        {
+            log("this core can't use encrypted keys");
+        }
         let prism = env
             .load_class(loader, "prism.core.Prism")
             .ok_or("prism.core.Prism not in core jar")?;

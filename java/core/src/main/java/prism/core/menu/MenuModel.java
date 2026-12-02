@@ -59,6 +59,44 @@ public interface MenuModel {
 
         /** A line above the cards (loading, couldn't load), or null. */
         default String note() { return null; }
+
+        /** The Sources and keys page's rows, shown instead of settings; null for other pages. */
+        default List<SourceRow> sources() { return null; }
+
+        /** Sources and keys: saves a pasted key ("" removes it). */
+        default void setKey(String id, String key) {}
+
+        /** Sources and keys: turns a source on or off. */
+        default void setSource(String id, boolean on) {}
+
+        /** Sources and keys: tests one key, or every key when id is null. */
+        default void testKey(String id) {}
+    }
+
+    /** The id of the Sources and keys page. */
+    String SOURCES = "prism.sources";
+
+    /** One source on the Sources and keys page. Keys themselves are never here, only whether one is set. */
+    final class SourceRow {
+        public final String id, label, what, host, status, users;
+        public final boolean needsKey, hasKey, enabled, canTest;
+        /** The last test: true works, false failed, null not tested. */
+        public final Boolean ok;
+
+        public SourceRow(String id, String label, String what, String host, boolean needsKey, boolean hasKey, boolean enabled,
+                         boolean canTest, Boolean ok, String status, String users) {
+            this.id = id;
+            this.label = label;
+            this.what = what;
+            this.host = host;
+            this.needsKey = needsKey;
+            this.hasKey = hasKey;
+            this.enabled = enabled;
+            this.canTest = canTest;
+            this.ok = ok;
+            this.status = status;
+            this.users = users;
+        }
     }
 
     /** One card on a {@link Page#cards()} page: a title, two lines and a button. */

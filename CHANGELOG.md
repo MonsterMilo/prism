@@ -3,6 +3,13 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.20.0
+- Sources and keys: paste your API keys once (Hypixel and others), in the app or the in-game menu
+- Keys are encrypted for your Windows account and only sent to each source's own site, never to plugins
+- Each source shows whether its key works, with Test and Test all, and can be turned off
+- Plugins can use web sources with your keys; Prism keeps every plugin within Hypixel's rate limit together
+- Ctrl+V pastes into text boxes in the in-game menu
+
 ## 0.19.0
 - Alert cards: plugins' alerts show as cards in your theme, one card per player
 - Each plugin's page has an Alerts table: pick card, chat, sound or party chat for each alert

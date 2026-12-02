@@ -15,6 +15,8 @@ public final class Native {
 
     static native int addToBoot0(String jar);
 
+    static native byte[] crypt0(byte[] data, boolean protect);
+
     private static volatile boolean linked = true;
 
     static void log(String line) {
@@ -54,6 +56,18 @@ public final class Native {
             return addToBoot0(jar);
         } catch (UnsatisfiedLinkError e) {
             return -1;
+        }
+    }
+
+    /**
+     * Encrypts ({@code protect}) or decrypts API keys for this Windows user (DPAPI, the same as the
+     * app). Null when it can't: not on Windows, or an agent from before 0.20.
+     */
+    static byte[] crypt(byte[] data, boolean protect) {
+        try {
+            return crypt0(data, protect);
+        } catch (UnsatisfiedLinkError e) {
+            return null;
         }
     }
 }

@@ -125,6 +125,10 @@ final class PluginManager {
 
     void alerts(AlertService a) { alerts = a; }
 
+    private volatile SourceService sources;
+
+    void sources(SourceService s) { sources = s; }
+
     /** Whether "Loaded X" and similar lines go to chat (a Prism setting). Errors always do. */
     void showMessages(java.util.function.BooleanSupplier s) { showMessages = s; }
 
@@ -509,6 +513,11 @@ final class PluginManager {
             int at = name.indexOf('@');
             if (at <= 0) continue;
             String owner = name.substring(0, at), key = name.substring(at + 1);
+            if (owner.equals(SourceService.FILE_OWNER)) {   // the app's Sources and keys page
+                SourceService src = sources;
+                if (src != null) src.action(key);
+                continue;
+            }
             PluginSettings.SettingImpl<?> setting;
             if (owner.equals(CORE_SETTINGS)) {
                 setting = coreSettings == null ? null : coreSettings.impl(key);
@@ -714,6 +723,7 @@ final class PluginManager {
         final PluginSettings settings;
         private final prism.core.menu.HudService.Owned hudPieces;
         private final AlertService.Owned alertKinds;
+        private final SourceService.Owned webSources;
 
         Context(PluginInfo info) {
             this.info = info;
@@ -726,6 +736,8 @@ final class PluginManager {
             this.hudPieces = h == null ? null : h.owned(info.id(), log);
             AlertService a = alerts;
             this.alertKinds = a == null ? null : a.owned(info.id(), info.name(), settings);
+            SourceService src = sources;
+            this.webSources = src == null ? null : src.owned(info.name());
         }
 
         @Override public PluginInfo info() { return info; }
@@ -750,6 +762,12 @@ final class PluginManager {
         }
 
         @Override
+        public prism.api.source.Sources sources() {
+            if (webSources == null) throw new IllegalStateException("no sources in this game");
+            return webSources;
+        }
+
+        @Override
         public Path dataFolder() {
             Path p = dataDir.resolve(info.id());
             try {
@@ -766,6 +784,7 @@ final class PluginManager {
             cmds.close();
             if (hudPieces != null) hudPieces.close();
             if (alertKinds != null) alertKinds.close();
+            if (webSources != null) webSources.close();
             settings.close();
         }
     }

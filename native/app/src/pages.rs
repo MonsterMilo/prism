@@ -17,6 +17,8 @@ pub enum Page {
     Home,
     /// Prism's own settings
     Prism,
+    /// Sources and keys: API keys for the web sources plugins use
+    Sources,
     /// an installed plugin, by its file name
     Plugin(String),
     Catalog,
@@ -37,6 +39,11 @@ struct Clicks {
     page: Option<Page>,
     update: bool,
     check: bool,
+    /// (source id, key to save; "" removes it)
+    keys: Vec<(String, String)>,
+    source_toggles: Vec<(String, bool)>,
+    /// Some(id) tests one key, None all of them
+    tests: Vec<Option<String>>,
 }
 
 impl App {
@@ -73,6 +80,7 @@ impl App {
                 match self.page.clone() {
                     Page::Home => self.home(ui, &mut clicks),
                     Page::Prism => self.prism(ui, &mut clicks),
+                    Page::Sources => self.sources_page(ui, &mut clicks),
                     Page::Plugin(file) => self.plugin(ui, &file, &mut clicks),
                     Page::Catalog => self.catalog_page(ui, &mut clicks),
                     Page::Log => self.log_page(ui),
@@ -185,6 +193,14 @@ impl App {
                     Page::Prism,
                     Lead::Icon(Icon::Sliders),
                     "Prism",
+                    None,
+                );
+                nav(
+                    ui,
+                    clicks,
+                    Page::Sources,
+                    Lead::Icon(Icon::Key),
+                    "Sources and keys",
                     None,
                 );
                 ui.add_space(14.0);
@@ -668,6 +684,119 @@ impl App {
         });
     }
 
+    /// Sources and keys: each web source plugins use, with its key (never shown, only whether one
+    /// is saved), an on/off switch and the last test.
+    fn sources_page(&mut self, ui: &mut Ui, clicks: &mut Clicks) {
+        let t = self.theme;
+        let game_running = self.games.iter().any(|g| g.injected);
+        let sources = self.sources.clone();
+        let any = sources.as_ref().is_some_and(|s| !s.is_empty());
+        self.header(ui, "Sources and keys", "Your API keys, kept encrypted on this PC", |ui| {
+            if any
+                && Btn::secondary("Test all")
+                    .enabled(game_running)
+                    .show(ui)
+                    .on_disabled_hover_text("Tests run in the game: open Minecraft with Prism")
+                    .clicked()
+            {
+                clicks.tests.push(None);
+            }
+        });
+        Self::body(ui, |ui| {
+            let Some(list) = sources.filter(|s| !s.is_empty()) else {
+                widgets::card(ui, |ui| {
+                    widgets::empty(
+                        ui,
+                        Icon::Key,
+                        "No sources yet",
+                        "When a plugin uses a web source, it shows up here for your key.",
+                    );
+                });
+                return;
+            };
+            for src in &list {
+                widgets::card(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(semi(&src.label, 15.0).color(if src.enabled { t.text } else { t.muted }));
+                        let (word, color) = if !src.enabled {
+                            ("Off".to_string(), t.faint)
+                        } else if src.needs_key && !src.has_key {
+                            ("No key".to_string(), t.faint)
+                        } else {
+                            let c = match src.ok {
+                                Some(true) => t.good,
+                                Some(false) => t.bad,
+                                None => t.faint,
+                            };
+                            (src.status.clone(), c)
+                        };
+                        if !word.is_empty() {
+                            widgets::status(ui, &word, color);
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let mut on = src.enabled;
+                            if widgets::switch(ui, &mut on).changed() {
+                                clicks.source_toggles.push((src.id.clone(), on));
+                            }
+                        });
+                    });
+                    let mut line = vec![src.what.clone(), src.host.clone()];
+                    if !src.users.is_empty() {
+                        line.push(format!("Used by {}", src.users.join(", ")));
+                    }
+                    line.retain(|l| !l.is_empty());
+                    ui.label(RichText::new(line.join("  ·  ")).size(12.5).color(t.muted));
+                    if !src.needs_key {
+                        return;
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        let buf = self.key_edits.entry(src.id.clone()).or_default();
+                        let hint = if src.has_key {
+                            "Key saved · paste a new one to replace it"
+                        } else {
+                            "Paste your key"
+                        };
+                        let buttons = 90.0 + if src.has_key { 120.0 } else { 0.0 };
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(buf)
+                                .password(true)
+                                .hint_text(RichText::new(hint).color(t.faint))
+                                .desired_width((ui.available_width() - buttons).max(120.0))
+                                .margin(egui::vec2(10.0, 7.0)),
+                        );
+                        let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let typed = !buf.trim().is_empty();
+                        if typed && (Btn::primary("Save").small().show(ui).clicked() || enter) {
+                            clicks.keys.push((src.id.clone(), buf.trim().to_string()));
+                        }
+                        if src.has_key && !typed {
+                            if src.can_test
+                                && Btn::secondary("Test")
+                                    .small()
+                                    .enabled(game_running)
+                                    .show(ui)
+                                    .on_disabled_hover_text("Tests run in the game: open Minecraft with Prism")
+                                    .clicked()
+                            {
+                                clicks.tests.push(Some(src.id.clone()));
+                            }
+                            if Btn::ghost("Remove").small().icon(Icon::Trash).show(ui).clicked() {
+                                clicks.keys.push((src.id.clone(), String::new()));
+                            }
+                        }
+                    });
+                });
+            }
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Keys are only sent to each source's own site, never to plugins.")
+                    .size(12.0)
+                    .color(t.faint),
+            );
+        });
+    }
+
     fn plugin(&mut self, ui: &mut Ui, file: &str, clicks: &mut Clicks) {
         let t = self.theme;
         let Some(p) = self.plugins.iter().find(|p| p.file == file).cloned() else {
@@ -1097,8 +1226,38 @@ impl App {
             }
             None => {}
         }
-        if !c.toggles.is_empty() || !c.settings.is_empty() {
+        if !c.toggles.is_empty() || !c.settings.is_empty() || !c.keys.is_empty() || !c.source_toggles.is_empty() {
             self.last_write = Instant::now();
+        }
+        for (id, key) in c.keys {
+            let removing = key.is_empty();
+            match files::save_key(&self.home, &id, &key) {
+                Ok(()) => {
+                    self.key_edits.remove(&id);
+                    if let Some(s) = self.sources.as_mut().and_then(|l| l.iter_mut().find(|s| s.id == id)) {
+                        s.has_key = !removing;
+                        s.ok = None;
+                        s.status = String::new();
+                    }
+                    self.status = Some((if removing { "Key removed".into() } else { "Key saved".into() }, true));
+                }
+                Err(e) => self.status = Some((format!("Couldn't save the key: {e}"), false)),
+            }
+        }
+        for (id, on) in c.source_toggles {
+            match files::set_source_enabled(&self.home, &id, on) {
+                Ok(()) => {
+                    if let Some(s) = self.sources.as_mut().and_then(|l| l.iter_mut().find(|s| s.id == id)) {
+                        s.enabled = on;
+                    }
+                }
+                Err(e) => self.status = Some((format!("Couldn't save: {e}"), false)),
+            }
+        }
+        for id in c.tests {
+            if let Err(e) = files::test_keys(&self.home, id.as_deref()) {
+                self.status = Some((format!("Couldn't test: {e}"), false));
+            }
         }
         for (id, on) in c.toggles {
             match files::set_enabled(&self.home, &id, on) {

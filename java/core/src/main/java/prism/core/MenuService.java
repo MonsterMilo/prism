@@ -18,12 +18,14 @@ final class MenuService implements MenuModel {
     private final prism.core.menu.HudService hud;
     private final prism.api.settings.Setting<String> theme, layout;
     private final Menus menus;
+    private final SourceService sources;
     private final Logger log = CoreLog.forSource("menu");
 
     MenuService(PluginManager plugins, PluginSettings core, Catalog catalog, prism.api.settings.Setting<Integer> menuKey,
                 prism.api.settings.Setting<Integer> hudKey, prism.core.menu.HudService hud, prism.api.settings.Setting<Integer> opacity, prism.api.settings.Setting<String> theme,
-                prism.api.settings.Setting<String> layout, String mappings, Class<?> minecraftClass) {
+                prism.api.settings.Setting<String> layout, SourceService sources, String mappings, Class<?> minecraftClass) {
         this.plugins = plugins;
+        this.sources = sources;
         this.core = core;
         this.catalog = catalog;
         this.menuKey = menuKey;
@@ -118,12 +120,37 @@ final class MenuService implements MenuModel {
     public List<Page> pages() {
         List<Page> out = new ArrayList<>();
         out.add(new CorePage());
+        out.add(sourcesPage);
         for (PluginManager.State s : plugins.states()) out.add(new PluginPage(s));
         out.add(catalogPage);
         return out;
     }
 
     private final CatalogPage catalogPage = new CatalogPage();
+    private final SourcesPage sourcesPage = new SourcesPage();
+
+    /** Sources and keys: the web APIs plugins use, each with the player's key (shown only as set or not). */
+    private final class SourcesPage implements Page {
+        @Override public String id() { return SOURCES; }
+        @Override public String title() { return "Sources and keys"; }
+        @Override public String subtitle() { return "Your API keys, kept encrypted on this PC"; }
+        @Override public boolean toggleable() { return false; }
+        @Override public boolean enabled() { return true; }
+        @Override public String error() { return null; }
+        @Override public void setEnabled(boolean on) {}
+        @Override public Settings settings() { return null; }
+        @Override public void press(String key) {}
+        @Override public void setText(String key, String text) {}
+        @Override public List<MenuModel.SourceRow> sources() { return sources.rows(); }
+        @Override public void setKey(String id, String key) { sources.setKey(id, key); }
+        @Override public void setSource(String id, boolean on) { sources.setEnabled(id, on); }
+
+        @Override
+        public void testKey(String id) {
+            if (id == null) sources.testAll();
+            else sources.test(id);
+        }
+    }
 
     /** Get plugins: the plugins approved on the website, to install or update in one click. */
     private final class CatalogPage implements Page {

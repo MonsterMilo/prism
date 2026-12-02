@@ -467,3 +467,175 @@ pub fn parse_color(v: &Value) -> Option<u32> {
 pub fn color_string(argb: u32) -> String {
     format!("#{argb:08X}")
 }
+
+// ------------------------------------------------------------------ sources and keys
+//
+// config\prism.sources.json {"keys": {id: "dpapi:<base64>"}, "off": [ids]} holds the player's API
+// keys, encrypted for this Windows user (the agent decrypts them inside the game the same way).
+// config\prism.sources.state.json is written by the core: the sources plugins use and how each
+// key's last test went. Keys are never read back here.
+
+/// One source, as the core last saw it.
+#[derive(Clone, Debug, Default)]
+pub struct SourceState {
+    pub id: String,
+    pub label: String,
+    pub what: String,
+    pub host: String,
+    pub needs_key: bool,
+    pub has_key: bool,
+    pub enabled: bool,
+    pub can_test: bool,
+    pub users: Vec<String>,
+    /// last test: Some(true) works, Some(false) failed, None not tested
+    pub ok: Option<bool>,
+    pub status: String,
+}
+
+fn source_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        && !id.starts_with(['-', '_'])
+}
+
+/// The sources the core wrote (None before Prism ever ran in a game).
+pub fn sources(home: &Path) -> Option<Vec<SourceState>> {
+    let path = config_dir(home).join("prism.sources.state.json");
+    if !path.exists() {
+        return None;
+    }
+    let root = read_json(&path);
+    let list = root.get("sources").and_then(Value::as_array).cloned().unwrap_or_default();
+    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let b = |v: &Value, k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
+    Some(
+        list.iter()
+            .filter(|v| source_id(&s(v, "id")))
+            .map(|v| SourceState {
+                id: s(v, "id"),
+                label: s(v, "label"),
+                what: s(v, "what"),
+                host: s(v, "host"),
+                needs_key: b(v, "needsKey"),
+                has_key: b(v, "hasKey"),
+                enabled: v.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+                can_test: b(v, "canTest"),
+                users: v
+                    .get("users")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                    .unwrap_or_default(),
+                ok: v.get("ok").and_then(Value::as_bool),
+                status: s(v, "status"),
+            })
+            .collect(),
+    )
+}
+
+fn sources_path(home: &Path) -> PathBuf {
+    config_dir(home).join("prism.sources.json")
+}
+
+/// Saves a key (encrypted; "" removes it). The game picks it up and tests it.
+pub fn save_key(home: &Path, id: &str, key: &str) -> Result<(), String> {
+    if !source_id(id) {
+        return Err(format!("invalid source {id}"));
+    }
+    let key = key.trim();
+    let path = sources_path(home);
+    let mut map = read_json_strict(&path)?;
+    let mut keys = map.get("keys").and_then(Value::as_object).cloned().unwrap_or_default();
+    if key.is_empty() {
+        keys.remove(id);
+    } else {
+        keys.insert(id.to_string(), Value::String(hide_key(key)?));
+    }
+    map.insert("keys".into(), Value::Object(keys));
+    write_json(&path, &map)
+}
+
+/// Turns a source on or off for every plugin.
+pub fn set_source_enabled(home: &Path, id: &str, on: bool) -> Result<(), String> {
+    if !source_id(id) {
+        return Err(format!("invalid source {id}"));
+    }
+    let path = sources_path(home);
+    let mut map = read_json_strict(&path)?;
+    let mut off: Vec<Value> = map.get("off").and_then(Value::as_array).cloned().unwrap_or_default();
+    off.retain(|v| v.as_str() != Some(id));
+    if !on {
+        off.push(Value::String(id.to_string()));
+    }
+    map.insert("off".into(), Value::Array(off));
+    write_json(&path, &map)
+}
+
+/// Asks the running game to test one key (`Some(id)`) or all of them.
+pub fn test_keys(home: &Path, id: Option<&str>) -> Result<(), String> {
+    let name = match id {
+        Some(id) if source_id(id) => format!("test.{id}"),
+        Some(id) => return Err(format!("invalid source {id}")),
+        None => "test".into(),
+    };
+    let dir = config_dir(home).join("actions");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::write(dir.join(format!("prism.sources@{name}")), b"").map_err(|e| e.to_string())
+}
+
+/// "dpapi:<base64>" on Windows; "plain:<base64>" elsewhere (only for trying the app on Linux).
+fn hide_key(key: &str) -> Result<String, String> {
+    if cfg!(windows) {
+        crate::secret::crypt(key.as_bytes(), true)
+            .map(|b| format!("dpapi:{}", base64(&b)))
+            .ok_or_else(|| "Windows couldn't encrypt the key".to_string())
+    } else {
+        Ok(format!("plain:{}", base64(key.as_bytes())))
+    }
+}
+
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let n = (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod source_tests {
+    #[test]
+    fn base64_matches_java() {
+        assert_eq!(super::base64(b"key"), "a2V5");
+        assert_eq!(super::base64(b"ke"), "a2U=");
+        assert_eq!(super::base64(b"k"), "aw==");
+    }
+
+    #[test]
+    fn keys_saved_removed_and_switched_off() {
+        let home = std::env::temp_dir().join(format!("prism-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        super::save_key(&home, "hypixel", " abc ").unwrap();
+        super::set_source_enabled(&home, "urchin", false).unwrap();
+        let text = std::fs::read_to_string(home.join("config").join("prism.sources.json")).unwrap();
+        let stored = if cfg!(windows) { "\"hypixel\": \"dpapi:" } else { "\"hypixel\": \"plain:YWJj\"" };
+        assert!(text.contains(stored), "{text}");
+        assert!(text.contains("\"urchin\""), "{text}");
+        super::save_key(&home, "hypixel", "").unwrap();
+        super::set_source_enabled(&home, "urchin", true).unwrap();
+        let text = std::fs::read_to_string(home.join("config").join("prism.sources.json")).unwrap();
+        assert!(!text.contains("hypixel") && !text.contains("urchin"), "{text}");
+        assert!(super::save_key(&home, "../x", "k").is_err());
+        super::test_keys(&home, Some("hypixel")).unwrap();
+        assert!(home.join("config").join("actions").join("prism.sources@test.hypixel").exists());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+}

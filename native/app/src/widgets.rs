@@ -803,6 +803,7 @@ pub enum Icon {
     Copy,
     Trash,
     ArrowUp,
+    Key,
 }
 
 pub fn paint_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
@@ -861,6 +862,13 @@ pub fn paint_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[(0.5, 0.1), (0.5, 0.62)]);
             line(&[(0.28, 0.42), (0.5, 0.64), (0.72, 0.42)]);
             line(&[(0.12, 0.66), (0.12, 0.88), (0.88, 0.88), (0.88, 0.66)]);
+        }
+        Icon::Key => {
+            // a round head on the left, the shaft going right with two teeth
+            p.circle_stroke(at(0.3, 0.5), s * 0.19, stroke);
+            line(&[(0.49, 0.5), (0.9, 0.5)]);
+            line(&[(0.76, 0.5), (0.76, 0.68)]);
+            line(&[(0.88, 0.5), (0.88, 0.64)]);
         }
         Icon::ArrowUp => {
             line(&[(0.5, 0.88), (0.5, 0.14)]);

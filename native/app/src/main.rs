@@ -6,6 +6,8 @@ mod catalog;
 mod files;
 mod keys;
 mod pages;
+#[path = "../../shared/secret.rs"]
+mod secret;
 mod settings_ui;
 mod theme;
 mod update;
@@ -84,6 +86,7 @@ struct Snapshot {
     disabled: Vec<String>,
     schemas: HashMap<String, Vec<files::SectionSchema>>,
     values: HashMap<String, Map<String, Value>>,
+    sources: Option<Vec<files::SourceState>>,
     log: String,
 }
 
@@ -127,7 +130,8 @@ impl Snapshot {
             _ => "prism.log",
         };
         let log = files::log_tail(home, name, 200);
-        Snapshot { taken, games, plugins, disabled, schemas, values, log }
+        let sources = files::sources(home);
+        Snapshot { taken, games, plugins, disabled, schemas, values, sources, log }
     }
 }
 
@@ -206,6 +210,10 @@ struct App {
     /// plugin id -> settings layout and values (from config\)
     schemas: HashMap<String, Vec<files::SectionSchema>>,
     values: HashMap<String, Map<String, Value>>,
+    /// the sources plugins use (from config\prism.sources.state.json), None before Prism ever ran
+    sources: Option<Vec<files::SourceState>>,
+    /// source id -> key being pasted (cleared once saved)
+    key_edits: HashMap<String, String>,
     /// the page shown, and since when (pages fade in)
     page: pages::Page,
     page_at: Instant,
@@ -284,6 +292,8 @@ impl App {
             disabled: Vec::new(),
             schemas: HashMap::new(),
             values: HashMap::new(),
+            sources: None,
+            key_edits: HashMap::new(),
             page: pages::Page::Home,
             page_at: Instant::now(),
             theme,
@@ -409,6 +419,7 @@ impl App {
         self.disabled = snap.disabled;
         self.schemas = snap.schemas;
         self.values = snap.values;
+        self.sources = snap.sources;
         self.log = snap.log;
         for pid in reload {
             self.inject(pid);

@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.19.0";
+    public static final String VERSION = "0.20.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -31,6 +31,7 @@ public final class Prism {
     private static volatile MenuService menu;
     private static volatile prism.core.menu.HudService hud;
     private static volatile AlertService alerts;
+    private static volatile SourceService sources;
     private static PluginSettings coreSettings;
 
     private Prism() {}
@@ -123,14 +124,17 @@ public final class Prism {
             alertSection.button("test", "Test", alertService::test).describe("Shows a sample alert");
             hudService.owned("prism", CoreLog.forSource("alerts"))
                     .add("cards", "Alert cards", AlertService.ANCHOR, 4, 4, alertService.piece());
+            SourceService sourceService = new SourceService(dir.resolve("config"), CoreLog.forSource("sources"));
+            sources = sourceService;
             coreSettings.flush();
             plugins.coreSettings(coreSettings);
             plugins.hud(hudService);
             plugins.alerts(alertService);
+            plugins.sources(sourceService);
             plugins.showMessages(pluginMessages::get);
             Catalog catalog = new Catalog(dir.resolve("plugins"), CoreLog.forSource("catalog"));
             MenuService m = new MenuService(plugins, coreSettings, catalog, menuKey, hudKey, hudService, opacity, theme, layout,
-                    mappings, minecraft);
+                    sourceService, mappings, minecraft);
             menu = m;
             Bus.Owned own = bus.owned("prism");
             own.on(KeyEvent.class, m::onKey);
@@ -227,6 +231,8 @@ public final class Prism {
         }
         if (alerts != null) alerts.close();
         alerts = null;
+        if (sources != null) sources.close();
+        sources = null;
         // hooks first: after this no new connection can get a packet handler
         try {
             if (hooks != null) hooks.uninstall();
