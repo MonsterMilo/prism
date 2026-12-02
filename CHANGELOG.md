@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.23.1
+- Updating the app no longer leaves the old window open on "Downloading"
+
 ## 0.23.0
 - Stats above players' names (stars and FKDR by default; pick up to three)
 - Pregame: the first time someone talks, their stats show in chat (names are hidden in tab until the game starts)
