@@ -276,6 +276,11 @@ Prism patches a few game methods to raise its events:
   (their display name), Prism calls `renderLivingLabel` again for each plugin line, one row
   higher (the font height × 1.15 at the label scale, as `RenderPlayer` steps over the score). The
   game's own checks (distance, sneaking, invisibility, teams) already ran for the name.
+- Lunar draws names its own way, so that hook never sees them. At the end of the world pass (the
+  `world` hook, before the hand) every other player whose lines weren't drawn that frame gets them
+  through `renderLivingLabel`, at the name's spot: the player's position, a row up when the score
+  under the name shows (within 10 blocks). Sneaking and invisible players are skipped, as the game
+  hides their names. `prism.log` says which way was used.
 
 ## Windows (`prism.core.menu.PanelScreen`)
 

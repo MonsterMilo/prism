@@ -45,13 +45,13 @@ public interface Setting<T> {
     /** Sliders: smallest value. */
     default double min() { return 0; }
 
-    /** Sliders: largest value. */
+    /** Sliders: largest value. Picks: the most that can be picked. */
     default double max() { return 0; }
 
     /** Sliders: step between values (1 for whole numbers). */
     default double step() { return 0; }
 
-    /** Choices: the saved values, in order. */
+    /** Choices and picks: the saved values, in order. */
     default List<String> options() { return Collections.emptyList(); }
 
     /** Choices: what each option is shown as (same order as {@link #options()}). */

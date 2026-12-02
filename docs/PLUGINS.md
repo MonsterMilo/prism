@@ -125,12 +125,16 @@ Setting<Corner> corner = hud.choice("corner", "Corner", Corner.TOP_LEFT);   // a
 Setting<Integer> colour = hud.color("colour", "Colour", 0xFFFFFFFF);
 Setting<Integer> key = hud.key("key", "Toggle key", 36);                     // LWJGL key code
 hud.button("reset", "Reset", this::reset);
+Setting<List<String>> cols = hud.picks("cols", "Columns", 4,              // up to 4, in the order picked
+        Arrays.asList("Stars", "FKDR"), "Stars", "FKDR", "WLR", "Wins");
 
 show.get();                                  // always the current value
 show.onChange(v -> ctx.log().info("show = " + v));
 ```
 
-Also `text(...)` and decimal sliders. Keep labels short and descriptions to what the setting does.
+Also `text(...)` and decimal sliders. A choice with more than a few options shows arrows and opens a
+list; picks show as one row of chips, numbered in the order the player clicks them, so use them
+instead of a choice per slot. Keep labels short and descriptions to what the setting does.
 Search in the menu and the app finds settings by label and description, so use the words players
 would type.
 

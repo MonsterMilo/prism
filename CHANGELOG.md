@@ -3,6 +3,13 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.24.0
+- Stats above names now show on Lunar
+- Stats: tab columns and name tag stats are picked from one row of chips, in the order you click them
+- Stats only show in games (no lobby option)
+- Long lists in the menu open a dropdown; the < and > arrows step back and forward
+- Plugins can add picks settings (several options, in order)
+
 ## 0.23.1
 - Updating the app no longer leaves the old window open on "Downloading"
 

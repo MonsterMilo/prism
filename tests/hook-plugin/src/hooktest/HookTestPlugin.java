@@ -210,6 +210,7 @@ public class HookTestPlugin implements Plugin {
         Setting<String> name = gen.text("name", "Name", "steve");
         Setting<Integer> bind = gen.key("bind", "Bind", 54);
         Setting<Integer> color = gen.color("color", "Colour", 0xFFB37DFF);
+        gen.picks("cols", "Test picks", 2, java.util.Arrays.asList("Alpha"), "Alpha", "Beta", "Gamma");
         gen.button("ping", "Ping", () -> ctx.log().info("button pressed on " + Thread.currentThread().getName()));
         // alerts: two kinds; /alert sends a few (two about the same player share a card)
         prism.api.alert.AlertKind probe = ctx.alerts().kind("probe", "Probe", 0xFFFF5555,

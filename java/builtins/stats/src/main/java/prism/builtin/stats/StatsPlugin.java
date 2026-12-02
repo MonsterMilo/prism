@@ -30,16 +30,15 @@ import prism.api.tab.TabColumn;
  */
 public final class StatsPlugin implements Plugin {
     private static final long FRESH_MS = 10 * 60_000, RETRY_MS = 2 * 60_000;
-    private static final int AT_ONCE = 3, COLUMNS = 6;
+    private static final int AT_ONCE = 3, COLUMNS = 6, TAG_STATS = 3;
     private static final String WAIT = "§8…", NONE = "§8-";
-    static final String[] WHERE = {"Bed Wars games", "Bed Wars games and lobbies"};
     static final String[] MODES = {"This mode", "Overall"};
 
     private PluginContext ctx;
     private Source hypixel;
     private Setting<Boolean> show, colours, tags, talk;
-    private Setting<String> where, mode, sort;
-    private final List<Setting<String>> slots = new ArrayList<>(), tagSlots = new ArrayList<>();
+    private Setting<String> mode, sort;
+    private Setting<List<String>> picks, tagPicks;
     private NametagLine tagLine;
     private final Pregame pregame = new Pregame(this);
     private Accounts accounts;
@@ -70,29 +69,24 @@ public final class StatsPlugin implements Plugin {
         this.ctx = ctx;
         hypixel = ctx.sources().hypixel();
         Section gen = ctx.settings().section("general", "General");
-        where = gen.choice("where", "Show in", WHERE[0], WHERE).describe("Lobbies use more of your key");
         mode = gen.choice("mode", "Stats for", MODES[0], MODES).describe("Your game's mode, or all modes");
         colours = gen.toggle("colours", "Colours", true).describe("Prestige colours, and colour steps for each stat");
         Section tab = ctx.settings().section("tab", "Tab list").describe("Stat columns in the tab list");
         show = tab.toggle("show", "Stats in tab", true).describe("Adds stat columns to the tab list");
-        Stat[] defaults = {Stat.STARS, Stat.FKDR, Stat.WLR, Stat.FINALS, Stat.WINS, Stat.WINSTREAK};
-        for (int i = 0; i < COLUMNS; i++) {
-            Setting<String> s = tab.choice("col" + (i + 1), "Column " + (i + 1), defaults[i].label, Stat.labels());
-            if (i == 0) s.describe("Pick None to leave a column out");
-            slots.add(s);
-        }
+        picks = tab.picks("columns", "Columns", COLUMNS, labels(Stat.STARS, Stat.FKDR, Stat.WLR, Stat.FINALS, Stat.WINS), Stat.pickable())
+                .describe("Up to " + COLUMNS + ", left to right in the order you click them");
         sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, Stat.labels()).describe("Stronger players first in each team");
         Section above = ctx.settings().section("nametags", "Name tags").describe("A line of stats above players' names");
         tags = above.toggle("show", "Stats above names", true);
-        Stat[] tagDefaults = {Stat.STARS, Stat.FKDR, Stat.NONE};
-        for (int i = 0; i < tagDefaults.length; i++) tagSlots.add(above.choice("stat" + (i + 1), "Stat " + (i + 1), tagDefaults[i].label, Stat.labels()));
+        tagPicks = above.picks("stats", "Stats", TAG_STATS, labels(Stat.STARS, Stat.FKDR), Stat.pickable())
+                .describe("Up to " + TAG_STATS + ", in the order you click them");
         Section pre = ctx.settings().section("pregame", "Pregame").describe("Before the game starts, when names are hidden");
         talk = pre.toggle("talk", "Stats when players talk", true).describe("A line in chat with their stats, once each");
         tagLine = ctx.nametags().line("stats");
         accounts = new Accounts(ctx);
         new Lookup(this);
 
-        for (Setting<String> s : slots) s.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
+        picks.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         colours.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         mode.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         show.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
@@ -122,8 +116,8 @@ public final class StatsPlugin implements Plugin {
         columns.clear();
         shown.clear();
         if (!show.get()) return;
-        for (Setting<String> s : slots) {
-            Stat stat = Stat.byLabel(s.get());
+        for (String label : picks.get()) {
+            Stat stat = Stat.byLabel(label);
             if (stat == Stat.NONE || shown.contains(stat)) continue;
             shown.add(stat);
             columns.add(ctx.tab().column(stat.name().toLowerCase(Locale.ROOT), stat.heading));
@@ -178,16 +172,16 @@ public final class StatsPlugin implements Plugin {
                     columns.get(c).set(id, text);
                 }
             }
-            tagLine.set(id, above && b != null ? line(b, tagSlots, colour) : null);
+            tagLine.set(id, above && b != null ? line(b, tagPicks.get(), colour) : null);
         }
         current = next;
     }
 
     /** The stats a line shows (name tags, chat), each with its heading except stars. */
-    String line(Bedwars b, List<Setting<String>> picks, boolean colour) {
+    String line(Bedwars b, List<String> picked, boolean colour) {
         StringBuilder out = new StringBuilder();
-        for (Setting<String> p : picks) {
-            Stat s = Stat.byLabel(p.get());
+        for (String p : picked) {
+            Stat s = Stat.byLabel(p);
             if (s == Stat.NONE) continue;
             if (out.length() > 0) out.append(' ');
             if (s != Stat.STARS) out.append("§7").append(s.heading).append(' ');
@@ -218,6 +212,12 @@ public final class StatsPlugin implements Plugin {
         if (!MODES[0].equals(mode.get())) return "";
         Location loc = ctx.hypixel().location();
         return loc == null ? "" : Bedwars.prefix(loc.mode());
+    }
+
+    private static List<String> labels(Stat... stats) {
+        List<String> out = new ArrayList<>();
+        for (Stat s : stats) out.add(s.label);
+        return out;
     }
 
     PluginContext ctx() { return ctx; }
@@ -272,10 +272,10 @@ public final class StatsPlugin implements Plugin {
         }
     }
 
-    /** In Bed Wars (a game, or a lobby when picked), from Hypixel's Mod API or else the scoreboard. */
+    /** In a Bed Wars game (not a lobby), from Hypixel's Mod API or else the scoreboard. */
     private boolean inBedWars() {
         Location loc = ctx.hypixel().location();
-        if (loc != null) return loc.is("BEDWARS") && (loc.inGame() || WHERE[1].equals(where.get()));
+        if (loc != null) return loc.is("BEDWARS") && loc.inGame();
         Sidebar side = ctx.game().sidebar();
         return side != null && side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT).contains("BED WARS");
     }

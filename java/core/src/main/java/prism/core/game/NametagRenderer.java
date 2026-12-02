@@ -1,14 +1,22 @@
 package prism.core.game;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import prism.api.Logger;
 
 /**
- * Plugins' lines above players' name tags. Called right after the game drew a label
- * ({@code Render.renderLivingLabel}): when it was a player's name, each line is drawn the same way,
- * one row higher, so it keeps the name's distance, walls and hiding rules.
+ * Plugins' lines above players' name tags, drawn with the game's own label code
+ * ({@code Render.renderLivingLabel}) so they look like the name and keep its distance and walls.
+ *
+ * <p>Two ways in: right after the game drew a player's name label (vanilla, Forge), each line goes one
+ * row higher. Clients that draw names their own way (Lunar) never get there, so after the world is drawn
+ * every player whose lines weren't drawn that frame gets them at the spot the game puts the name
+ * (as the Prism mod did).
  */
 public final class NametagRenderer {
     /** Lines for a player, bottom first; and whether any player has one. */
@@ -20,16 +28,25 @@ public final class NametagRenderer {
 
     /** One label row in the world: the font's height times 1.15, at the game's label scale (as RenderPlayer steps over the score). */
     private static final double ROW = 9 * 1.15 * 0.02666667;
+    /** The game only draws the score under a name this close (squared blocks), and labels this far. */
+    private static final double SCORE_DIST_SQ = 100, MAX_DIST = 64;
     private final Mapped m;
+    private final Supplier<Object> minecraft;
     private final Logger log;
     private boolean failed, drawing;
+    /** Each way of drawing is logged the first time it's used. */
+    private boolean saidLabel, saidWorld;
     private Class<?> player;
+    /** Players whose lines went up with their name label since the last world pass. */
+    private final Set<Object> labelled = Collections.newSetFromMap(new IdentityHashMap<>());
 
-    public NametagRenderer(String mappings, ClassLoader loader, Logger log) {
+    public NametagRenderer(String mappings, ClassLoader loader, Supplier<Object> minecraft, Logger log) {
         this.m = new Mapped(mappings, loader);
+        this.minecraft = minecraft;
         this.log = log;
     }
 
+    /** After the game drew a label: when it was a player's name, their lines go above it. */
     public void label(Object render, Object entity, String text, double x, double y, double z, int max, Model model) {
         if (failed || drawing || text == null || !model.any()) return;
         try {
@@ -39,13 +56,78 @@ public final class NametagRenderer {
             if (lines.isEmpty()) return;
             // only above the name itself, not the score under it or another label
             if (!text.equals(m.call("IChatComponent#getFormattedText", m.call("Entity#getDisplayName", entity)))) return;
-            drawing = true;
-            for (int i = 0; i < lines.size(); i++) m.call("Render#renderLivingLabel", render, entity, lines.get(i), x, y + ROW * (i + 1), z, max);
+            draw(render, entity, lines, x, y, z, max);
+            labelled.add(entity);
+            said("label");
         } catch (Throwable t) {
-            failed = true;
-            log.error("can't draw lines above name tags on this client", t);
+            fail(t);
+        }
+    }
+
+    /** After the world (and its labels) is drawn: lines for players the game didn't draw a name label for. */
+    public void world(float partialTicks, Model model) {
+        if (failed || drawing) return;
+        try {
+            if (!model.any()) return;
+            Object mc = minecraft.get();
+            Object world = mc == null ? null : m.get("Minecraft#theWorld", mc);
+            Object me = world == null ? null : m.get("Minecraft#thePlayer", mc);
+            if (me == null || (Boolean) m.get("GameSettings#hideGUI", m.get("Minecraft#gameSettings", mc))) return;
+            Object viewer = m.call("Minecraft#getRenderViewEntity", mc);
+            Object rm = m.call("Minecraft#getRenderManager", mc);
+            double vx = num(m.get("RenderManager#viewerPosX", rm)), vy = num(m.get("RenderManager#viewerPosY", rm)),
+                    vz = num(m.get("RenderManager#viewerPosZ", rm));
+            Object scoreboard = m.call("World#getScoreboard", world);
+            boolean score = scoreboard != null && m.call("Scoreboard#getObjectiveInDisplaySlot", scoreboard, 2) != null;
+            for (Object p : ((List<?>) m.get("World#playerEntities", world)).toArray()) {
+                if (p == me || p == viewer || labelled.contains(p)) continue;
+                // the game hides a sneaking player's name through walls and an invisible one's altogether
+                if ((Boolean) m.call("Entity#isSneaking", p) || (Boolean) m.call("Entity#isInvisibleToPlayer", p, me)) continue;
+                List<String> lines = model.above((UUID) m.call("Entity#getUniqueID", p));
+                if (lines.isEmpty()) continue;
+                double x = lerp(p, "X", partialTicks) - vx, y = lerp(p, "Y", partialTicks) - vy, z = lerp(p, "Z", partialTicks) - vz;
+                double d = x * x + y * y + z * z;
+                if (d > MAX_DIST * MAX_DIST) continue;
+                Object render = m.call("RenderManager#getEntityRenderObject", rm, p);
+                if (render == null) continue;
+                // where the name goes: one row up when the score under it shows
+                draw(render, p, lines, x, y + (score && d < SCORE_DIST_SQ ? ROW : 0), z, (int) MAX_DIST);
+                said("world");
+            }
+        } catch (Throwable t) {
+            fail(t);
+        } finally {
+            labelled.clear();
+        }
+    }
+
+    private void draw(Object render, Object entity, List<String> lines, double x, double y, double z, int max) throws Exception {
+        drawing = true;
+        try {
+            for (int i = 0; i < lines.size(); i++) m.call("Render#renderLivingLabel", render, entity, lines.get(i), x, y + ROW * (i + 1), z, max);
         } finally {
             drawing = false;
         }
+    }
+
+    private double lerp(Object e, String axis, float pt) {
+        double last = num(m.get("Entity#lastTickPos" + axis, e)), now = num(m.get("Entity#pos" + axis, e));
+        return last + (now - last) * pt;
+    }
+
+    private static double num(Object o) { return ((Number) o).doubleValue(); }
+
+    private void said(String how) {
+        if (how.equals("label") ? saidLabel : saidWorld) return;
+        if (how.equals("label")) saidLabel = true;
+        else saidWorld = true;
+        log.info(how.equals("label") ? "lines above names: drawn with the game's name labels"
+                : "lines above names: drawn after the world for a player without a name label");
+    }
+
+    private void fail(Throwable t) {
+        failed = true;
+        drawing = false;
+        log.error("can't draw lines above name tags on this client", t);
     }
 }

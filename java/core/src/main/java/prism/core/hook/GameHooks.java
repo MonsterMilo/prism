@@ -37,6 +37,9 @@ public final class GameHooks {
 
         /** Render.renderLivingLabel just drew {@code text} above {@code entity}. */
         void label(Object render, Object entity, String text, double x, double y, double z, int max);
+
+        /** The world (entities, labels) is drawn; the hand is next. */
+        void worldDrawn(float partialTicks);
     }
 
     public static void register(Hooks hooks, Target t) {
@@ -71,6 +74,7 @@ public final class GameHooks {
                 "renderWorldPass", "func_175068_a", "(IFJ)V",
                 "net/minecraft/client/renderer/EntityRenderer", "renderHand", "func_78476_b", "(FI)V",
                 new int[] {2}, args -> {
+                    t.worldDrawn((Float) args[0]);
                     t.post(new RenderWorldEvent((Float) args[0]));
                     return false;
                 }));

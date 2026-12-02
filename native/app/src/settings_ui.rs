@@ -60,7 +60,11 @@ pub fn show(
             }
             for st in &sec.settings {
                 let current = values.get(&st.key).unwrap_or(&st.default);
-                row(ui, edit, id, st, current, game_running, &mut actions);
+                if st.kind == Kind::Picks {
+                    picks_row(ui, id, st, current, &mut actions);
+                } else {
+                    row(ui, edit, id, st, current, game_running, &mut actions);
+                }
             }
         });
     }
@@ -198,6 +202,47 @@ fn control_width(st: &SettingSchema) -> f32 {
         Kind::Key => 200.0,
         Kind::Color => 50.0,
         Kind::Button => st.label.chars().count() as f32 * 8.0 + 30.0,
+        Kind::Picks => 0.0,
+    }
+}
+
+/// Picks: the label and description, then a chip per option under them. Clicking adds at the end
+/// or takes out.
+fn picks_row(ui: &mut egui::Ui, id: &str, st: &SettingSchema, current: &Value, actions: &mut Vec<Action>) {
+    let save = |value: Value| Action::Save {
+        id: id.to_string(),
+        key: st.key.clone(),
+        value,
+    };
+    let (left, _) = widgets::row(ui, &st.label, &st.description, 0.0, |_| ());
+    left.context_menu(|ui| {
+        if ui.button("Reset to default").clicked() {
+            actions.push(save(st.default.clone()));
+            ui.close_menu();
+        }
+    });
+    let list = current.as_array().or(st.default.as_array()).cloned().unwrap_or_default();
+    let names: Vec<&str> = list.iter().filter_map(Value::as_str).collect();
+    let picked: Vec<usize> = names.iter().filter_map(|n| st.options.iter().position(|o| o == n)).collect();
+    let labels = choice_labels(st);
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.vertical(|ui| {
+            clicked = widgets::picks(ui, egui::Id::new(("picks", id, &st.key)), &labels, &picked, st.max.max(1.0) as usize);
+        });
+    });
+    ui.add_space(8.0);
+    if let Some(n) = clicked {
+        let mut next: Vec<usize> = picked.clone();
+        match next.iter().position(|&p| p == n) {
+            Some(i) => {
+                next.remove(i);
+            }
+            None => next.push(n),
+        }
+        let value = Value::Array(next.into_iter().map(|i| Value::String(st.options[i].clone())).collect());
+        actions.push(save(value));
     }
 }
 
@@ -442,6 +487,7 @@ fn control(
                 });
             }
         }
+        Kind::Picks => {} // drawn by picks_row
     }
     None
 }
