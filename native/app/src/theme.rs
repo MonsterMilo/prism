@@ -332,6 +332,19 @@ pub fn install_fonts(ctx: &egui::Context) {
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
+    let mut fallback = fallback;
+    // Hypixel's star symbols (✫✪⚝⋆) in stats: from the system's symbol font, which Inter lacks
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    for path in [
+        format!("{windir}\\Fonts\\seguisym.ttf"),
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".to_string(),
+    ] {
+        if let Ok(bytes) = std::fs::read(&path) {
+            fonts.font_data.insert("symbols".into(), egui::FontData::from_owned(bytes));
+            fallback.push("symbols".into());
+            break;
+        }
+    }
     let mut body = vec!["inter-medium".to_string()];
     body.extend(fallback.iter().cloned());
     let mut bold = vec!["inter-semibold".to_string(), "inter-medium".to_string()];

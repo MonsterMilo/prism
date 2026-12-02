@@ -136,6 +136,19 @@ show.onChange(v -> ctx.log().info("show = " + v));
 Also `text(...)` and decimal sliders. A choice with more than a few options shows arrows and opens a
 list; picks show as one row of chips, numbered in the order the player clicks them, so use them
 instead of a choice per slot. Keep labels short and descriptions to what the setting does.
+
+Tab list columns get an editor that looks like the tab list: `columns(...)` takes a `ColumnOption`
+per column (name, heading, group, a sample cell for each of three example players). The player drags
+columns into order, removes them, and adds more from a list grouped by `group`; `.warn("...")` asks
+before one is added (say, it costs extra requests). `section.fold()` folds a section away behind a
+Show button, for settings few players need.
+
+```java
+tab.columns("columns", "Columns", 6, Arrays.asList("Stars", "FKDR"), Arrays.asList(
+        ColumnOption.of("Stars", "Lvl", "Bed Wars", "§6[1032✫]", "§a[438✫]", "§7[51✫]"),
+        ColumnOption.of("FKDR", "FKDR", "Bed Wars", "§f2.73", "§a3.21", "§70.42"),
+        ColumnOption.of("Guild", "Guild", "Guild", "§6[PRSM]", "§3[SKY]", "§8-").warn("Needs one more request per player.")));
+```
 Search in the menu and the app finds settings by label and description, so use the words players
 would type.
 

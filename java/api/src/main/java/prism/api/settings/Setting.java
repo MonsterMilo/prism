@@ -56,4 +56,7 @@ public interface Setting<T> {
 
     /** Choices: what each option is shown as (same order as {@link #options()}). */
     default List<String> optionLabels() { return options(); }
+
+    /** Columns: each option's heading, group and sample cells (same order as {@link #options()}). */
+    default List<ColumnOption> columnOptions() { return Collections.emptyList(); }
 }

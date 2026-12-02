@@ -3,6 +3,16 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.26.0
+- Stats: the tab columns are an example tab list: drag columns into order, x takes one out, + Add for more
+- New columns from the same lookup: network level, karma, achievement points, quests, first login, ranks gifted
+- Guild column (asks first: it needs one more lookup per player)
+- SkyWars stats in the tab list and above names
+- Duels and SkyWars settings are folded away under Show
+- Stats for: Overall by default
+- Each player is looked up once per session
+- Plugins can add columns settings and fold sections
+
 ## 0.25.0
 - Stats: Duels stats in the tab list and above names (title, WLR, wins, winstreak; pick your own)
 - /session: this session's Bed Wars and Duels games, with a graph for each; /session reset starts over

@@ -48,7 +48,24 @@ pub fn show(
     let t = widgets::t(ui);
     for sec in sections {
         widgets::card(ui, |ui| {
-            widgets::section_label(ui, &sec.label);
+            let fold_id = egui::Id::new(("fold", id, &sec.label));
+            let mut open = !sec.folded || ui.data(|d| d.get_temp::<bool>(fold_id).unwrap_or(false));
+            if sec.folded {
+                ui.horizontal(|ui| {
+                    widgets::section_label(ui, &sec.label);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if Btn::secondary(if open { "Hide" } else { "Show" }).small().show(ui).clicked() {
+                            open = !open;
+                            ui.data_mut(|d| d.insert_temp(fold_id, open));
+                        }
+                    });
+                });
+                if !open {
+                    return;
+                }
+            } else {
+                widgets::section_label(ui, &sec.label);
+            }
             if !sec.description.is_empty() {
                 ui.label(RichText::new(&sec.description).size(12.5).color(t.muted));
                 ui.add_space(2.0);
@@ -62,6 +79,8 @@ pub fn show(
                 let current = values.get(&st.key).unwrap_or(&st.default);
                 if st.kind == Kind::Picks {
                     picks_row(ui, id, st, current, &mut actions);
+                } else if st.kind == Kind::Columns {
+                    columns_row(ui, id, st, current, &mut actions);
                 } else {
                     row(ui, edit, id, st, current, game_running, &mut actions);
                 }
@@ -98,6 +117,7 @@ pub fn search(query: &str, page: &str, sections: &[SectionSchema]) -> Vec<Sectio
             out.push(SectionSchema {
                 label: format!("{page}  ·  {}", sec.label),
                 description: String::new(),
+                folded: false,
                 columns: sec.columns.clone(),
                 settings: hit,
             });
@@ -202,7 +222,7 @@ fn control_width(st: &SettingSchema) -> f32 {
         Kind::Key => 200.0,
         Kind::Color => 50.0,
         Kind::Button => st.label.chars().count() as f32 * 8.0 + 30.0,
-        Kind::Picks => 0.0,
+        Kind::Picks | Kind::Columns => 0.0,
     }
 }
 
@@ -244,6 +264,305 @@ fn picks_row(ui: &mut egui::Ui, id: &str, st: &SettingSchema, current: &Value, a
         let value = Value::Array(next.into_iter().map(|i| Value::String(st.options[i].clone())).collect());
         actions.push(save(value));
     }
+}
+
+/// The example players' names in a columns editor (each column shows its cell for them).
+const SAMPLE_NAMES: [&str; 3] = ["§b[MVP§c+§b] Steve", "§a[VIP] Alex", "§7Sam"];
+
+/// A column being dragged: its place in the list and where on it the mouse took hold.
+#[derive(Clone, Copy)]
+struct ColDrag {
+    from: usize,
+    grab: f32,
+}
+
+/// Columns: an example tab list with the picked columns. Drag one to move it, its x takes it out,
+/// "+ Add" lists the rest under their groups (one with a warning asks first).
+fn columns_row(ui: &mut egui::Ui, id: &str, st: &SettingSchema, current: &Value, actions: &mut Vec<Action>) {
+    let t = widgets::t(ui);
+    let save = |names: Vec<String>| Action::Save {
+        id: id.to_string(),
+        key: st.key.clone(),
+        value: Value::Array(names.into_iter().map(Value::String).collect()),
+    };
+    let wid = egui::Id::new(("columns", id, &st.key));
+    let list = current.as_array().or(st.default.as_array()).cloned().unwrap_or_default();
+    let picked: Vec<String> = list
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|n| st.options.iter().any(|o| o == n))
+        .map(String::from)
+        .collect();
+    let max = st.max.max(1.0) as usize;
+    let column = |name: &str| -> files::ColumnSchema {
+        st.options
+            .iter()
+            .position(|o| o == name)
+            .and_then(|i| st.columns.get(i).cloned())
+            .unwrap_or_default()
+    };
+    let mut add: Option<String> = None;
+    let confirm_id = wid.with("confirm");
+    let (left, _) = widgets::row(ui, &st.label, &st.description, 90.0, |ui| {
+        if picked.len() >= max {
+            ui.label(RichText::new(format!("{} of {max}", picked.len())).size(12.5).color(t.muted));
+            return;
+        }
+        let resp = Btn::secondary("+ Add").small().show(ui);
+        let popup = wid.with("add");
+        if resp.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(popup));
+        }
+        let room = (ui.ctx().screen_rect().bottom() - resp.rect.bottom() - 24.0).max(140.0);
+        egui::popup::popup_below_widget(ui, popup, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+            ui.set_min_width(200.0);
+            egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+            let mut group = None;
+            for name in &st.options {
+                if picked.contains(name) {
+                    continue;
+                }
+                let c = column(name);
+                if group.as_ref() != Some(&c.group) {
+                    if !c.group.is_empty() {
+                        ui.add_space(4.0);
+                        ui.label(widgets::semi(c.group.to_uppercase(), 11.0).color(t.section));
+                    }
+                    group = Some(c.group.clone());
+                }
+                let (r, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::click());
+                if row.hovered() {
+                    ui.painter().rect_filled(r, 6.0, t.ctrl_hover);
+                }
+                let p = ui.painter();
+                p.text(egui::pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, "+", widgets::font(13.0), t.muted);
+                p.text(egui::pos2(r.left() + 26.0, r.center().y), egui::Align2::LEFT_CENTER, name, widgets::font(13.5), t.text);
+                if !c.warning.is_empty() {
+                    p.text(egui::pos2(r.right() - 10.0, r.center().y), egui::Align2::RIGHT_CENTER, "!", widgets::semi_font(13.0), t.bad);
+                }
+                if row.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    if c.warning.is_empty() {
+                        add = Some(name.clone());
+                    } else {
+                        ui.data_mut(|d| d.insert_temp(confirm_id, name.clone()));
+                    }
+                }
+            }
+            });
+        });
+    });
+    left.context_menu(|ui| {
+        if ui.button("Reset to default").clicked() {
+            actions.push(Action::Save {
+                id: id.to_string(),
+                key: st.key.clone(),
+                value: st.default.clone(),
+            });
+            ui.close_menu();
+        }
+    });
+    // a column with a warning: asked in a small window first
+    if let Some(name) = ui.data(|d| d.get_temp::<String>(confirm_id)) {
+        let mut keep = true;
+        egui::Window::new("Add column?")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                ui.set_max_width(300.0);
+                ui.label(RichText::new(column(&name).warning).size(13.5).color(t.text));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if Btn::primary("Add").small().show(ui).clicked() {
+                        add = Some(name.clone());
+                        keep = false;
+                    }
+                    if Btn::secondary("Cancel").small().show(ui).clicked() {
+                        keep = false;
+                    }
+                });
+            });
+        if !keep {
+            ui.data_mut(|d| d.remove::<String>(confirm_id));
+        }
+    }
+    if let Some(name) = add {
+        let mut next = picked.clone();
+        next.push(name);
+        actions.push(save(next));
+    }
+
+    // the example tab list
+    ui.add_space(2.0);
+    let row_h = 20.0;
+    let width = ui.available_width() - 16.0;
+    let (outer, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h * 4.0 + 12.0), egui::Sense::hover());
+    let rect = egui::Rect::from_min_size(egui::pos2(outer.left() + 8.0, outer.top()), egui::vec2(width, outer.height()));
+    ui.painter().rect_filled(rect, 8.0, Color32::from_rgba_unmultiplied(16, 16, 22, 235));
+    let fnt = widgets::font(13.0);
+    let head_y = rect.top() + 6.0;
+    let row_y = |r: usize| head_y + row_h * (r as f32 + 1.0);
+    let mut name_w: f32 = 0.0;
+    for (r, n) in SAMPLE_NAMES.iter().enumerate() {
+        let g = ui.painter().layout_job(mc_text(n, fnt.clone()));
+        name_w = name_w.max(g.size().x);
+        ui.painter().galley(egui::pos2(rect.left() + 10.0, row_y(r) + (row_h - g.size().y) / 2.0), g, Color32::WHITE);
+    }
+    let name_left = rect.left() + name_w + 24.0;
+    let avail = rect.right() - 6.0 - name_left;
+    if picked.is_empty() {
+        ui.painter().text(egui::pos2(name_left, row_y(0) + row_h / 2.0), egui::Align2::LEFT_CENTER, "No columns", fnt, t.muted);
+        ui.add_space(8.0);
+        return;
+    }
+    let cols: Vec<files::ColumnSchema> = picked.iter().map(|n| column(n)).collect();
+    let mut cw: Vec<f32> = cols
+        .iter()
+        .map(|c| {
+            let mut w = ui.painter().layout_no_wrap(c.heading.clone(), fnt.clone(), Color32::WHITE).size().x;
+            for s in &c.samples {
+                w = w.max(ui.painter().layout_job(mc_text(s, fnt.clone())).size().x);
+            }
+            w + 18.0
+        })
+        .collect();
+    let total: f32 = cw.iter().sum();
+    if total > avail {
+        for w in &mut cw {
+            *w *= avail / total;
+        }
+    }
+    let left = name_left;
+    let drag_id = wid.with("drag");
+    let drag: Option<ColDrag> = ui.data(|d| d.get_temp(drag_id));
+    let pointer_x = ui.ctx().pointer_latest_pos().map_or(0.0, |p| p.x);
+    let n = picked.len();
+    let mut xs = vec![0.0f32; n];
+    let mut target = None;
+    match drag {
+        Some(d) if d.from < n => {
+            let dx = (pointer_x - d.grab).clamp(left, rect.right() - 6.0 - cw[d.from]);
+            let centre = dx + cw[d.from] / 2.0;
+            let mut px = left;
+            let mut tgt = 0;
+            for i in (0..n).filter(|&i| i != d.from) {
+                if px + cw[i] / 2.0 < centre {
+                    tgt += 1;
+                }
+                px += cw[i];
+            }
+            let mut ox = left;
+            for (slot, i) in (0..n).filter(|&i| i != d.from).enumerate() {
+                if slot == tgt {
+                    ox += cw[d.from];
+                }
+                xs[i] = ox;
+                ox += cw[i];
+            }
+            xs[d.from] = dx;
+            target = Some(tgt);
+        }
+        _ => {
+            let mut ox = left;
+            for i in 0..n {
+                xs[i] = ox;
+                ox += cw[i];
+            }
+        }
+    }
+    let dragging = drag.map(|d| d.from);
+    let mut remove = None;
+    let mut order = (0..n).collect::<Vec<_>>();
+    if let Some(d) = dragging {
+        order.retain(|&i| i != d);
+        order.push(d); // the dragged one on top
+    }
+    for i in order {
+        let col_rect = egui::Rect::from_min_size(egui::pos2(xs[i], rect.top() + 2.0), egui::vec2(cw[i], rect.height() - 4.0));
+        let resp = ui.interact(col_rect, wid.with(("col", &picked[i])), egui::Sense::click_and_drag());
+        let resp = resp.on_hover_cursor(if dragging.is_some() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+        if resp.drag_started() {
+            ui.data_mut(|d| d.insert_temp(drag_id, ColDrag { from: i, grab: pointer_x - xs[i] }));
+        }
+        let p = ui.painter();
+        if dragging == Some(i) {
+            p.add(t.soft_shadow(0.5).as_shape(col_rect, 6.0));
+            p.rect_filled(col_rect, 6.0, Color32::from_rgb(38, 36, 48));
+        } else if resp.hovered() && dragging.is_none() {
+            p.rect_filled(col_rect, 6.0, Color32::from_white_alpha(14));
+        }
+        let right = col_rect.right() - 8.0;
+        let hg = p.layout_no_wrap(cols[i].heading.clone(), fnt.clone(), Color32::from_gray(150));
+        p.galley(egui::pos2(right - hg.size().x, head_y + (row_h - hg.size().y) / 2.0), hg, Color32::from_gray(150));
+        for r in 0..SAMPLE_NAMES.len() {
+            let cell = cols[i].samples.get(r).cloned().unwrap_or_default();
+            let g = p.layout_job(mc_text(&cell, fnt.clone()));
+            p.galley(egui::pos2(right - g.size().x, row_y(r) + (row_h - g.size().y) / 2.0), g, Color32::WHITE);
+        }
+        if dragging.is_none() && (resp.hovered() || ui.rect_contains_pointer(col_rect)) {
+            let x_rect = egui::Rect::from_center_size(egui::pos2(col_rect.right() - 3.0, col_rect.top() + 3.0), egui::vec2(16.0, 16.0));
+            let xr = ui.interact(x_rect, wid.with(("x", &picked[i])), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let p = ui.painter();
+            p.circle_filled(x_rect.center(), 8.0, if xr.hovered() { t.bad } else { t.bad.gamma_multiply(0.85) });
+            p.text(x_rect.center(), egui::Align2::CENTER_CENTER, "×", widgets::semi_font(13.0), Color32::WHITE);
+            if xr.clicked() {
+                remove = Some(i);
+            }
+        }
+    }
+    if dragging.is_some() && !ui.input(|i| i.pointer.any_down()) {
+        ui.data_mut(|d| d.remove::<ColDrag>(drag_id));
+        ui.ctx().request_repaint(); // drawn once more without the lifted column
+        if let (Some(from), Some(to)) = (dragging, target) {
+            let mut next = picked.clone();
+            let moved = next.remove(from);
+            next.insert(to.min(next.len()), moved);
+            if next != picked {
+                actions.push(save(next));
+            }
+        }
+    }
+    if let Some(i) = remove {
+        let mut next = picked.clone();
+        next.remove(i);
+        actions.push(save(next));
+    }
+    ui.add_space(8.0);
+}
+
+/// Minecraft-coloured text ("§a3.00") as one line, in Minecraft's colours.
+fn mc_text(text: &str, font: egui::FontId) -> egui::text::LayoutJob {
+    const COLOURS: [u32; 16] = [
+        0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA, 0x555555, 0x5555FF, 0x55FF55, 0x55FFFF,
+        0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
+    ];
+    let mut job = egui::text::LayoutJob::default();
+    let mut colour = Color32::WHITE;
+    let mut chars = text.chars().peekable();
+    let mut run = String::new();
+    let flush = |job: &mut egui::text::LayoutJob, run: &mut String, colour: Color32| {
+        if !run.is_empty() {
+            job.append(run, 0.0, egui::TextFormat::simple(font.clone(), colour));
+            run.clear();
+        }
+    };
+    while let Some(c) = chars.next() {
+        if c == '§' {
+            if let Some(code) = chars.next() {
+                flush(&mut job, &mut run, colour);
+                if let Some(i) = "0123456789abcdef".find(code.to_ascii_lowercase()) {
+                    let [_, r, g, b] = COLOURS[i].to_be_bytes();
+                    colour = Color32::from_rgb(r, g, b);
+                } else if code == 'r' {
+                    colour = Color32::WHITE;
+                }
+            }
+            continue;
+        }
+        run.push(c);
+    }
+    flush(&mut job, &mut run, colour);
+    job
 }
 
 fn row(
@@ -487,7 +806,7 @@ fn control(
                 });
             }
         }
-        Kind::Picks => {} // drawn by picks_row
+        Kind::Picks | Kind::Columns => {} // drawn by picks_row / columns_row
     }
     None
 }
@@ -539,6 +858,7 @@ mod search_tests {
             decimal: false,
             options: Vec::new(),
             labels: Vec::new(),
+            columns: Vec::new(),
         }
     }
 
@@ -547,6 +867,7 @@ mod search_tests {
             SectionSchema {
                 label: "Chat".into(),
                 description: "Lines in chat".into(),
+                folded: false,
                 columns: Vec::new(),
                 settings: vec![
                     st("chat.pluginMessages", "Plugin messages", "Shows \"Loaded\" and similar lines"),
@@ -556,6 +877,7 @@ mod search_tests {
             SectionSchema {
                 label: "Alerts".into(),
                 description: String::new(),
+                folded: false,
                 columns: vec!["Card".into(), "Chat".into()],
                 settings: vec![
                     st("alerts.scaffold.card", "Scaffold: Card", ""),

@@ -17,5 +17,7 @@ public enum SettingType {
     /** Runs an action when pressed. Has no value. */
     BUTTON,
     /** Several of a fixed list, in the order they were picked (e.g. columns). Value: List of String. */
-    PICKS
+    PICKS,
+    /** Tab list columns: picks shown as an example tab list to drag around. Value: List of String. */
+    COLUMNS
 }

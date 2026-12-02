@@ -384,6 +384,18 @@ pub enum Kind {
     Button,
     /// several of the options, in the order picked (a list of strings)
     Picks,
+    /// tab list columns: picks shown as an example tab list to drag around
+    Columns,
+}
+
+/// One option of a columns setting: its heading, the group it's listed under, its cells for the
+/// example players (with § colours), and a warning to confirm before adding ("" for none).
+#[derive(Clone, Default)]
+pub struct ColumnSchema {
+    pub heading: String,
+    pub group: String,
+    pub samples: Vec<String>,
+    pub warning: String,
 }
 
 #[derive(Clone)]
@@ -399,12 +411,16 @@ pub struct SettingSchema {
     pub decimal: bool,
     pub options: Vec<String>,
     pub labels: Vec<String>,
+    /// columns settings: one per option
+    pub columns: Vec<ColumnSchema>,
 }
 
 #[derive(Clone)]
 pub struct SectionSchema {
     pub label: String,
     pub description: String,
+    /// starts folded: only the title shows, with a button to show the settings
+    pub folded: bool,
     /// A table of toggles (alert routes): the column names, row by row; empty for a normal section.
     pub columns: Vec<String>,
     pub settings: Vec<SettingSchema>,
@@ -433,6 +449,7 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
                 "color" => Kind::Color,
                 "button" => Kind::Button,
                 "picks" => Kind::Picks,
+                "columns" => Kind::Columns,
                 _ => continue, // from a newer Prism: skip what we can't show
             };
             let num = |k: &str| st.get(k).and_then(Value::as_f64).unwrap_or(0.0);
@@ -448,6 +465,20 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
                 decimal: st.get("decimal").and_then(Value::as_bool).unwrap_or(false),
                 options: strings(st, "options"),
                 labels: strings(st, "labels"),
+                columns: st
+                    .get("columns")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .map(|c| ColumnSchema {
+                                heading: str_of(c, "heading"),
+                                group: str_of(c, "group"),
+                                samples: strings(c, "samples"),
+                                warning: str_of(c, "warning"),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             });
         }
         if settings.is_empty() {
@@ -456,6 +487,7 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
         out.push(SectionSchema {
             label: str_of(sec, "label"),
             description: str_of(sec, "description"),
+            folded: sec.get("folded").and_then(Value::as_bool).unwrap_or(false),
             columns: strings(sec, "columns"),
             settings,
         });

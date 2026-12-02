@@ -29,8 +29,8 @@ import prism.api.tab.TabColumn;
  * through Prism's shared Hypixel source.
  */
 public final class StatsPlugin implements Plugin {
-    private static final long FRESH_MS = 10 * 60_000, RETRY_MS = 2 * 60_000;
-    private static final int AT_ONCE = 3, COLUMNS = 6, TAG_STATS = 3;
+    private static final long RETRY_MS = 2 * 60_000;
+    private static final int AT_ONCE = 3, COLUMNS = 6, TAG_STATS = 3, KEEP = 5000;
     private static final String WAIT = "§8…", NONE = "§8-";
     static final String[] MODES = {"This mode", "Overall"};
 
@@ -38,16 +38,20 @@ public final class StatsPlugin implements Plugin {
     private Source hypixel;
     private Setting<Boolean> show, colours, tags, talk;
     private Setting<String> mode, sort;
-    private Setting<List<String>> picks, tagPicks, duelPicks, duelTagPicks;
-    /** The game the columns are for: "bedwars", "duels" or null (none). */
+    private Setting<List<String>> picks, tagPicks, duelPicks, duelTagPicks, skyPicks, skyTagPicks;
+    private static final List<Columns.Col> BEDWARS = Columns.bedwars(), DUELS = Columns.duels(), SKYWARS = Columns.skywars();
+    private Guilds guilds;
+    /** The game the columns are for: "bedwars", "duels", "skywars" or null (none). */
     private volatile String game;
     private NametagLine tagLine;
     private final Pregame pregame = new Pregame(this);
     private Accounts accounts;
     private final List<TabColumn> columns = new ArrayList<>();
-    private final List<Stat> shown = new ArrayList<>();
-    private final List<DuelStat> shownDuels = new ArrayList<>();
-    private final Map<UUID, Looked> looked = new ConcurrentHashMap<>();
+    private final List<Columns.Col> shown = new ArrayList<>();
+    /** Each player's answer, asked once and kept for the session (the oldest go past {@code KEEP}). */
+    private final Map<UUID, Looked> looked = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<UUID, Looked>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<UUID, Looked> e) { return size() > KEEP; }
+    });
     /** Everyone in tab with stats, for the current mode (rebuilt every refresh; the sort reads it). */
     private volatile Map<UUID, Bedwars> current = new ConcurrentHashMap<>();
     private final AtomicInteger asking = new AtomicInteger();
@@ -72,29 +76,36 @@ public final class StatsPlugin implements Plugin {
         this.ctx = ctx;
         hypixel = ctx.sources().hypixel();
         Section gen = ctx.settings().section("general", "General");
-        mode = gen.choice("mode", "Stats for", MODES[0], MODES).describe("Your game's mode, or all modes");
+        mode = gen.choice("mode", "Stats for", MODES[1], MODES).describe("All modes, or only the mode you're playing");
         colours = gen.toggle("colours", "Colours", true).describe("Prestige colours, and colour steps for each stat");
         Section tab = ctx.settings().section("tab", "Tab list").describe("Stat columns in the tab list");
         show = tab.toggle("show", "Stats in tab", true).describe("Adds stat columns to the tab list");
-        picks = tab.picks("columns", "Bed Wars columns", COLUMNS, labels(Stat.STARS, Stat.FKDR, Stat.WLR, Stat.FINALS, Stat.WINS), Stat.pickable())
-                .describe("Bed Wars: up to " + COLUMNS + ", left to right in the order you click them");
-        duelPicks = tab.picks("duels", "Duels columns", COLUMNS,
-                duelLabels(DuelStat.TITLE, DuelStat.WLR, DuelStat.WINS, DuelStat.WINSTREAK), DuelStat.labels());
+        picks = tab.columns("columns", "Bed Wars columns", COLUMNS, labels(Stat.STARS, Stat.FKDR, Stat.WLR, Stat.FINALS, Stat.WINS),
+                Columns.options(BEDWARS)).describe("Drag to reorder");
         sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, Stat.labels()).describe("Stronger players first in each team");
         Section above = ctx.settings().section("nametags", "Name tags").describe("A line of stats above players' names");
         tags = above.toggle("show", "Stats above names", true);
         tagPicks = above.picks("stats", "Bed Wars stats", TAG_STATS, labels(Stat.STARS, Stat.FKDR), Stat.pickable())
                 .describe("Up to " + TAG_STATS + ", in the order you click them");
-        duelTagPicks = above.picks("duels", "Duels stats", TAG_STATS, duelLabels(DuelStat.TITLE, DuelStat.WLR), DuelStat.labels());
         Section pre = ctx.settings().section("pregame", "Pregame").describe("Before the game starts, when names are hidden");
         talk = pre.toggle("talk", "Stats when players talk", true).describe("A line in chat with their stats, once each");
+        Section du = ctx.settings().section("duels", "Duels").fold();
+        duelPicks = du.columns("tab", "Tab columns", COLUMNS, list("Title", "WLR", "Wins", "Winstreak"), Columns.options(DUELS))
+                .describe("Drag to reorder");
+        duelTagPicks = du.picks("nametags", "Stats above names", TAG_STATS, list("Title", "WLR"), DuelStat.labels());
+        Section sw = ctx.settings().section("skywars", "SkyWars").fold();
+        skyPicks = sw.columns("tab", "Tab columns", COLUMNS, list("Level", "KDR", "WLR", "Wins"), Columns.options(SKYWARS))
+                .describe("Drag to reorder");
+        skyTagPicks = sw.picks("nametags", "Stats above names", TAG_STATS, list("Level", "KDR"), SkyStat.labels());
         tagLine = ctx.nametags().line("stats");
         accounts = new Accounts(ctx);
+        guilds = new Guilds(hypixel);
         new Lookup(this);
         SessionWindow.register(ctx, new Session(this));
 
         picks.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         duelPicks.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
+        skyPicks.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         colours.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         mode.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         show.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
@@ -116,6 +127,7 @@ public final class StatsPlugin implements Plugin {
         stopped = true;   // Prism removes the columns and the sort itself
         columns.clear();
         looked.clear();
+        if (guilds != null) guilds.clear();
     }
 
     /** The columns as the settings pick them for the game you're in (all removed and added again, in order). */
@@ -124,23 +136,14 @@ public final class StatsPlugin implements Plugin {
         for (TabColumn c : columns) c.remove();
         columns.clear();
         shown.clear();
-        shownDuels.clear();
         game = game();
         if (!show.get() || game == null) return;
-        if (game.equals("duels")) {
-            for (String label : duelPicks.get()) {
-                DuelStat stat = DuelStat.byLabel(label);
-                if (stat == null || shownDuels.contains(stat)) continue;
-                shownDuels.add(stat);
-                columns.add(ctx.tab().column("duels_" + stat.name().toLowerCase(Locale.ROOT), stat.heading));
-            }
-        } else {
-            for (String label : picks.get()) {
-                Stat stat = Stat.byLabel(label);
-                if (stat == Stat.NONE || shown.contains(stat)) continue;
-                shown.add(stat);
-                columns.add(ctx.tab().column(stat.name().toLowerCase(Locale.ROOT), stat.heading));
-            }
+        List<Columns.Col> all = cols(game);
+        for (String label : layout(game).get()) {
+            Columns.Col c = Columns.find(all, label);
+            if (c == null || shown.contains(c)) continue;
+            shown.add(c);
+            columns.add(ctx.tab().column(c.id(game), c.heading));
         }
         refresh();
     }
@@ -181,30 +184,62 @@ public final class StatsPlugin implements Plugin {
             if (!on) clearCells();
         }
         if (!on) return;
-        boolean duels = now.equals("duels");
         long time = System.currentTimeMillis();
         String prefix = prefix();
-        boolean colour = colours.get();
+        boolean colour = colours.get(), wantGuild = false;
+        for (Columns.Col c : shown) wantGuild |= c.guild;
         Map<UUID, Bedwars> next = new ConcurrentHashMap<>();
         for (TabEntry e : ctx.game().tabList()) {
             UUID id = e.uuid();
             if (id == null || id.version() != 4) continue;   // Hypixel's NPCs and nicks aren't real accounts
             Looked l = lookUp(id, time);
             boolean known = l != null && l.player != null;
-            Bedwars b = known && !duels ? Bedwars.from(l.player, prefix) : null;
-            Duels d = known && duels ? Duels.from(l.player, prefix) : null;
-            if (b != null) next.put(id, b);
+            Columns.View v = new Columns.View();
+            if (known) {
+                v.player = l.player;
+                if (now.equals("bedwars")) v.bedwars = Bedwars.from(l.player, prefix);
+                else if (now.equals("duels")) v.duels = Duels.from(l.player, prefix);
+                else v.sky = Sky.from(l.player, prefix);
+            }
+            if (wantGuild && tab) {
+                v.guild = guilds.of(id);
+                v.guildPending = v.guild == null;
+            }
+            if (v.bedwars != null) next.put(id, v.bedwars);
             if (tab) {
                 for (int c = 0; c < columns.size(); c++) {
-                    String text = b != null ? shown.get(c).cell(b, colour) : d != null ? shownDuels.get(c).cell(d, colour)
-                            : l == null || l.pending ? WAIT : NONE;
+                    Columns.Col col = shown.get(c);
+                    String text = known || col.guild ? col.cell.of(v, colour) : null;
+                    if (text == null) text = !known && (l == null || l.pending) ? WAIT : NONE;
                     columns.get(c).set(id, text);
                 }
             }
-            String line = !above ? null : b != null ? line(b, tagPicks.get(), colour) : d != null ? duelLine(d, colour) : null;
+            String line = !above || !known ? null : v.bedwars != null ? line(v.bedwars, tagPicks.get(), colour)
+                    : v.duels != null ? duelLine(v.duels, colour) : skyLine(v.sky, colour);
             tagLine.set(id, line);
         }
         current = next;
+    }
+
+    /** SkyWars stats for a name tag, each with its heading except the level. */
+    private String skyLine(Sky sky, boolean colour) {
+        StringBuilder out = new StringBuilder();
+        for (String p : skyTagPicks.get()) {
+            SkyStat s = SkyStat.byLabel(p);
+            if (s == null) continue;
+            if (out.length() > 0) out.append(' ');
+            if (s != SkyStat.LEVEL) out.append("§7").append(s.heading).append(' ');
+            out.append(s.cell(sky, colour));
+        }
+        return out.toString();
+    }
+
+    private static List<Columns.Col> cols(String game) {
+        return game.equals("duels") ? DUELS : game.equals("skywars") ? SKYWARS : BEDWARS;
+    }
+
+    private Setting<List<String>> layout(String game) {
+        return game.equals("duels") ? duelPicks : game.equals("skywars") ? skyPicks : picks;
     }
 
     /** Duels stats for a name tag, each with its heading except the title. */
@@ -243,7 +278,7 @@ public final class StatsPlugin implements Plugin {
     /** What Hypixel said about a player, asking again when it's old (or never asked). */
     Looked lookUp(UUID id, long time) {
         Looked l = looked.get(id);
-        if (l == null || (!l.pending && time - l.at > (l.failed ? RETRY_MS : FRESH_MS))) ask(id, time);
+        if (l == null || (l.failed && !l.pending && time - l.at > RETRY_MS)) ask(id, time);
         return looked.get(id);
     }
 
@@ -255,14 +290,10 @@ public final class StatsPlugin implements Plugin {
         if (!MODES[0].equals(mode.get())) return "";
         Location loc = ctx.hypixel().location();
         if (loc == null) return "";
-        return loc.is("DUELS") ? Duels.prefix(loc.mode()) : Bedwars.prefix(loc.mode());
+        return loc.is("DUELS") ? Duels.prefix(loc.mode()) : loc.is("SKYWARS") ? Sky.suffix(loc.mode()) : Bedwars.prefix(loc.mode());
     }
 
-    private static List<String> duelLabels(DuelStat... stats) {
-        List<String> out = new ArrayList<>();
-        for (DuelStat s : stats) out.add(s.label);
-        return out;
-    }
+    private static List<String> list(String... labels) { return java.util.Arrays.asList(labels); }
 
     private static List<String> labels(Stat... stats) {
         List<String> out = new ArrayList<>();
@@ -285,7 +316,7 @@ public final class StatsPlugin implements Plugin {
     /** A player's stats for chat: the saved answer while fresh, else Hypixel's (not limited like the tab's). */
     java.util.concurrent.CompletableFuture<Looked> fetch(UUID id) {
         Looked l = looked.get(id);
-        if (l != null && !l.pending && !l.failed && System.currentTimeMillis() - l.at < FRESH_MS)
+        if (l != null && !l.pending && !l.failed)
             return java.util.concurrent.CompletableFuture.completedFuture(l);
         return hypixel.get("/v2/player?uuid=" + id.toString().replace("-", "")).thenApply(r -> {
             Looked n = read(r, l);
@@ -315,19 +346,20 @@ public final class StatsPlugin implements Plugin {
         try {
             Object body = Json.parse(r.body());
             Object player = Json.at(body, "player");
-            return new Looked(player instanceof Map ? player : null, now, false, false);
+            return new Looked(Trim.player(player), now, false, false);
         } catch (RuntimeException e) {
             ctx.log().warn("bad reply from Hypixel: " + e.getMessage());
             return new Looked(old, now, false, true);
         }
     }
 
-    /** The game you're playing ("bedwars" or "duels"; not a lobby), from Hypixel's Mod API or else the scoreboard. */
+    /** The game you're playing ("bedwars", "duels" or "skywars"; not a lobby), from Hypixel's Mod API or else the scoreboard. */
     String game() {
         Location loc = ctx.hypixel().location();
-        if (loc != null) return !loc.inGame() ? null : loc.is("BEDWARS") ? "bedwars" : loc.is("DUELS") ? "duels" : null;
+        if (loc != null) return !loc.inGame() ? null : loc.is("BEDWARS") ? "bedwars" : loc.is("DUELS") ? "duels"
+                : loc.is("SKYWARS") ? "skywars" : null;
         Sidebar side = ctx.game().sidebar();
         String title = side == null ? "" : side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT);
-        return title.contains("BED WARS") ? "bedwars" : title.contains("DUELS") ? "duels" : null;
+        return title.contains("BED WARS") ? "bedwars" : title.contains("DUELS") ? "duels" : title.contains("SKYWARS") ? "skywars" : null;
     }
 }

@@ -40,7 +40,7 @@ final class Ranks {
     private static final String[] NAMES = {"BLACK", "DARK_BLUE", "DARK_GREEN", "DARK_AQUA", "DARK_RED", "DARK_PURPLE", "GOLD", "GRAY",
         "DARK_GRAY", "BLUE", "GREEN", "AQUA", "RED", "LIGHT_PURPLE", "YELLOW", "WHITE"};
 
-    private static char code(String colour, char otherwise) {
+    static char code(String colour, char otherwise) {
         if (colour == null) return otherwise;
         for (int i = 0; i < NAMES.length; i++) if (NAMES[i].equalsIgnoreCase(colour)) return "0123456789abcdef".charAt(i);
         return otherwise;
