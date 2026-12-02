@@ -3,6 +3,10 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.27.1
+- Nicks: block list. Prism keeps track of who you've blocked and checks your block list now and then without showing it in chat. When a nick you blocked shows up under their real name, it tells you who they were. If several change at once, it says so.
+- The app now lists Nicks under Built-in
+
 ## 0.27.0
 - Nicks: nicked players get [NICK] in tab and above their name, or their real name once found
 - Skin check (on by default): names nicks who kept their own skin, no key needed
