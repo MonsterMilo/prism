@@ -39,8 +39,11 @@ Prism.exe (Rust)                     the game (javaw.exe)
   a running game still holds.
 - **Updates** (`app/src/update.rs`): the app reads GitHub's latest release every hour (and when its window gets focus), takes
   `Prism.exe` only from this project's release downloads and checks it against `Prism.exe.sha256`.
-  The running exe is renamed to `Prism.exe.old` (Windows allows that, not overwriting), the new one
-  takes its place, and the app restarts; the next start deletes the `.old`. The agent and core are
+  Once releases are code signed, the new exe must have the same signer as the running one. The
+  running exe is renamed to `Prism.exe.old` (Windows allows that, not overwriting), the new one
+  takes its place and is started with `--updated`; the old one exits only after the new one has
+  shown its window (within 30 s), otherwise it stops it and puts itself back. The new one then
+  deletes the `.old`. The agent and core are
   inside the exe, so this updates everything. A game keeps the build it loaded (its DLL name says
   which); the app offers **Reload** (unload, then inject the new build).
 - **Plugin catalog** (`app/src/catalog.rs`): the website's plugins page is the catalog. Submitting
@@ -83,13 +86,17 @@ Prism patches a few game methods to raise its events:
 - The agent retransforms a class (JVMTI `RetransformClasses`) with its ClassFileLoadHook switched on
   only for that call. The hook passes the class's current bytes to a Java transformer, so Prism
   patches what the game is really running (a client's own patches stay).
-- The patch is ASM (bundled, moved to `prism.shadow.asm`). The added code only uses JDK classes:
-  `((Predicate) System.getProperties().get("prism.hook.<id>")).test(args)`, so the game's class
-  loader never needs to see Prism. A cancelable hook returns early when the handler says so.
+- The patch is ASM (bundled, moved to `prism.shadow.asm`). The added code is
+  `((Predicate) prism.boot.HookTable.HOOKS.get("prism.hook.<id>")).test(args)`: `HookTable` is a
+  one-field class the core writes to `cache/boot/` and the agent adds to the bootstrap class path
+  (JVMTI `AddToBootstrapClassLoaderSearch`), so every class loader sees it and the game's never
+  needs to see Prism. Where a class's loader can't see it (or the path isn't plain ASCII), that
+  class's hooks use `System.getProperties()` instead. A cancelable hook returns early when the
+  handler says so.
 - A hook can write values back: the handler changes its args array and the method continues with
   the new values (used to edit outgoing chat).
 - On unload every patched class is retransformed without the hook, which puts back the original.
-  The property is set before patching and never removed: on unload it becomes a no-op made by a
+  The handler is set before patching and never removed: on unload it becomes a no-op made by a
   JDK class, because a thread can still be inside the old patched code (JVMTI only swaps code for
   new calls). Every handler is wrapped so nothing it throws reaches the game.
 

@@ -33,7 +33,10 @@ fn main() -> eframe::Result<()> {
     if !single_instance() {
         return Ok(());
     }
-    if let Ok(exe) = std::env::current_exe() {
+    if std::env::args().any(|a| a == update::UPDATED_ARG) {
+        // the old exe waits for this window before it exits; cleaning up comes after
+        JUST_UPDATED.store(true, Ordering::SeqCst);
+    } else if let Ok(exe) = std::env::current_exe() {
         update::clean_up(exe);
     }
     let options = eframe::NativeOptions {
@@ -51,6 +54,8 @@ enum Job {
     UpdateChecked(Result<Option<update::Release>, String>),
     /// the new exe is in place (or why not)
     Updated(update::Release, Result<(), String>),
+    /// the new exe is up (this one exits), or why it didn't come up
+    HandedOver(Result<(), String>),
     Catalog(Result<Vec<catalog::Entry>, String>),
     /// plugin id, and whether its jar is in the plugins folder now
     Installed(String, Result<(), String>),
@@ -473,7 +478,13 @@ impl App {
         self.status = None;
         let tx = self.jobs_tx.clone();
         std::thread::spawn(move || {
-            let r = update::download(&rel, &exe, &progress).and_then(|new| update::swap(&exe, &new));
+            let r = update::download(&rel, &exe, &progress).and_then(|new| {
+                if let Err(e) = update::check_signer(&exe, &new) {
+                    let _ = std::fs::remove_file(&new);
+                    return Err(e);
+                }
+                update::swap(&exe, &new)
+            });
             let _ = tx.send(Job::Updated(rel, r));
         });
     }
@@ -582,6 +593,12 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if JUST_UPDATED.swap(false, Ordering::SeqCst) {
+            if let Some(exe) = self.exe.clone() {
+                update::confirm_started(&exe);
+                update::clean_up(exe);
+            }
+        }
         while let Ok(job) = self.jobs_rx.try_recv() {
             match job {
                 Job::Injected(pid, r) => {
@@ -643,20 +660,26 @@ impl eframe::App for App {
                         });
                     }
                 }
+                Job::HandedOver(Ok(())) => std::process::exit(0),
+                Job::HandedOver(Err(e)) => {
+                    // the new exe didn't come up: put the old one back and keep running
+                    let back = self.exe.as_deref().map(update::roll_back);
+                    files::app_log(&self.home, &format!("new version didn't start ({e}); rolled back: {back:?}"));
+                    single_instance();
+                    self.downloading = None;
+                    self.status = Some((format!("Update failed: the new version didn't start ({e}). Your antivirus may have blocked it."), false));
+                }
                 Job::Updated(rel, r) => match r {
                     Ok(()) => {
                         files::app_log(&self.home, &format!("updated to {}, restarting", rel.version));
                         update::save_whats_new(&self.home, &rel.version, &rel.notes);
                         if let Some(exe) = self.exe.clone() {
-                            {
-                                let e = restart(&exe);
-                                // the new exe didn't start: put the old one back and keep running
-                                let back = update::roll_back(&exe);
-                                files::app_log(&self.home, &format!("new version didn't start ({e}); rolled back: {back:?}"));
-                                single_instance();
-                                self.downloading = None;
-                                self.status = Some((format!("Update failed: the new version didn't start ({e}). Your antivirus may have blocked it."), false));
-                            }
+                            self.status = Some(("Starting the new version…".into(), true));
+                            release_instance();
+                            let tx = self.jobs_tx.clone();
+                            std::thread::spawn(move || {
+                                let _ = tx.send(Job::HandedOver(update::hand_over(&exe, update::START_TIMEOUT)));
+                            });
                         }
                     }
                     Err(e) => {
@@ -1035,13 +1058,13 @@ enum GameAction {
 }
 
 /// The single-instance mutex, closed before restarting so the new app can take it.
+/// Started by the old exe after an update: tell it once the window is up.
+static JUST_UPDATED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 #[cfg(windows)]
 static INSTANCE: std::sync::atomic::AtomicPtr<std::ffi::c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 
-/// Starts the just updated `exe` and exits this one; returns only if it couldn't be started. `exe`
-/// is the path read at start: asked now, the system may name the renamed old file instead.
-/// Starts the new exe and exits; only returns when it couldn't be started.
-fn restart(exe: &std::path::Path) -> std::io::Error {
+/// Lets go of the single-instance lock, so the new exe can take it.
+fn release_instance() {
     #[cfg(windows)]
     {
         let h = INSTANCE.swap(std::ptr::null_mut(), Ordering::SeqCst);
@@ -1049,10 +1072,6 @@ fn restart(exe: &std::path::Path) -> std::io::Error {
             unsafe { windows_sys::Win32::Foundation::CloseHandle(h) };
         }
     }
-    if let Err(e) = std::process::Command::new(exe).spawn() {
-        return e;
-    }
-    std::process::exit(0);
 }
 
 /// False when another Prism window is already open (that one is brought to the front instead).

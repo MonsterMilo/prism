@@ -85,6 +85,11 @@ tasks and game events like ticks, keys and chat run there; `onEnable`, packet an
 Packets: cancel or `replace()` them in the packet events, or use `ctx.network().send(packet)` /
 `receive(packet)` with the game's own packet classes.
 
+The game's own classes have different names on each client (MCP on Lunar, SRG members on Forge,
+obfuscated on vanilla). Give all of them and Prism picks the right one:
+`game.gameClass("net.minecraft.client.Minecraft", "ave")`,
+`game.field(owner, "thePlayer", "field_71439_g", "h")`, `game.method(owner, "getMinecraft", "func_71410_x", "A")`.
+
 See [`java/example-plugin`](java/example-plugin) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Building

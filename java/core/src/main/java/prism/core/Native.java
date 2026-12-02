@@ -13,6 +13,8 @@ public final class Native {
 
     static native int retransform0(Class<?> target, java.util.function.Function<byte[], byte[]> transformer);
 
+    static native int addToBoot0(String jar);
+
     private static volatile boolean linked = true;
 
     static void log(String line) {
@@ -41,6 +43,15 @@ public final class Native {
     public static int retransform(Class<?> target, java.util.function.Function<byte[], byte[]> transformer) {
         try {
             return retransform0(target, transformer);
+        } catch (UnsatisfiedLinkError e) {
+            return -1;
+        }
+    }
+
+    /** Adds a jar to the bootstrap class path. Returns 0, a JVMTI error code, or a negative number when the agent can't. */
+    public static int addToBoot(String jar) {
+        try {
+            return addToBoot0(jar);
         } catch (UnsatisfiedLinkError e) {
             return -1;
         }

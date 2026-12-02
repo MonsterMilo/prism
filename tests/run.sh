@@ -156,6 +156,8 @@ echo "ok  chat events (receive/send, cancel, replace), commands, aliases, usage,
 say "/gamedata"
 wait_for "$L" "data off-thread"
 grep -q "data off-thread refused" "$L" || fail "game data was read off the client thread"
+grep -q "data names mcp true true" "$L" || fail "game names API"
+grep -q "data hook props 0" "$L" || fail "hook handlers left in system properties"
 grep -q "data me Tester 00000000-0000-0000-0000-000000000001 at 1.5,64.0,-2.5 health=18.0/20.0 food=17 xp=7 slot=2 mode=SURVIVAL held=1x minecraft:stone_sword stone sword team=Red/c" "$L" || fail "wrong local player"
 grep -q "data world dim=0 time=6000 players=6" "$L" || fail "wrong world"
 grep -q "data entities Player\[Tester listed\] Player\[Alice listed\] Player\[Bob listed\] Player\[x8f2ka91 unlisted npc\] Player\[5991968j5u listed npc\] Player\[k3j9x0q2m1 listed\] ArmorStand\[§bDiamond Generator\] Item\[4x minecraft:diamond diamond\] " "$L" || fail "wrong entities"
@@ -172,7 +174,7 @@ wait_for "$O" "§9Bob §729 blocks, 6 hp"
 grep -q "x8f2ka91 §7" "$O" && fail "/nearby listed a server NPC"
 grep -q "5991968j5u §7" "$O" && fail "/nearby listed a Hypixel NPC that was in the tab list"
 grep -q "§fk3j9x0q2m1 §7" "$O" || fail "/nearby skipped a real player whose name looks random"
-echo "ok  game data: you, inventory, players, entities, blocks, items, tab list order, sidebar, client thread only, example /nearby"
+echo "ok  game data: names API, you, inventory, players, entities, blocks, items, tab list order, sidebar, client thread only, example /nearby"
 
 # settings
 C="$W/home/config"

@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.15.0";
+    public static final String VERSION = "0.16.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -58,7 +58,7 @@ public final class Prism {
             Tasks.start();
             bus = new Bus();
             GameImpl game = new GameImpl(mappings, minecraft.getClassLoader());
-            hooks = new Hooks(minecraft.getClassLoader(), mappings, CoreLog.forSource("hooks"));
+            hooks = new Hooks(minecraft.getClassLoader(), mappings, CoreLog.forSource("hooks"), dir.resolve("cache").resolve("boot"));
             Bus b = bus;
             connections = new Connections(new Connections.Poster() {
                 public <E> E post(E event) { return b.post(event); }

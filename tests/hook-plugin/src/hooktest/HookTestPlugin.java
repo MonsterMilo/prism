@@ -95,6 +95,17 @@ public class HookTestPlugin implements Plugin {
         ctx.commands().register("fail", "Always fails", call -> { throw new RuntimeException("boom"); });
         ctx.commands().register("relay", "Sends /hello raw to the server", call -> ctx.game().sendChat("/hello raw"));
         ctx.commands().register("gamedata", "Logs what the game data API sees", call -> {
+            try {   // the game's own names, the same code on every client
+                prism.api.Game g = ctx.game();
+                Class<?> mc = g.gameClass("net.minecraft.client.Minecraft", "ave");
+                Object inst = g.method(mc, "getMinecraft", "func_71410_x", "A").invoke(null);
+                Object p = g.field(mc, "thePlayer", "field_71439_g", "h").get(inst);
+                long props = System.getProperties().keySet().stream().filter(k -> String.valueOf(k).startsWith("prism.hook.")).count();
+                ctx.log().info("data hook props " + props);
+                ctx.log().info("data names " + g.mappings() + " " + (p != null) + " " + (g.gameClass("net.minecraft.client.Minecraft", null) == mc));
+            } catch (Exception e) {
+                ctx.log().error("data names failed", e);
+            }
             prism.api.game.LocalPlayer me = ctx.game().player();
             ctx.log().info("data me " + (me == null ? "null" : me.name() + " " + me.uuid() + " at " + me.x() + "," + me.y() + "," + me.z()
                     + " health=" + me.health() + "/" + me.maxHealth() + " food=" + me.food() + " xp=" + me.xpLevel()
