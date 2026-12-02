@@ -77,6 +77,10 @@ impl App {
                 }
                 ui.set_opacity(k);
                 ui.add_space((1.0 - k) * 10.0);
+                if !self.search.trim().is_empty() {
+                    self.search_page(ui, &mut clicks);
+                    return;
+                }
                 match self.page.clone() {
                     Page::Home => self.home(ui, &mut clicks),
                     Page::Prism => self.prism(ui, &mut clicks),
@@ -172,16 +176,19 @@ impl App {
             }))
             .show(ctx, |ui| {
                 self.brand(ui, clicks);
-                ui.add_space(18.0);
+                ui.add_space(14.0);
+                search_box(ui, &t, &mut self.search);
+                ui.add_space(10.0);
+                let searching = !self.search.trim().is_empty();
                 let updates = self.plugin_updates();
-                let current = self.page.clone();
+                let current = if searching { None } else { Some(self.page.clone()) };
                 let nav = |ui: &mut Ui,
                            clicks: &mut Clicks,
                            page: Page,
                            lead: Lead,
                            label: &str,
                            badge: Option<String>| {
-                    let on = current == page;
+                    let on = current.as_ref() == Some(&page);
                     if nav_item(ui, &t, on, lead, label, badge).clicked() && !on {
                         clicks.page = Some(page);
                     }
@@ -235,7 +242,7 @@ impl App {
                                 t.good
                             };
                             let page = Page::Plugin(p.file.clone());
-                            let on = self.page == page;
+                            let on = !searching && self.page == page;
                             let badge = updates
                                 .iter()
                                 .any(|(pid, _)| pid == &id)
@@ -681,6 +688,93 @@ impl App {
                     "Inject Prism into a game once and its settings show up here.",
                 );
             }),
+        });
+    }
+
+    /// Search results: pages and sources to open, then every matching setting, editable here.
+    fn search_page(&mut self, ui: &mut Ui, clicks: &mut Clicks) {
+        let t = self.theme;
+        let q = self.search.trim().to_string();
+        self.header(ui, "Search", &format!("Settings matching \u{201C}{q}\u{201D}"), |_| {});
+        let m = |texts: &[&str]| settings_ui::matches(&q, texts);
+        // pages and sources to open
+        let mut jumps: Vec<(String, Page)> = Vec::new();
+        for (label, page) in [
+            ("Home", Page::Home),
+            ("Prism", Page::Prism),
+            ("Sources and keys", Page::Sources),
+        ] {
+            if m(&[label]) {
+                jumps.push((label.to_string(), page));
+            }
+        }
+        for p in &self.plugins {
+            if m(&[&p.name, &p.description]) {
+                jumps.push((p.name.clone(), Page::Plugin(p.file.clone())));
+            }
+        }
+        for src in self.sources.iter().flatten() {
+            if m(&["Sources and keys", &src.label, &src.what, &src.host]) {
+                jumps.push((format!("Sources and keys  ·  {}", src.label), Page::Sources));
+            }
+        }
+        for (label, page) in [("Get plugins", Page::Catalog), ("Log", Page::Log)] {
+            if m(&[label]) {
+                jumps.push((label.to_string(), page));
+            }
+        }
+        jumps.truncate(6);
+        // settings: Prism's own, then each plugin that's on and loads
+        let mut groups: Vec<(String, Vec<files::SectionSchema>)> = Vec::new();
+        if let Some(secs) = self.schemas.get(files::CORE_SETTINGS) {
+            groups.push((files::CORE_SETTINGS.to_string(), settings_ui::search(&q, "Prism", secs)));
+        }
+        for p in &self.plugins {
+            let Some(id) = p.id.clone() else { continue };
+            if p.error.is_some() || self.disabled.contains(&id) {
+                continue;
+            }
+            if let Some(secs) = self.schemas.get(&id) {
+                groups.push((id, settings_ui::search(&q, &p.name, secs)));
+            }
+        }
+        groups.retain(|(_, secs)| !secs.is_empty());
+        let game_running = self.games.iter().any(|g| g.injected);
+        Self::body(ui, |ui| {
+            if jumps.is_empty() && groups.is_empty() {
+                widgets::card(ui, |ui| {
+                    widgets::empty(ui, Icon::Search, "Nothing matches", "Try another word.");
+                });
+                return;
+            }
+            if !jumps.is_empty() {
+                widgets::card(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for (label, page) in jumps {
+                        let (_, open) = widgets::row(ui, &label, "", 70.0, |ui| {
+                            Btn::ghost("Open").small().show(ui).clicked()
+                        });
+                        if open {
+                            clicks.page = Some(page);
+                        }
+                    }
+                });
+            }
+            let empty = Map::new();
+            for (id, secs) in &groups {
+                let values = self.values.get(id).unwrap_or(&empty);
+                clicks.settings.extend(settings_ui::show(
+                    ui,
+                    &mut self.edit,
+                    id,
+                    secs,
+                    values,
+                    game_running,
+                ));
+            }
+            if !groups.is_empty() {
+                saves_instantly(ui, &t);
+            }
         });
     }
 
@@ -1181,6 +1275,10 @@ impl App {
             self.start_update();
         }
         if let Some(p) = c.page {
+            if !self.search.is_empty() {
+                self.search.clear();
+                self.page_at = Instant::now();
+            }
             if p != self.page {
                 self.page = p;
                 self.page_at = Instant::now();
@@ -1300,6 +1398,50 @@ enum Lead {
 }
 
 /// A sidebar entry, filled when it's the page shown.
+/// The sidebar's search box. Ctrl+F jumps to it; Esc empties it.
+fn search_box(ui: &mut Ui, t: &Theme, text: &mut String) {
+    let id = egui::Id::new("settings-search");
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+        ui.memory_mut(|m| m.request_focus(id));
+    }
+    let focused = ui.memory(|m| m.has_focus(id));
+    if focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        text.clear();
+        ui.memory_mut(|m| m.surrender_focus(id));
+    }
+    let edge = if focused { t.accent } else { t.ctrl_border };
+    egui::Frame::none()
+        .fill(t.ctrl)
+        .stroke(theme::stroke(if focused { 1.2 } else { widgets::hairline(ui.ctx()) }, edge))
+        .rounding(10.0)
+        .inner_margin(Margin::symmetric(10.0, 7.0))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
+                let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                widgets::paint_icon(ui.painter(), r, Icon::Search, t.muted);
+                let clear = !text.is_empty();
+                let w = ui.available_width() - if clear { 22.0 } else { 0.0 };
+                ui.add(
+                    egui::TextEdit::singleline(text)
+                        .id(id)
+                        .frame(false)
+                        .margin(vec2(0.0, 0.0))
+                        .hint_text(RichText::new("Search settings").color(t.faint))
+                        .desired_width(w.max(40.0)),
+                );
+                if clear {
+                    let (r, resp) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::click());
+                    let c = if resp.hovered() { t.text } else { t.muted };
+                    widgets::paint_icon(ui.painter(), r.shrink(1.5), Icon::Close, c);
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        text.clear();
+                    }
+                }
+            });
+        });
+}
+
 fn nav_item(
     ui: &mut Ui,
     t: &Theme,

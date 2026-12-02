@@ -804,6 +804,7 @@ pub enum Icon {
     Trash,
     ArrowUp,
     Key,
+    Search,
 }
 
 pub fn paint_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
@@ -869,6 +870,10 @@ pub fn paint_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[(0.49, 0.5), (0.9, 0.5)]);
             line(&[(0.76, 0.5), (0.76, 0.68)]);
             line(&[(0.88, 0.5), (0.88, 0.64)]);
+        }
+        Icon::Search => {
+            p.circle_stroke(at(0.43, 0.43), s * 0.29, stroke);
+            line(&[(0.65, 0.65), (0.88, 0.88)]);
         }
         Icon::ArrowUp => {
             line(&[(0.5, 0.88), (0.5, 0.14)]);

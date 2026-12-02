@@ -170,6 +170,10 @@ Prism patches a few game methods to raise its events:
 - Layouts (core setting `menu.layout`): **Sidebar** (page list on the left of a centred window) or
   **Drawer** (a full-height panel on the right; every page is a row, its settings open under it, Get
   plugins from the footer). Both draw rows with the same `Menu.drawRow`.
+- Search: a box at the top of both layouts (typing anywhere in the menu starts a search). Results
+  are pages and sources to open, then each section with matching settings (page, section, label or
+  description; every word must appear), drawn with the same rows so they can be changed there. A
+  table (alert routes) shows whole. The app's sidebar has the same search (`settings_ui::search`).
 - Tests: `-Dprism.menu.debug=true` logs every clickable rectangle when the layout changes; `tests/run.sh`
   clicks them in the stand-in game.
 

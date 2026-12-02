@@ -358,6 +358,31 @@ screen_is null
 grep -q "badkey\|goodkey" "$L" && fail "a key reached the log"
 echo "ok  sources and keys: app-saved key tested, key added to requests, turned off, key typed in the menu, host fixed"
 
+# settings search: type in the box, change a setting from the results; Esc clears; typing starts a search
+PM=false; grep -q '"chat.pluginMessages": false' "$C/prism.settings.json" && PM=true
+say "/prism menu"
+screen_is prism.core.menu.PrismScreen
+click_on "search"
+flag chars "plugin mess"
+click_on "prism/chat.pluginMessages"   # shown in the results, changed there
+wait_for "$C/prism.settings.json" "\"chat.pluginMessages\": $PM"
+hit "prism/menu.theme" >/dev/null && fail "search shows settings that don't match"
+click_on "prism/chat.pluginMessages"   # back as it was
+wait_for "$C/prism.settings.json" "\"chat.pluginMessages\": $([ $PM = true ] && echo false || echo true)"
+flag key 1   # Esc clears the search, the menu stays
+for _ in $(seq 1 50); do hit "search:clear" >/dev/null || break; sleep 0.1; done
+hit "search:clear" >/dev/null && fail "Esc didn't clear the search"
+screen_is prism.core.menu.PrismScreen
+flag chars "local"   # typing with nothing focused starts a search; sources are found too
+click_on "result:prism.sources:local"
+click_on "prism.sources/local.on"   # opened Sources and keys
+wait_for "$C/prism.sources.json" '"off": \["local"\]'
+click_on "prism.sources/local.on"
+wait_for "$C/prism.sources.json" '"off": \[\]'
+flag key 1
+screen_is null
+echo "ok  settings search: results change settings, Esc clears, typing starts a search, sources found"
+
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"
 echo "ok  disconnect event"

@@ -67,6 +67,41 @@ pub fn show(
     actions
 }
 
+/// True when every word of `query` is in one of `texts` (any case).
+pub fn matches(query: &str, texts: &[&str]) -> bool {
+    let hay = texts.join(" ").to_lowercase();
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|word| hay.contains(word))
+}
+
+/// The settings of one page that match `query`, each section titled "Page · Section". A section
+/// whose name matches shows whole, and so does a table (alert routes) with any match.
+pub fn search(query: &str, page: &str, sections: &[SectionSchema]) -> Vec<SectionSchema> {
+    let mut out = Vec::new();
+    for sec in sections {
+        let mut hit: Vec<SettingSchema> = sec
+            .settings
+            .iter()
+            .filter(|st| matches(query, &[page, &sec.label, &st.label, &st.description]))
+            .cloned()
+            .collect();
+        if !sec.columns.is_empty() && (!hit.is_empty() || matches(query, &[page, &sec.label])) {
+            hit = sec.settings.clone();
+        }
+        if !hit.is_empty() {
+            out.push(SectionSchema {
+                label: format!("{page}  ·  {}", sec.label),
+                description: String::new(),
+                columns: sec.columns.clone(),
+                settings: hit,
+            });
+        }
+    }
+    out
+}
+
 /// Width of one column in a table of toggles.
 const GRID_COL: f32 = 74.0;
 
@@ -439,4 +474,77 @@ fn swatch(ui: &mut egui::Ui, c: Color32, t: &Theme) -> egui::Response {
     let edge = if t.light { Color32::from_black_alpha(22) } else { Color32::from_white_alpha(28) };
     widgets::crisp_rect(p, inner, 6.5, c, edge);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    fn st(key: &str, label: &str, description: &str) -> SettingSchema {
+        SettingSchema {
+            key: key.into(),
+            kind: Kind::Toggle,
+            label: label.into(),
+            description: description.into(),
+            default: Value::Bool(true),
+            min: 0.0,
+            max: 0.0,
+            step: 0.0,
+            decimal: false,
+            options: Vec::new(),
+            labels: Vec::new(),
+        }
+    }
+
+    fn sections() -> Vec<SectionSchema> {
+        vec![
+            SectionSchema {
+                label: "Chat".into(),
+                description: "Lines in chat".into(),
+                columns: Vec::new(),
+                settings: vec![
+                    st("chat.pluginMessages", "Plugin messages", "Shows \"Loaded\" and similar lines"),
+                    st("chat.greeting", "Greeting", ""),
+                ],
+            },
+            SectionSchema {
+                label: "Alerts".into(),
+                description: String::new(),
+                columns: vec!["Card".into(), "Chat".into()],
+                settings: vec![
+                    st("alerts.scaffold.card", "Scaffold: Card", ""),
+                    st("alerts.scaffold.chat", "Scaffold: Chat", ""),
+                ],
+            },
+        ]
+    }
+
+    #[test]
+    fn every_word_must_match() {
+        assert!(matches("plug MESS", &["Plugin messages"]));
+        assert!(matches("prism plugin", &["Prism", "Plugin messages"]));
+        assert!(!matches("plugin colour", &["Plugin messages"]));
+        assert!(matches("  ", &["anything"]));
+    }
+
+    #[test]
+    fn only_matching_settings_and_whole_tables() {
+        let r = search("greet", "Prism", &sections());
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].label, "Prism  ·  Chat");
+        assert_eq!(r[0].settings.len(), 1);
+        assert_eq!(r[0].settings[0].key, "chat.greeting");
+
+        let r = search("scaffold card", "Checks", &sections());
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].settings.len(), 2, "a table shows whole");
+        assert_eq!(r[0].columns.len(), 2);
+
+        let r = search("chat", "Prism", &sections());
+        assert_eq!(r.len(), 2, "a section's name finds all of it");
+        assert_eq!(r[0].settings.len(), 2);
+
+        assert!(search("nothing like this", "Prism", &sections()).is_empty());
+        assert_eq!(search("prism", "Prism", &sections()).len(), 2, "the page's name finds all of it");
+    }
 }

@@ -189,7 +189,8 @@ public final class Menu implements View {
         }
 
         drawSidebar(pages, wx, wy, sw, wh);
-        if (page != null) drawPage(page, wx + sw + 12, wy + 10, ww - sw - 24, wh - 20);
+        if (searching()) drawSearchPage(pages, wx + sw + 12, wy + 10, ww - sw - 24, wh - 20);
+        else if (page != null) drawPage(page, wx + sw + 12, wy + 10, ww - sw - 24, wh - 20);
         drawPalette();
     }
 
@@ -197,7 +198,8 @@ public final class Menu implements View {
         Paint.gem(x + 15, y + 19, 11, T.gem != null ? T.gem : new int[] {T.accent, T.accent, T.accent, T.accent});
         Text.draw("Prism", x + 25, y + 10, 9.5f, T.text, true);
         Text.draw("v" + model.version(), x + 25, y + 21, SMALL, T.muted, false);
-        float listTop = y + 38, listBottom = y + h - 20;
+        searchBox(x + 6, y + 34, w - 12);
+        float listTop = y + 52, listBottom = y + h - 20;
         navX = x;
         navW = w;
         navTop = listTop;
@@ -211,7 +213,7 @@ public final class Menu implements View {
                 iy += 17;
                 continue;
             }
-            boolean sel = p.id().equals(selected);
+            boolean sel = p.id().equals(selected) && !searching();
             boolean hov = hover(x + 6, iy, w - 12, 16);
             if (sel) {
                 if (T.light && T.shadow != 0) Paint.shadow(x + 6, iy, w - 12, 16, R_CTRL, 3, 0.5f, Paint.alpha(T.shadow, 0.6f));
@@ -226,7 +228,10 @@ public final class Menu implements View {
             Text.draw(Text.fit(p.title(), w - 30, BODY, sel), x + 19, iy + (16 - Text.height(BODY)) / 2, BODY,
                     sel ? T.navActiveText : (p.enabled() ? T.navText : T.muted), sel);
             String id = p.id();
-            if (iy >= listTop && iy + 16 <= listBottom) hit("page:" + id, x + 6, iy, w - 12, 16, () -> select(id));
+            if (iy >= listTop && iy + 16 <= listBottom) hit("page:" + id, x + 6, iy, w - 12, 16, () -> {
+                clearSearch();
+                select(id);
+            });
             iy += 17;
         }
         Paint.unclip();
@@ -371,6 +376,10 @@ public final class Menu implements View {
         hit("close", cx, cyy, 14, 14, this::close);
 
         float top = 34, footer = 26;
+        if (!drawerCatalog) {
+            searchBox(x, top, w);
+            top += 18;
+        }
         float bodyH = ph - top - footer;
         // footer: Get plugins (or Back from it) and Done
         float fy = ph - footer + 6, half = (w - 6) / 2;
@@ -402,6 +411,10 @@ public final class Menu implements View {
             return;
         }
 
+        if (searching()) {
+            drawResults(pages, x, top, w, bodyH, false);
+            return;
+        }
         Paint.clip(px, top, pw, bodyH);
         inBody = true;
         float y = top - scroll;
@@ -573,6 +586,196 @@ public final class Menu implements View {
         bodyBottom = start + bodyH;
         bodyX = x;
         bodyW = w;
+    }
+
+    // ------------------------------------------------------------------ settings search
+
+    /** What's typed in the search box; results show while it isn't empty. */
+    private final StringBuilder search = new StringBuilder();
+    private boolean searchFocused;
+    private static final String SEARCH_ID = "search";
+
+    private boolean searching() { return search.toString().trim().length() > 0; }
+
+    private void clearSearch() {
+        if (search.length() > 0) scroll = 0;
+        search.setLength(0);
+        searchFocused = false;
+    }
+
+    private void searchBox(float x, float y, float w) {
+        float h = 13;
+        boolean hov = hover(x, y, w, h);
+        Paint.round(x, y, w, h, R_CTRL, hov && !searchFocused ? T.ctrlHover : T.ctrl);
+        int edge = searchFocused ? T.accent : T.ctrlBorder != 0 ? T.ctrlBorder : T.track;
+        Paint.ring(x, y, w, h, R_CTRL, searchFocused ? 0.75f : Math.max(Paint.pixel, 0.5f), edge);
+        // a small magnifying glass
+        float gx = x + 7, gy = y + h / 2 - 0.5f;
+        Paint.ring(gx - 2.4f, gy - 2.4f, 4.8f, 4.8f, 2.4f, 0.8f, T.muted);
+        Paint.round(gx + 1.6f, gy + 1.7f, 2.2f, 0.9f, 0.45f, T.muted);
+        String text = search.toString();
+        float tx = x + 13;
+        if (text.isEmpty()) {
+            Text.draw(Text.fit(searchFocused ? "Type to search" : "Search settings", w - 18, SMALL + 0.6f, false), tx, y + (h - Text.height(SMALL + 0.6f)) / 2,
+                    SMALL + 0.6f, T.faint, false);
+        } else {
+            float tw = Text.draw(Text.tail(text, w - 30, SMALL + 0.6f, false), tx, y + (h - Text.height(SMALL + 0.6f)) / 2, SMALL + 0.6f, T.text, false);
+            if (searchFocused && (System.nanoTime() / 500_000_000L) % 2 == 0) Paint.rect(tx + tw + 0.5f, y + 3, Math.max(Paint.pixel, 0.6f), 7, T.text);
+            // clear
+            float cx = x + w - 11;
+            Text.draw("\u00D7", cx + (9 - Text.width("\u00D7", BODY, true)) / 2, y + (h - Text.height(BODY)) / 2, BODY, T.muted, true);
+            hit(SEARCH_ID + ":clear", cx, y, 9, h, this::clearSearch);
+        }
+        hit(SEARCH_ID, x, y, w - (text.isEmpty() ? 0 : 12), h, () -> {
+            commitText();
+            searchFocused = true;
+        });
+    }
+
+    /** True when every word of the search is in one of `texts`. */
+    private boolean matches(String... texts) {
+        StringBuilder all = new StringBuilder();
+        for (String t : texts) if (t != null) all.append(' ').append(t.toLowerCase(Locale.ROOT));
+        String hay = all.toString();
+        for (String word : search.toString().toLowerCase(Locale.ROOT).trim().split("\\s+")) {
+            if (!word.isEmpty() && !hay.contains(word)) return false;
+        }
+        return true;
+    }
+
+    /** One group of results: a page's section (its matching settings), or pages and sources to open. */
+    private static final class Group {
+        final MenuModel.Page page;
+        final String id, title;
+        final Section section;   // null: a "go to" row
+        final List<Setting<?>> items;
+
+        Group(MenuModel.Page page, String id, String title, Section section, List<Setting<?>> items) {
+            this.page = page;
+            this.id = id;
+            this.title = title;
+            this.section = section;
+            this.items = items;
+        }
+    }
+
+    private List<Group> results(List<MenuModel.Page> pages) {
+        List<Group> out = new ArrayList<>();
+        List<Group> jumps = new ArrayList<>();
+        for (MenuModel.Page p : pages) {
+            if (matches(p.title(), p.subtitle())) jumps.add(new Group(p, "result:" + p.id(), p.title(), null, null));
+            List<MenuModel.SourceRow> rows = p.sources();
+            if (rows != null) {
+                for (MenuModel.SourceRow r : rows) {
+                    if (matches(p.title(), r.label, r.what, r.host)) jumps.add(new Group(p, "result:" + p.id() + ":" + r.id, p.title() + "  \u00B7  " + r.label, null, null));
+                }
+            }
+            Settings settings = p.settings();
+            if (settings == null || !p.enabled() || p.error() != null) continue;
+            for (Section sec : settings.sections()) {
+                List<Setting<?>> all = new ArrayList<>(), hit = new ArrayList<>();
+                for (Setting<?> st : settings.all()) if (st.key().startsWith(sec.key() + ".")) all.add(st);
+                boolean grid = !sec.columns().isEmpty();
+                for (Setting<?> st : all) {
+                    if (matches(p.title(), sec.label(), st.label(), st.description())) hit.add(st);
+                }
+                if (grid && (!hit.isEmpty() || matches(p.title(), sec.label()))) hit = all;   // a table shows whole
+                if (!hit.isEmpty()) out.add(new Group(p, null, p.title() + "  \u00B7  " + sec.label(), sec, hit));
+            }
+        }
+        out.addAll(0, jumps.size() > 6 ? jumps.subList(0, 6) : jumps);
+        return out;
+    }
+
+    /** The sidebar layout's results: a title, then the results. */
+    private void drawSearchPage(List<MenuModel.Page> pages, float x, float y, float w, float h) {
+        Text.draw("Search", x, y, TITLE, T.text, true);
+        float sub = y + Text.height(TITLE) + 1;
+        Text.draw(Text.fit("Settings matching \u201C" + search.toString().trim() + "\u201D", w - 40, SMALL + 0.6f, false), x, sub, SMALL + 0.6f, T.muted, false);
+        float top = sub + Text.height(SMALL) + 8;
+        drawResults(pages, x, top, w, h - (top - y) - 4, true);
+    }
+
+    private void drawResults(List<MenuModel.Page> pages, float x, float top, float w, float bodyH, boolean boxed) {
+        List<Group> groups = results(pages);
+        if (groups.isEmpty()) {
+            Text.draw(Text.fit("Nothing matches \u201C" + search.toString().trim() + "\u201D.", w - 8, BODY, false), x + (boxed ? 0 : 8), top + 4, BODY, T.muted, false);
+            bodyTop = top;
+            bodyBottom = top + bodyH;
+            bodyX = x;
+            bodyW = w;
+            maxScroll = 0;
+            return;
+        }
+        Paint.clip(x - 2, top, w + 4, bodyH);
+        inBody = true;
+        float cy = top - scroll;
+        boolean jumping = true;
+        for (Group g : groups) {
+            if (g.section == null) {   // a page or source to open
+                float rh = 17;
+                if (cy + rh > top && cy < top + bodyH) {
+                    boolean hov = hover(x + 3, cy, w - 6, rh) && mouseY >= top && mouseY < top + bodyH;
+                    if (hov) Paint.round(x + 3, cy, w - 6, rh, R_CTRL, T.rowHover);
+                    Text.draw(Text.fit(g.title, w - 60, BODY, false), x + 8, cy + (rh - Text.height(BODY)) / 2, BODY, T.text, false);
+                    String go = "Open";
+                    Text.draw(go, x + w - 8 - Text.width(go, SMALL + 0.6f, true), cy + (rh - Text.height(SMALL + 0.6f)) / 2, SMALL + 0.6f, T.accent, true);
+                    String id = g.page.id();
+                    hit(g.id, x + 3, cy, w - 6, rh, () -> openFromSearch(id));
+                }
+                cy += rh;
+                continue;
+            }
+            if (jumping) {
+                jumping = false;
+                if (cy > top - scroll) cy += 4;
+            }
+            float headH = 12;
+            float listH = !g.section.columns().isEmpty() ? gridHeight(g.section.columns(), g.items) : 0;
+            if (listH == 0) for (Setting<?> st : g.items) listH += rowHeight(st);
+            float cardH = headH + 4 + listH;
+            if (cy + cardH > top && cy < top + bodyH) {
+                if (boxed) {
+                    if (T.light && T.shadow != 0) Paint.shadow(x, cy, w, cardH, R_CARD, 4, 1, Paint.alpha(T.shadow, 0.35f));
+                    Paint.round(x, cy, w, cardH, R_CARD, T.card);
+                    if (T.cardBorder != 0) Paint.ring(x, cy, w, cardH, R_CARD, Math.max(Paint.pixel, 0.5f), T.cardBorder);
+                }
+                Text.draw(Text.fit(g.title.toUpperCase(Locale.ROOT), w - 16, SMALL, true), x + 8, cy + 6.5f, SMALL, T.section, true);
+                float ry = cy + headH + 2;
+                if (!g.section.columns().isEmpty()) drawGrid(g.page, g.section.columns(), g.items, x, ry, w, top, bodyH);
+                else for (Setting<?> st : g.items) {
+                    float rh = rowHeight(st);
+                    drawRow(g.page, st, x, ry, w, rh, ry + rh > top && ry < top + bodyH, top, bodyH);
+                    ry += rh;
+                }
+            }
+            cy += cardH + (boxed ? 6 : 2);
+        }
+        Paint.unclip();
+        inBody = false;
+        maxScroll = Math.max(0, (cy + scroll) - top - 6 - bodyH);
+        scroll = clamp(scroll, 0, maxScroll);
+        if (maxScroll > 0) {
+            float barH = Math.max(14, bodyH * bodyH / (bodyH + maxScroll));
+            float barY = top + (bodyH - barH) * (scroll / maxScroll);
+            Paint.round(x + w + 3, barY, 2, barH, 1, T.light ? 0x40000000 : 0x66FFFFFF);
+        }
+        bodyTop = top;
+        bodyBottom = top + bodyH;
+        bodyX = x;
+        bodyW = w;
+    }
+
+    private void openFromSearch(String pageId) {
+        clearSearch();
+        if ("Drawer".equals(model.layout())) {
+            if (MenuModel.CATALOG.equals(pageId)) drawerCatalog = true;
+            else expanded = pageId;
+            selected = pageId;
+            scroll = 0;
+        } else {
+            select(pageId);
+        }
     }
 
     // ------------------------------------------------------------------ sources and keys
@@ -1009,6 +1212,7 @@ public final class Menu implements View {
             if (!h.contains(x, y)) continue;
             if (h.body && (y < bodyTop || y >= bodyBottom)) continue;   // scrolled out of view
             if (!(h.id.equals(focused))) commitText();
+            if (!h.id.startsWith(SEARCH_ID)) searchFocused = false;
             if (!h.id.startsWith(String.valueOf(colorOpen))) colorOpen = null;
             if (button == 1) {
                 Runnable back = prevChoice.get(h.id);
@@ -1059,6 +1263,23 @@ public final class Menu implements View {
             s.set(key == 14 || key == 211 ? 0 : key);   // Backspace / Delete: no key
             return;
         }
+        if (searchFocused) {
+            if (key == 1) {                              // Escape: clear the search
+                clearSearch();
+            } else if (key == 28 || key == 156 || key == 15) {
+                searchFocused = false;
+            } else if (c == 22 || (key == 47 && ctrlDown())) {
+                for (char ch : clipboard().toCharArray()) if (ch >= 32 && ch != 127 && search.length() < 60) search.append(ch);
+                scroll = 0;
+            } else if (key == 14) {
+                if (search.length() > 0) search.setLength(search.length() - 1);
+                scroll = 0;
+            } else if (c >= 32 && c != 127 && search.length() < 60) {
+                search.append(c);
+                scroll = 0;
+            }
+            return;
+        }
         if (focused != null) {
             if (key == 1) {                              // Escape: undo the edit
                 focused = null;
@@ -1079,8 +1300,19 @@ public final class Menu implements View {
             }
             return;
         }
+        if (key == 1 && searching()) {                  // Escape: the search first, then the menu
+            clearSearch();
+            return;
+        }
         if (key == 1 || (key != 0 && key == model.menuKey())) {
             close();
+            return;
+        }
+        if (c > 32 && c != 127 && !Character.isISOControl(c)) {   // typing anywhere starts a search
+            commitText();
+            searchFocused = true;
+            search.append(c);
+            scroll = 0;
             return;
         }
         if ((key == 200 || key == 208) && "Drawer".equals(model.layout())) {
