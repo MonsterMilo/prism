@@ -56,16 +56,18 @@ pub fn from_egui(key: Key) -> Option<u32> {
     })
 }
 
-/// Shift, Ctrl and Alt aren't egui keys: read them from Windows, telling left from right.
+/// Shift, Ctrl and Alt aren't egui keys: read them from Windows, telling left from right. Only
+/// asked while the app's window has focus and a key setting waits for a key; GetKeyState only sees
+/// keys typed into this app.
 #[cfg(windows)]
 pub fn modifier_down() -> Option<u32> {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
     // (virtual key, LWJGL code)
     const MODS: [(i32, u32); 6] = [
         (0xA0, 42), (0xA1, 54), (0xA2, 29), (0xA3, 157), (0xA4, 56), (0xA5, 184),
     ];
     MODS.iter()
-        .find(|(vk, _)| unsafe { GetAsyncKeyState(*vk) } as u16 & 0x8000 != 0)
+        .find(|(vk, _)| unsafe { GetKeyState(*vk) } as u16 & 0x8000 != 0)
         .map(|(_, c)| *c)
 }
 

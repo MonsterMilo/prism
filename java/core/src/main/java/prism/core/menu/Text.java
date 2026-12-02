@@ -173,16 +173,47 @@ final class Text {
     /** Line height in GUI units. */
     static float height(float size) { return atlas(size, false).height / Paint.scale; }
 
-    /** Cuts the text to fit, adding "..." if it had to. */
+    /** Cuts the text to fit, adding "..." if it had to. Linear in the text's length. */
     static String fit(String s, float maxWidth, float size, boolean bold) {
         s = plain(s);
         if (width(s, size, bold) <= maxWidth) return s;
         String dots = "...";
-        for (int end = s.length() - 1; end > 0; end--) {
-            String t = s.substring(0, end) + dots;
-            if (width(t, size, bold) <= maxWidth) return t;
+        Atlas a = atlas(size, bold);
+        float room = (maxWidth - width(dots, size, bold)) * Paint.scale;
+        float w = 0;
+        int end = 0;
+        while (end < s.length()) {
+            char c = s.charAt(end);
+            if (c == '§' && end + 1 < s.length()) {   // colour code: no width, never split
+                end += 2;
+                continue;
+            }
+            float cw = advance(a, c);
+            if (w + cw > room) break;
+            w += cw;
+            end++;
         }
-        return dots;
+        return end == 0 ? dots : s.substring(0, end) + dots;
+    }
+
+    /** The end of the text that fits in maxWidth (a text field scrolled to its end). Linear. */
+    static String tail(String s, float maxWidth, float size, boolean bold) {
+        s = plain(s);
+        Atlas a = atlas(size, bold);
+        float room = maxWidth * Paint.scale;
+        float w = 0;
+        int start = s.length();
+        while (start > 0) {
+            float cw = advance(a, s.charAt(start - 1));
+            if (w + cw > room) break;
+            w += cw;
+            start--;
+        }
+        return s.substring(start);
+    }
+
+    private static float advance(Atlas a, char c) {
+        return c <= LAST && a.gw[c] > 0 ? a.advance[c] : a.advance['?'];
     }
 
     /** Draws with the top of the line at y. Returns the width drawn (GUI units). */

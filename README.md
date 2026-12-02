@@ -11,7 +11,7 @@ An open-source plugin platform for Minecraft 1.8.9. Prism loads into a running g
 ## Using it
 
 1. Download `Prism.exe` from the latest [release](https://github.com/MonsterMilo/prism/releases/latest).
-   Keep it in a folder you own (Downloads is fine): the app updates itself there.
+   Keep it in its own folder, like `Prism` in your user folder: the app updates itself there.
 2. Start Minecraft 1.8.9 (Lunar Client, Forge or vanilla) and run `Prism.exe`.
 3. Prism injects on its own (or press **Inject**). You'll see `[Prism] Loaded` in chat.
 4. Drop plugin `.jar` files into the plugins folder (**Open folder** in the app).

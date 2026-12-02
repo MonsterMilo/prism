@@ -3,6 +3,16 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.15.0
+- Safer and steadier after an outside code review
+- Updates retry if the file is busy, and go back to the old version if the new one won't start
+- A plugin update must come from the same GitHub repo it was first installed from
+- Plugin names, versions and descriptions have length limits
+- The app has an icon and version details, and loads Windows DLLs only from System32
+- Closing the game saves settings and stops plugins without hanging
+- Long plugin lists in the menu sidebar scroll
+- Two games share the Prism folder safely (logs, cache and settings)
+
 ## 0.14.1
 - Two games running Prism at once (say Lunar and vanilla) no longer stop each other's plugins from loading
 

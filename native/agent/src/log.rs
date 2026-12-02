@@ -7,14 +7,21 @@ use std::sync::Mutex;
 
 static FILE: Mutex<Option<File>> = Mutex::new(None);
 
+/// Appends, so two games (or an inject after an unload) keep each other's lines; starts over past 1 MB.
 pub fn open(logs_dir: &Path) {
     let _ = std::fs::create_dir_all(logs_dir);
-    let f = OpenOptions::new()
+    let path = logs_dir.join("agent.log");
+    let big = std::fs::metadata(&path).map(|m| m.len() > 1 << 20).unwrap_or(false);
+    let mut f = OpenOptions::new()
         .create(true)
+        .append(!big)
         .write(true)
-        .truncate(true)
-        .open(logs_dir.join("agent.log"))
+        .truncate(big)
+        .open(path)
         .ok();
+    if let Some(f) = f.as_mut() {
+        let _ = f.write_all(b"\n---\n");
+    }
     *FILE.lock().unwrap_or_else(|e| e.into_inner()) = f;
 }
 

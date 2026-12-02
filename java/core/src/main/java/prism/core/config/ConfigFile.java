@@ -51,7 +51,8 @@ public final class ConfigFile {
         String text = Json.write(data);
         if (text.equals(known)) return;
         Files.createDirectories(path.getParent());
-        Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
+        // a name of its own: two games (or a game and the app) may save the same file at once
+        Path tmp = path.resolveSibling(path.getFileName() + "." + Long.toHexString(System.nanoTime() ^ Thread.currentThread().getId() << 48) + ".tmp");
         Files.write(tmp, text.getBytes(StandardCharsets.UTF_8));
         try {
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);

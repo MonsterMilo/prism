@@ -208,7 +208,7 @@ fn control(
                         }
                     }
                 });
-                if got.is_none() {
+                if got.is_none() && ui.input(|i| i.focused) {
                     got = keys::modifier_down().map(Some);
                 }
                 let b = ui.add(egui::Button::new(RichText::new("Press a key...").color(ACCENT)).fill(ACCENT.linear_multiply(0.2)));

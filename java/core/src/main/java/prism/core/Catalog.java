@@ -36,12 +36,13 @@ final class Catalog {
     private static final long MAX_JAR = 20L << 20;
 
     static final class Entry {
-        final String id, name, author, description, category, version, prism, page, jarUrl, sha256;
+        final String id, name, author, description, category, version, prism, page, repo, jarUrl, sha256;
         final long size;
 
         Entry(String id, String name, String author, String description, String category, String version,
-              String prism, String page, String jarUrl, long size, String sha256) {
+              String prism, String page, String repo, String jarUrl, long size, String sha256) {
             this.id = id;
+            this.repo = repo;
             this.name = name;
             this.author = author;
             this.description = description;
@@ -93,10 +94,18 @@ final class Catalog {
     boolean loading() { return loading; }
     boolean installing(String id) { return installing.contains(id); }
     String failed(String id) { return failed.get(id); }
+    /** By id; by name only when no id matches and exactly one plugin has that name. */
     Entry find(String id) {
         List<Entry> list = entries;
-        if (list != null) for (Entry e : list) if (e.id.equalsIgnoreCase(id) || e.name.equalsIgnoreCase(id)) return e;
-        return null;
+        if (list == null) return null;
+        for (Entry e : list) if (e.id.equalsIgnoreCase(id)) return e;
+        Entry named = null;
+        for (Entry e : list) {
+            if (!e.name.equalsIgnoreCase(id)) continue;
+            if (named != null) return null;
+            named = e;
+        }
+        return named;
     }
     String justInstalled(String id) { return installed.get(id); }
 
@@ -162,20 +171,67 @@ final class Catalog {
     }
 
     void installNow(Entry e, String existingFile) throws IOException {
+        Path sourcesFile = pluginsDir.resolveSibling("config").resolve("plugin-sources.txt");
+        Map<String, String> sources = readSources(sourcesFile);
+        // an update must come from the GitHub project the plugin was first installed from, whatever
+        // the website says now (the app checks the same, see catalog.rs)
+        String was = sources.get(e.id);
+        if (existingFile != null && was != null && !was.equals(e.repo)) {
+            throw new IOException("this update comes from another GitHub project (" + e.repo + ") than the one you installed ("
+                    + was + "); remove the plugin first to switch");
+        }
         byte[] jar = get(e.jarUrl, MAX_JAR, 30_000);
         if (jar.length != e.size) throw new IOException("the download is incomplete");
         if (!sha256(jar).equals(e.sha256)) throw new IOException("the download doesn't match the approved release");
-        if (!e.id.equals(jarId(jar))) throw new IOException("the download isn't the plugin it says");
         String name = existingFile != null && existingFile.endsWith(".jar") && !existingFile.contains("/")
                 && !existingFile.contains("\\") && !existingFile.contains("..") ? existingFile : e.id + ".jar";
         Files.createDirectories(pluginsDir);
         Path tmp = pluginsDir.resolve(name + ".download");
         Files.write(tmp, jar);
         try {
+            // the id is read from the saved file exactly the way the loader will read it
+            String id;
+            try {
+                id = PluginManager.readProperties(tmp, name).getProperty("id");
+            } catch (IOException x) {
+                id = null;
+            }
+            if (!e.id.equals(id)) throw new IOException("the download isn't the plugin it says");
             Files.move(tmp, pluginsDir.resolve(name), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException x) {
             Files.deleteIfExists(tmp);
             throw x;
+        }
+        sources.put(e.id, e.repo);
+        writeSources(sourcesFile, sources);
+    }
+
+    /** config/plugin-sources.txt: "id=owner/repo" for each plugin installed from the website (shared with the app). */
+    static Map<String, String> readSources(Path file) {
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        try {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                int eq = line.indexOf('=');
+                if (eq <= 0) continue;
+                String id = line.substring(0, eq).trim(), repo = line.substring(eq + 1).trim().toLowerCase(Locale.ROOT);
+                if (PluginManager.validId(id) && !repo.isEmpty()) out.put(id, repo);
+            }
+        } catch (IOException ignored) {
+            // none yet
+        }
+        return out;
+    }
+
+    private void writeSources(Path file, Map<String, String> sources) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> s : sources.entrySet()) sb.append(s.getKey()).append('=').append(s.getValue()).append('\n');
+        try {
+            Files.createDirectories(file.getParent());
+            Path tmp = file.resolveSibling(file.getFileName() + "." + Long.toHexString(System.nanoTime()) + ".tmp");
+            Files.write(tmp, sb.toString().getBytes(StandardCharsets.UTF_8));
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException x) {
+            log.warn("can't save " + file.getFileName() + ": " + x.getMessage());
         }
     }
 
@@ -195,47 +251,22 @@ final class Catalog {
             String sha = str(jar.get("sha256")).toLowerCase(Locale.ROOT);
             long size = jar.get("size") instanceof Number ? ((Number) jar.get("size")).longValue() : 0;
             String allowed = (downloads + repo + "/releases/download/").toLowerCase(Locale.ROOT);
-            boolean ok = id.matches("[a-z0-9][a-z0-9_-]*") && !repo.isEmpty() && !repo.contains("..")
+            boolean ok = PluginManager.validId(id) && !repo.isEmpty() && !repo.contains("..")
                     && jarUrl.toLowerCase(Locale.ROOT).startsWith(allowed) && !jarUrl.contains("..")
                     && sha.matches("[0-9a-f]{64}") && size > 0 && size <= MAX_JAR;
             if (!ok) continue;
             String name = str(p.get("name"));
             String prism = str(p.get("prism"));
-            out.add(new Entry(id, name.isEmpty() ? id : name, str(p.get("author")), str(p.get("description")),
-                    str(p.get("category")), str(p.get("version")), prism.isEmpty() ? null : prism, str(p.get("page")),
-                    jarUrl, size, sha));
+            out.add(new Entry(id, PluginManager.cap(name.isEmpty() ? id : name, 60), PluginManager.cap(str(p.get("author")), 40),
+                    PluginManager.cap(str(p.get("description")), 300), PluginManager.cap(str(p.get("category")), 30),
+                    PluginManager.cap(str(p.get("version")), 40), prism.isEmpty() ? null : prism, str(p.get("page")),
+                    repo.toLowerCase(Locale.ROOT), jarUrl, size, sha));
         }
         out.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
         return out;
     }
 
-    /** "1.10.0" vs "1.9.2" like Comparator; 0 when either isn't made of numbers. */
-    static int compare(String a, String b) {
-        String[] x = a.trim().split("\\."), y = b.trim().split("\\.");
-        try {
-            for (int i = 0; i < Math.max(x.length, y.length); i++) {
-                long d = (i < x.length ? Long.parseLong(x[i]) : 0) - (i < y.length ? Long.parseLong(y[i]) : 0);
-                if (d != 0) return d > 0 ? 1 : -1;
-            }
-        } catch (NumberFormatException e) {
-            return 0;
-        }
-        return 0;
-    }
-
-    /** The id in a jar's plugin.properties, or null. */
-    static String jarId(byte[] jar) throws IOException {
-        try (ZipInputStream in = new ZipInputStream(new java.io.ByteArrayInputStream(jar))) {
-            for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
-                if (e.getName().equals("plugin.properties")) {
-                    Properties p = new Properties();
-                    p.load(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
-                    return p.getProperty("id");
-                }
-            }
-        }
-        return null;
-    }
+    static int compare(String a, String b) { return Versions.compare(a, b); }
 
     static String sha256(byte[] data) {
         try {

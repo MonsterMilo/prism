@@ -8,6 +8,7 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, BOOL, HANDLE, HMODULE, HWND, LPARAM, TRUE, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::WriteProcessMemory;
+use windows_sys::Win32::System::SystemInformation::{IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_UNKNOWN};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
 use windows_sys::Win32::System::Memory::{
     VirtualAllocEx, VirtualFreeEx, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE,
@@ -16,7 +17,7 @@ use windows_sys::Win32::System::ProcessStatus::{
     EnumProcessModulesEx, GetModuleBaseNameW, LIST_MODULES_ALL,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateRemoteThread, IsWow64Process, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
+    CreateRemoteThread, IsWow64Process, IsWow64Process2, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
     PROCESS_CREATE_THREAD, PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
@@ -88,28 +89,48 @@ fn exe_path(pid: u32) -> Option<String> {
     (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
 }
 
-/// True for a 32-bit process on 64-bit Windows: the 64-bit agent can't load there.
-fn is_32_bit(pid: u32) -> bool {
-    let Some(p) = open(pid, PROCESS_QUERY_INFORMATION) else {
-        return false;
+/// True unless the process is a native x64 process: the x64 agent can't load into a 32-bit game
+/// (WOW64) or an ARM64 one (Windows on ARM).
+fn not_x64(pid: u32) -> bool {
+    let Some(p) = open(pid, PROCESS_QUERY_LIMITED_INFORMATION) else {
+        return true;
     };
-    let mut wow64: BOOL = 0;
-    unsafe { IsWow64Process(p.0, &mut wow64) != 0 && wow64 != 0 }
+    let mut process: u16 = 0;
+    let mut native: u16 = 0;
+    if unsafe { IsWow64Process2(p.0, &mut process, &mut native) } == 0 {
+        // Windows 10 before 1709: no IsWow64Process2, and no ARM64 either
+        let mut wow64: BOOL = 0;
+        return unsafe { IsWow64Process(p.0, &mut wow64) != 0 && wow64 != 0 };
+    }
+    // process is IMAGE_FILE_MACHINE_UNKNOWN unless it runs under WOW64
+    process != IMAGE_FILE_MACHINE_UNKNOWN || native != IMAGE_FILE_MACHINE_AMD64
+}
+
+/// Java's own launchers: Minecraft clients run in java.exe or javaw.exe. Checked from the program's
+/// path (limited access) before a process's modules are read, so other programs are never opened
+/// for reading, and a Java IDE (which hosts its JVM in its own exe) is never offered.
+fn is_java(exe: &str) -> bool {
+    let name = exe.rsplit(['\\', '/']).next().unwrap_or(exe).to_ascii_lowercase();
+    name == "java.exe" || name == "javaw.exe"
 }
 
 fn has_agent(mods: &[String]) -> bool {
     mods.iter().any(|m| m.starts_with("prism_agent"))
 }
 
-/// Every 64-bit process with a visible window that has a JVM loaded (Minecraft Java clients).
+/// Every x64 java/javaw process with a visible window and a JVM loaded (Minecraft Java clients).
 pub fn list_games() -> Vec<GameProcess> {
     let mut windows: HashMap<u32, String> = HashMap::new();
     unsafe { EnumWindows(Some(collect_window), &mut windows as *mut _ as LPARAM) };
     let mut games: Vec<GameProcess> = windows
         .into_iter()
         .filter_map(|(pid, title)| {
+            let exe = exe_path(pid)?;
+            if !is_java(&exe) {
+                return None;
+            }
             let mods = modules(pid);
-            if !mods.iter().any(|m| m == "jvm.dll") || is_32_bit(pid) {
+            if !mods.iter().any(|m| m == "jvm.dll") || not_x64(pid) {
                 return None;
             }
             let injected = has_agent(&mods);
@@ -119,7 +140,7 @@ pub fn list_games() -> Vec<GameProcess> {
                 title,
                 injected,
                 build,
-                exe: exe_path(pid),
+                exe: Some(exe),
             })
         })
         .collect();
@@ -130,11 +151,20 @@ pub fn list_games() -> Vec<GameProcess> {
 /// Loads `dll` into process `pid`. Refuses when Prism is already loaded there (loading it twice
 /// would leave a DLL nothing can unload) and for 32-bit games.
 pub fn inject(pid: u32, dll: &Path) -> Result<(), String> {
-    if has_agent(&modules(pid)) {
+    // checked again here: the pid comes from a list a few seconds old, and a game that closed since
+    // could have handed its pid to another program
+    if !exe_path(pid).is_some_and(|e| is_java(&e)) {
+        return Err("that game isn't running any more".into());
+    }
+    let mods = modules(pid);
+    if !mods.iter().any(|m| m == "jvm.dll") {
+        return Err("that game isn't running any more".into());
+    }
+    if has_agent(&mods) {
         return Err("Prism is already loaded in this game".into());
     }
-    if is_32_bit(pid) {
-        return Err("this game runs on 32-bit Java; Prism needs 64-bit Java".into());
+    if not_x64(pid) {
+        return Err("this game doesn't run on 64-bit (x64) Java, which Prism needs".into());
     }
     let wide: Vec<u16> = dll
         .as_os_str()
@@ -211,9 +241,7 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), String> {
                 VirtualFreeEx(p.0, mem, 0, MEM_RELEASE);
                 Err(m)
             }
-            Err(StillLoading) => {
-                Err("the game is still loading Prism; check again in a moment".to_string())
-            }
+            Err(StillLoading) => Err(crate::STILL_LOADING.to_string()),
         }
     }
 }
