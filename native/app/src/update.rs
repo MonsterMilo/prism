@@ -64,6 +64,11 @@ fn agent() -> ureq::Agent {
     agent_waiting(Duration::from_secs(30))
 }
 
+/// A debug build pointed at a local test server (PRISM_UPDATE_API / PRISM_CATALOG). Never in a release.
+fn local_test_server() -> bool {
+    cfg!(debug_assertions) && (std::env::var_os("PRISM_UPDATE_API").is_some() || std::env::var_os("PRISM_CATALOG").is_some())
+}
+
 /// An HTTPS client that waits up to `wait` for each read (the website's backend can take most of
 /// a minute to wake up).
 pub(crate) fn agent_waiting(wait: Duration) -> ureq::Agent {
@@ -73,8 +78,9 @@ pub(crate) fn agent_waiting(wait: Duration) -> ureq::Agent {
         .build();
     ureq::Agent::config_builder()
         .user_agent(format!("Prism/{}", env!("CARGO_PKG_VERSION")))
-        // https only, so no redirect can go to plain http (the tests serve over http locally)
-        .https_only(!cfg!(test))
+        // https only, so no redirect can go to plain http (the tests serve over http locally, and
+        // so may a debug build pointed at a local server)
+        .https_only(!cfg!(test) && !local_test_server())
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_per_read(Some(wait))
         .tls_config(tls)

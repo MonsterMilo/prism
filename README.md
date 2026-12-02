@@ -23,15 +23,20 @@ one-click plugin installs and updates that install themselves.
    Plugins reload by themselves when a jar changes.
 5. Press **Right Ctrl** in game (or type `/prism`) to open the menu (a window, or a drawer on the right: Prism → Layout): switch plugins on or off and
    change their settings. Pick the menu's colours under **Prism → Theme** (Frost, Classic, Neon,
-   Midnight, Cozy or Mono). The app can do the same, even while the game is closed. Commands work too:
+   Midnight, Cozy or Mono). The app can do the same, even while the game is closed, and uses the same theme. Commands work too:
    `/prism plugins`, `/prism off <plugin>`, `/prism settings <plugin>`, `/prism set <plugin> <setting> <value>`.
 
 The app checks for new versions every hour (click the version to check now) and shows **Update** when one is out; one click installs it and
 restarts the app. A game still running the older Prism shows **Reload**.
 
-Plugins → **Browse** lists the plugins approved on the [website](https://monstermilo.github.io/bedwars-frontend/plugins.html):
+**Get plugins** in the app lists the plugins approved on the [website](https://monstermilo.github.io/bedwars-frontend/plugins.html):
 install, update or remove them in one click. Each download must match the jar approved there. In game,
 **Get plugins** in the menu (or `/prism browse`, `/prism install <plugin>`) does the same.
+
+<p>
+  <img src="docs/images/app.png" width="49%" alt="The Prism app: games and app settings">
+  <img src="docs/images/app-plugin.png" width="49%" alt="A plugin's page in the app">
+</p>
 
 Everything lives in `%APPDATA%\Prism`: `plugins\`, `config\` (settings), `data\`, `logs\prism.log`.
 

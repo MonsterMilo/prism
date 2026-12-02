@@ -3,16 +3,23 @@
 
 use crate::files::{self, Kind, SectionSchema, SettingSchema};
 use crate::keys;
+use crate::theme::{self, Theme};
+use crate::widgets::{self, Btn, Icon};
 use eframe::egui::{self, Color32, RichText};
 use serde_json::{Map, Value};
 
-pub const ACCENT: Color32 = Color32::from_rgb(0xb3, 0x7d, 0xff);
-pub const MUTED: Color32 = Color32::from_rgb(0x9a, 0x94, 0xa8);
-
 /// What the player did, applied after drawing.
 pub enum Action {
-    Save { id: String, key: String, value: Value },
-    Press { id: String, key: String, label: String },
+    Save {
+        id: String,
+        key: String,
+        value: Value,
+    },
+    Press {
+        id: String,
+        key: String,
+        label: String,
+    },
 }
 
 /// Edits in progress (kept between frames).
@@ -28,31 +35,7 @@ pub struct EditState {
     picking: Option<(String, String, u32)>,
 }
 
-/// An on/off switch.
-pub fn switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
-    let size = ui.spacing().interact_size.y * egui::vec2(1.8, 0.9);
-    let (rect, mut resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    if resp.clicked() {
-        *on = !*on;
-        resp.mark_changed();
-    }
-    let t = ui.ctx().animate_bool(resp.id, *on);
-    let radius = 0.5 * rect.height();
-    let off = Color32::from_rgb(0x3a, 0x35, 0x48);
-    let bg = lerp_color(off, ACCENT, t);
-    ui.painter().rect_filled(rect, radius, bg);
-    let x = egui::lerp((rect.left() + radius)..=(rect.right() - radius), t);
-    ui.painter()
-        .circle_filled(egui::pos2(x, rect.center().y), radius * 0.72, Color32::WHITE);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
-}
-
-/// Draws every section; returns what to save or press.
+/// Draws every section, each in its own card; returns what to save or press.
 pub fn show(
     ui: &mut egui::Ui,
     edit: &mut EditState,
@@ -62,21 +45,56 @@ pub fn show(
     game_running: bool,
 ) -> Vec<Action> {
     let mut actions = Vec::new();
-    for (i, sec) in sections.iter().enumerate() {
-        if i > 0 {
-            ui.add_space(6.0);
-        }
-        ui.label(RichText::new(&sec.label).strong().color(ACCENT));
-        if !sec.description.is_empty() {
-            ui.label(RichText::new(&sec.description).small().color(MUTED));
-        }
-        ui.add_space(2.0);
-        for st in &sec.settings {
-            let current = values.get(&st.key).unwrap_or(&st.default);
-            row(ui, edit, id, st, current, game_running, &mut actions);
-        }
+    let t = widgets::t(ui);
+    for sec in sections {
+        widgets::card(ui, |ui| {
+            widgets::section_label(ui, &sec.label);
+            if !sec.description.is_empty() {
+                ui.label(RichText::new(&sec.description).size(12.5).color(t.muted));
+                ui.add_space(2.0);
+            }
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for st in &sec.settings {
+                let current = values.get(&st.key).unwrap_or(&st.default);
+                row(ui, edit, id, st, current, game_running, &mut actions);
+            }
+        });
     }
     actions
+}
+
+/// Choices with a few short labels show side by side; longer lists open a dropdown.
+fn side_by_side(st: &SettingSchema) -> bool {
+    let labels = choice_labels(st);
+    labels.len() <= 3 && labels.iter().map(|l| l.chars().count()).sum::<usize>() <= 22
+}
+
+fn choice_labels(st: &SettingSchema) -> Vec<String> {
+    st.options
+        .iter()
+        .enumerate()
+        .map(|(i, o)| st.labels.get(i).unwrap_or(o).clone())
+        .collect()
+}
+
+/// About how wide the control is, so the label beside it knows where to stop.
+fn control_width(st: &SettingSchema) -> f32 {
+    match st.kind {
+        Kind::Toggle => 40.0,
+        Kind::Slider => 222.0,
+        Kind::Choice if side_by_side(st) => {
+            choice_labels(st)
+                .iter()
+                .map(|l| l.chars().count() as f32 * 8.0 + 24.0)
+                .sum::<f32>()
+                + 4.0
+        }
+        Kind::Choice => 170.0,
+        Kind::Text => 190.0,
+        Kind::Key => 200.0,
+        Kind::Color => 50.0,
+        Kind::Button => st.label.chars().count() as f32 * 8.0 + 30.0,
+    }
 }
 
 fn row(
@@ -88,31 +106,30 @@ fn row(
     game_running: bool,
     actions: &mut Vec<Action>,
 ) {
-    let save = |value: Value| Action::Save { id: id.to_string(), key: st.key.clone(), value };
-    ui.horizontal(|ui| {
-        let left = ui
-            .vertical(|ui| {
-                let l = ui.label(&st.label);
-                if !st.description.is_empty() {
-                    ui.label(RichText::new(&st.description).small().color(MUTED));
-                }
-                l
-            })
-            .inner;
-        if st.kind != Kind::Button {
-            left.context_menu(|ui| {
-                if ui.button("Reset to default").clicked() {
-                    actions.push(save(st.default.clone()));
-                    ui.close_menu();
-                }
-            });
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let Some(a) = control(ui, edit, id, st, current, game_running) {
-                actions.push(a);
+    let save = |value: Value| Action::Save {
+        id: id.to_string(),
+        key: st.key.clone(),
+        value,
+    };
+    let label = if st.kind == Kind::Button {
+        ""
+    } else {
+        st.label.as_str()
+    };
+    let (left, picked) = widgets::row(ui, label, &st.description, control_width(st), |ui| {
+        control(ui, edit, id, st, current, game_running)
+    });
+    if let Some(a) = picked {
+        actions.push(a);
+    }
+    if st.kind != Kind::Button {
+        left.context_menu(|ui| {
+            if ui.button("Reset to default").clicked() {
+                actions.push(save(st.default.clone()));
+                ui.close_menu();
             }
         });
-    });
+    }
 }
 
 fn control(
@@ -123,12 +140,20 @@ fn control(
     current: &Value,
     game_running: bool,
 ) -> Option<Action> {
+    let t = widgets::t(ui);
     let me = (id.to_string(), st.key.clone());
-    let save = |value: Value| Some(Action::Save { id: id.to_string(), key: st.key.clone(), value });
+    let save = |value: Value| {
+        Some(Action::Save {
+            id: id.to_string(),
+            key: st.key.clone(),
+            value,
+        })
+    };
+    let wid = egui::Id::new(("setting", id, &st.key));
     match st.kind {
         Kind::Toggle => {
             let mut on = current.as_bool().or(st.default.as_bool()).unwrap_or(false);
-            if switch(ui, &mut on).changed() {
+            if widgets::switch(ui, &mut on).changed() {
                 return save(Value::Bool(on));
             }
         }
@@ -138,14 +163,15 @@ fn control(
                 Some((a, b, v)) if (a, b) == (&me.0, &me.1) => *v,
                 _ => saved,
             };
-            let mut slider = egui::Slider::new(&mut v, st.min..=st.max);
-            if st.decimal {
-                let places = format!("{}", st.step).split('.').nth(1).map_or(0, str::len);
-                slider = slider.step_by(st.step).fixed_decimals(places);
+            let (step, places) = if st.decimal {
+                (
+                    st.step,
+                    format!("{}", st.step).split('.').nth(1).map_or(0, str::len),
+                )
             } else {
-                slider = slider.integer();
-            }
-            let resp = ui.add(slider);
+                (st.step.max(1.0).round(), 0)
+            };
+            let resp = widgets::slider(ui, &mut v, st.min, st.max, step, places);
             if resp.dragged() {
                 edit.dragging = Some((me.0.clone(), me.1.clone(), v));
             }
@@ -162,32 +188,36 @@ fn control(
         }
         Kind::Choice => {
             let cur = current.as_str().or(st.default.as_str()).unwrap_or("");
-            let shown = st
-                .options
-                .iter()
-                .position(|o| o == cur)
-                .and_then(|i| st.labels.get(i))
-                .map(String::as_str)
-                .unwrap_or(cur);
-            let mut picked = None;
-            egui::ComboBox::from_id_salt(("choice", id, &st.key))
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    for (i, opt) in st.options.iter().enumerate() {
-                        let label = st.labels.get(i).unwrap_or(opt);
-                        if ui.selectable_label(opt == cur, label).clicked() && opt != cur {
-                            picked = Some(opt.clone());
-                        }
-                    }
-                });
-            if let Some(p) = picked {
-                return save(Value::String(p));
+            let picked = st.options.iter().position(|o| o == cur);
+            let labels = choice_labels(st);
+            let chosen = if side_by_side(st) {
+                widgets::segmented(ui, wid, &labels, picked.unwrap_or(usize::MAX))
+            } else {
+                // the menu's Theme: each option shows its colour
+                let themes = id == files::CORE_SETTINGS && st.key == "menu.theme";
+                let opts: Vec<(String, Option<Color32>)> = labels
+                    .into_iter()
+                    .zip(&st.options)
+                    .map(|(l, o)| (l, themes.then(|| Theme::named(o).accent)))
+                    .collect();
+                widgets::dropdown(ui, wid, &opts, picked)
+            };
+            if let Some(i) = chosen {
+                return save(Value::String(st.options[i].clone()));
             }
         }
         Kind::Text => {
-            let cur = current.as_str().or(st.default.as_str()).unwrap_or("").to_string();
+            let cur = current
+                .as_str()
+                .or(st.default.as_str())
+                .unwrap_or("")
+                .to_string();
             let buf = edit.texts.entry(me.clone()).or_insert_with(|| cur.clone());
-            let resp = ui.add(egui::TextEdit::singleline(buf).desired_width(170.0));
+            let resp = ui.add(
+                egui::TextEdit::singleline(buf)
+                    .desired_width(180.0)
+                    .margin(egui::vec2(10.0, 7.0)),
+            );
             if resp.lost_focus() {
                 let typed = edit.texts.remove(&me).unwrap_or_default();
                 if typed != cur {
@@ -203,15 +233,24 @@ fn control(
                 let mut got = None;
                 ui.input(|i| {
                     for e in &i.events {
-                        if let egui::Event::Key { key, pressed: true, .. } = e {
-                            got = if *key == egui::Key::Escape { Some(None) } else { keys::from_egui(*key).map(Some) };
+                        if let egui::Event::Key {
+                            key, pressed: true, ..
+                        } = e
+                        {
+                            got = if *key == egui::Key::Escape {
+                                Some(None)
+                            } else {
+                                keys::from_egui(*key).map(Some)
+                            };
                         }
                     }
                 });
                 if got.is_none() && ui.input(|i| i.focused) {
                     got = keys::modifier_down().map(Some);
                 }
-                let b = ui.add(egui::Button::new(RichText::new("Press a key...").color(ACCENT)).fill(ACCENT.linear_multiply(0.2)));
+                let b = Btn::primary("Press a key…")
+                    .show(ui)
+                    .on_hover_text("Esc cancels");
                 if b.clicked_elsewhere() && got.is_none() {
                     edit.capturing = None;
                 }
@@ -223,27 +262,63 @@ fn control(
                 }
                 ui.ctx().request_repaint();
             } else {
-                if ui.button(keys::name(code)).on_hover_text("Click, then press a key (Esc cancels)").clicked() {
-                    edit.capturing = Some(me);
-                }
-                if code != 0 && ui.small_button("Clear").on_hover_text("No key").clicked() {
+                if code != 0
+                    && Btn::ghost("")
+                        .icon(Icon::Close)
+                        .small()
+                        .show(ui)
+                        .on_hover_text("No key")
+                        .clicked()
+                {
                     return save(Value::from(0));
+                }
+                let name = keys::name(code);
+                if Btn::secondary(&name)
+                    .show(ui)
+                    .on_hover_text("Click, then press a key")
+                    .clicked()
+                {
+                    edit.capturing = Some(me);
                 }
             }
         }
         Kind::Color => {
-            let saved = files::parse_color(current).or(files::parse_color(&st.default)).unwrap_or(0xFFFF_FFFF);
+            let saved = files::parse_color(current)
+                .or(files::parse_color(&st.default))
+                .unwrap_or(0xFFFF_FFFF);
             let argb = match &edit.picking {
                 Some((a, b, v)) if (a, b) == (&me.0, &me.1) => *v,
                 _ => saved,
             };
             let [a, r, g, b] = argb.to_be_bytes();
             let mut c = Color32::from_rgba_unmultiplied(r, g, b, a);
-            if egui::color_picker::color_edit_button_srgba(ui, &mut c, egui::color_picker::Alpha::OnlyBlend).changed() {
+            let popup = wid.with("picker");
+            let resp = swatch(ui, c, &t).on_hover_text("Pick a colour");
+            if resp.clicked() {
+                ui.memory_mut(|m| m.toggle_popup(popup));
+            }
+            let mut changed = false;
+            egui::popup::popup_below_widget(
+                ui,
+                popup,
+                &resp,
+                egui::PopupCloseBehavior::CloseOnClickOutside,
+                |ui| {
+                    changed = egui::color_picker::color_picker_color32(
+                        ui,
+                        &mut c,
+                        egui::color_picker::Alpha::OnlyBlend,
+                    );
+                },
+            );
+            if changed {
                 let [r, g, b, a] = c.to_srgba_unmultiplied();
                 edit.picking = Some((me.0.clone(), me.1.clone(), u32::from_be_bytes([a, r, g, b])));
             } else if !ui.input(|i| i.pointer.any_down()) {
-                if let Some((_, _, v)) = edit.picking.take_if(|(a, b, _)| (&*a, &*b) == (&me.0, &me.1)) {
+                if let Some((_, _, v)) = edit
+                    .picking
+                    .take_if(|(a, b, _)| (&*a, &*b) == (&me.0, &me.1))
+                {
                     if v != saved {
                         return save(Value::String(files::color_string(v)));
                     }
@@ -251,13 +326,60 @@ fn control(
             }
         }
         Kind::Button => {
-            let resp = ui
-                .add_enabled(game_running, egui::Button::new(&st.label))
+            let resp = Btn::secondary(&st.label)
+                .enabled(game_running)
+                .show(ui)
                 .on_disabled_hover_text("Works while the game is running with Prism");
             if resp.clicked() {
-                return Some(Action::Press { id: id.to_string(), key: st.key.clone(), label: st.label.clone() });
+                return Some(Action::Press {
+                    id: id.to_string(),
+                    key: st.key.clone(),
+                    label: st.label.clone(),
+                });
             }
         }
     }
     None
+}
+
+/// The colour as a rounded chip (a checkerboard shows through see-through colours).
+fn swatch(ui: &mut egui::Ui, c: Color32, t: &Theme) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(46.0, 30.0), egui::Sense::click());
+    let p = ui.painter();
+    let inner = rect.shrink(3.0);
+    p.rect(
+        rect,
+        9.0,
+        t.ctrl,
+        theme::stroke(
+            1.0,
+            if resp.hovered() {
+                t.accent
+            } else {
+                t.ctrl_border
+            },
+        ),
+    );
+    if c.a() < 255 {
+        let n = 6.0;
+        let cells = p.with_clip_rect(inner);
+        let mut y = inner.top();
+        let mut row = 0;
+        while y < inner.bottom() {
+            let mut x = inner.left() + if row % 2 == 0 { 0.0 } else { n };
+            while x < inner.right() {
+                cells.rect_filled(
+                    egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(n, n)),
+                    0.0,
+                    Color32::from_gray(200),
+                );
+                x += n * 2.0;
+            }
+            y += n;
+            row += 1;
+        }
+    }
+    let edge = if t.light { Color32::from_black_alpha(22) } else { Color32::from_white_alpha(28) };
+    p.rect(inner, 6.5, c, theme::stroke(1.0, edge));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
