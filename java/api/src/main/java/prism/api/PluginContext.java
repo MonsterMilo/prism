@@ -32,6 +32,9 @@ public interface PluginContext {
     /** Alerts the player routes to cards, chat, sound or party chat. */
     prism.api.alert.Alerts alerts();
 
+    /** Web APIs that use the player's own keys (pasted on Prism's Sources and keys page). */
+    prism.api.source.Sources sources();
+
     /** A folder for this plugin's own files (created on first call). */
     Path dataFolder();
 }

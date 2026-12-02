@@ -226,3 +226,17 @@ Prism patches a few game methods to raise its events:
 - Chat uses the nearest of chat's 16 colours. Sounds go through the game's own `SoundHandler`
   (one per burst). Party chat is queued and sent with `/pc`, at least 1.5 s apart.
 
+## Sources and keys (`SourceService`)
+
+- Plugins declare web sources (id, label, host, where the key goes, a test path); Hypixel is built in.
+  Requests run on "Prism Web" threads over HTTPS to the declared host only (no redirects), with the
+  key added by the core, so plugins never hold keys.
+- Keys live in `config/prism.sources.json` as `dpapi:<base64>`: DPAPI for the Windows user, through
+  the agent's `Native.crypt0` in the game and `native/shared/secret.rs` in the app (`plain:` only off
+  Windows, for tests). `off` lists sources the player turned off.
+- The core writes `config/prism.sources.state.json` (declared sources, users, whether a key is set,
+  the last test) for the app, and reloads the keys file when the app changes it, testing new keys.
+  App buttons are `config/actions/prism.sources@test` and `@test.<id>`.
+- Hypixel: `RateLimit-Remaining`/`-Reset` from every answer; requests stop 3 short of the limit and
+  after a 429 until the reset; a 403 marks the key refused until it's replaced.
+

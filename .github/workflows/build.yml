@@ -54,6 +54,8 @@ jobs:
       - name: Update check against the real GitHub (Windows TLS and certificates), code signature check
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: cargo test --release --locked -p prism-app -- --ignored live_github live_signer
+      - name: API keys encrypted with DPAPI (Windows only)
+        run: cargo test --release --locked -p prism-app -- dpapi source_tests
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prism-windows

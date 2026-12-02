@@ -69,6 +69,8 @@ public class Minecraft {
             currentScreen.handleMouseInput();
             org.lwjgl.input.Mouse.wheel = 0;
         }
+        String chars = readFlag("chars");  // characters typed on the open screen
+        if (chars != null && currentScreen != null) for (char ch : chars.trim().toCharArray()) currentScreen.testKey(ch, 0);
         String key = readFlag("key");      // an LWJGL key code, typed on the open screen
         if (key != null && currentScreen != null) currentScreen.testKey((char) 0, Integer.parseInt(key.trim()));
         String hold = readFlag("hold");    // an LWJGL key code held down for a few frames, never passed to keybinds (like Lunar's Right Shift)

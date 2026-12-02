@@ -185,7 +185,30 @@ cheat.alert().player("Kalamari_42").text("Scaffold (3 flags)")
   message, `party(null)` sends none. Leave it off by default.
 - The table is your settings section `"alerts"`, so don't use that key yourself.
 
-## 10. Game data
+## 10. Web sources and keys
+
+For web APIs that need the player's own key. The player pastes each key once on Prism's
+Sources and keys page; plugins never see it, Prism adds it to requests for the source's host.
+
+```java
+Source urchin = ctx.sources().source("urchin", "Urchin", "Blacklist tags", "urchin.ws")
+        .key("?key")                  // a query parameter; or a header name like "API-Key"
+        .test("/player/Technoblade"); // answers 200 when the key works (the page's Test button)
+urchin.get("/player/" + name).thenAccept(r -> {
+    if (r.ok()) parse(r.body());
+    else ctx.log().info("urchin: " + (r.status() == 0 ? r.error() : "answered " + r.status()));
+});
+
+ctx.sources().hypixel().get("/v2/player?uuid=" + uuid);   // Prism's Hypixel source
+```
+
+- Callbacks run on a Prism web thread (or yours): hop to the client thread (`scheduler().runOnClientThread`) before touching the game.
+- A source that's off, has no key, or is rate limited answers at once with status 0 and `error()`.
+- Every plugin naming the same id shares one source and one key; the host can't change.
+- Hypixel: Prism tracks its rate limit for all plugins together. Cache answers, ask only about players in
+  your game, and never ship a key in your plugin (Hypixel's rules).
+
+## 11. Game data
 
 On the client thread, each call returns a snapshot:
 
@@ -196,7 +219,7 @@ On the client thread, each call returns a snapshot:
 - `player.npc()` tells real players from a server's NPCs and bots.
 - `Text.plain(s)` removes `§` colour codes.
 
-## 11. The game's own classes
+## 12. The game's own classes
 
 When the API doesn't cover something, use the game directly. Its names differ per client: MCP
 names on Lunar, MCP class names with SRG member names on Forge, and obfuscated names on vanilla.
@@ -213,18 +236,18 @@ Look the names up in the 1.8.9 mappings (MCP `stable_22`, and the SRG/notch name
 `joined.srg`). Packets work the same way: build them with `gameClass(...)` and send them with
 `ctx.network().send(packet)`, or hand one to the game with `receive(packet)`.
 
-## 12. Files and logging
+## 13. Files and logging
 
 - `ctx.dataFolder()`: your own folder (`data/<id>/`) for anything you want to keep.
 - `ctx.log()`: writes to `logs/prism.log` with your plugin's name.
 
-## 13. Testing
+## 14. Testing
 
 Drop the jar into the plugins folder (**Open folder** in the app). Prism loads it within a second
 and reloads it every time you rebuild. If it fails to load, chat says so and `logs/prism.log` has
 the reason. [`java/example-plugin`](../java/example-plugin) shows most of the above in one file.
 
-## 14. Publishing
+## 15. Publishing
 
 1. Put the source on GitHub (public) and make a release with **exactly one** `.jar` attached (the
    plugin, with its `plugin.properties`).

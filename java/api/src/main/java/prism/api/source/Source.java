@@ -1,0 +1,36 @@
+package prism.api.source;
+
+import java.util.concurrent.CompletableFuture;
+
+/** One web API, declared with {@link Sources#source}. Safe to use from any thread. */
+public interface Source {
+    String id();
+
+    String label();
+
+    /**
+     * Where the key goes: a request header (e.g. {@code "API-Key"}) or, starting with {@code ?},
+     * a query parameter (e.g. {@code "?key"}). Without this the source needs no key. Returns this.
+     */
+    Source key(String where);
+
+    /** A path whose answer 200 means the key works, for the page's Test button. Returns this. */
+    Source test(String path);
+
+    /** False while the player has it turned off. */
+    boolean enabled();
+
+    /** Whether the player has pasted a key (always true for a source without one). */
+    boolean hasKey();
+
+    /**
+     * GET {@code https://<host><path>}. Never fails: a turned-off source, a missing key, the rate
+     * limit or a network error answers with {@link Reply#status()} 0 and the reason in
+     * {@link Reply#error()}. Callbacks run on a Prism web thread (or yours, if it's already done):
+     * use {@code scheduler().runOnClientThread} before touching the game.
+     */
+    CompletableFuture<Reply> get(String path);
+
+    /** POST {@code body} as JSON. Same rules as {@link #get}. */
+    CompletableFuture<Reply> post(String path, String body);
+}

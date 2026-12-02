@@ -257,6 +257,8 @@ public final class Menu implements View {
             drawSwitch(sx, sy, on);
             hit("toggle:" + page.id(), sx - 2, sy - 2, 22, 14, () -> page.setEnabled(!on));
         }
+        List<MenuModel.SourceRow> sourceRows = page.sources();
+        if (sourceRows != null && !sourceRows.isEmpty()) smallButton(page.id() + "/test", "Test all", x + w, y + 2, true, () -> page.testKey(null));
         float top = sub + Text.height(SMALL) + 8;
         float footer = 18;
         float bodyH = h - (top - y) - footer;
@@ -274,6 +276,10 @@ public final class Menu implements View {
         List<MenuModel.Card> cards = page.cards();
         if (cards != null) {
             drawCards(page, cards, x, top, w, bodyH);
+            return;
+        }
+        if (sourceRows != null) {
+            drawSources(page, sourceRows, x, top, w, bodyH);
             return;
         }
         if (page.error() != null) {
@@ -460,6 +466,17 @@ public final class Menu implements View {
 
     /** An open page's settings in the drawer (or why there are none). Measures only unless `draw`. */
     private float drawerContent(MenuModel.Page p, float x, float y, float w, float clipTop, float clipH, boolean draw) {
+        List<MenuModel.SourceRow> rows = p.sources();
+        if (rows != null) {
+            float cy = y;
+            if (rows.isEmpty()) {
+                if (draw) Text.draw(Text.fit(NO_SOURCES, w - 16, SMALL, false), x + 8, cy + 1, SMALL, T.muted, false);
+                return Text.height(SMALL) + 7;
+            }
+            for (MenuModel.SourceRow r : rows) cy += sourceRow(p, r, x, cy, w, clipTop, clipH, draw, false);
+            if (draw) smallButton(p.id() + "/test", "Test all", x + w - 8, cy + 1, cy + 14 > clipTop && cy < clipTop + clipH, () -> p.testKey(null));
+            return cy - y + 19;
+        }
         String msg = null;
         Settings settings = p.settings();
         if (p.error() != null) msg = "\u00A7c" + p.error();
@@ -556,6 +573,141 @@ public final class Menu implements View {
         bodyBottom = start + bodyH;
         bodyX = x;
         bodyW = w;
+    }
+
+    // ------------------------------------------------------------------ sources and keys
+
+    private static final String NO_SOURCES = "No plugin uses a web source yet.";
+    /** "source:<id>" while a key is being typed or pasted into it (focused holds the field's id). */
+    private String focusedSource;
+
+    /** The Sources and keys page: a card per source (name, what it's for, its key and the last test). */
+    private void drawSources(MenuModel.Page page, List<MenuModel.SourceRow> rows, float x, float top, float w, float bodyH) {
+        if (rows.isEmpty()) {
+            message(NO_SOURCES, x, top, w);
+            return;
+        }
+        Paint.clip(x - 2, top, w + 4, bodyH);
+        inBody = true;
+        float cy = top - scroll;
+        for (MenuModel.SourceRow r : rows) cy += sourceRow(page, r, x, cy, w, top, bodyH, true, true) + 6;
+        Paint.unclip();
+        inBody = false;
+        maxScroll = Math.max(0, (cy + scroll) - top - 6 - bodyH);
+        scroll = clamp(scroll, 0, maxScroll);
+        if (maxScroll > 0) {
+            float barH = Math.max(14, bodyH * bodyH / (bodyH + maxScroll));
+            float barY = top + (bodyH - barH) * (scroll / maxScroll);
+            Paint.round(x + w + 3, barY, 2, barH, 1, T.light ? 0x40000000 : 0x66FFFFFF);
+        }
+        bodyTop = top;
+        bodyBottom = top + bodyH;
+        bodyX = x;
+        bodyW = w;
+    }
+
+    private static float sourceHeight(MenuModel.SourceRow r) {
+        return 7 + Text.height(BODY) + 1 + Text.height(SMALL) + (r.needsKey ? 4 + 13 : 0) + 7;
+    }
+
+    /** One source: in a card (sidebar) or flat (drawer). Returns its height; draws only if `draw`. */
+    private float sourceRow(MenuModel.Page page, MenuModel.SourceRow r, float x, float y, float w, float clipTop, float clipH,
+                            boolean draw, boolean boxed) {
+        float h = sourceHeight(r);
+        if (!draw || y + h < clipTop || y > clipTop + clipH) return h;
+        boolean visible = true;
+        String id = page.id() + "/" + r.id;
+        if (boxed) {
+            if (T.light && T.shadow != 0) Paint.shadow(x, y, w, h, R_CARD, 4, 1, Paint.alpha(T.shadow, 0.35f));
+            Paint.round(x, y, w, h, R_CARD, T.card);
+            if (T.cardBorder != 0) Paint.ring(x, y, w, h, R_CARD, Math.max(Paint.pixel, 0.5f), T.cardBorder);
+        } else {
+            Paint.rect(x + 8, y, w - 16, Math.max(Paint.pixel, 0.5f), T.light ? 0x14000000 : 0x14FFFFFF);
+        }
+        float ty = y + 7;
+        // name, then the last test as a dot and a word
+        float nw = Text.draw(Text.fit(r.label, w * 0.45f, BODY, true), x + 8, ty, BODY, r.enabled ? T.text : T.muted, true);
+        String status = !r.enabled ? "Off" : r.needsKey && !r.hasKey ? "No key" : r.status;
+        if (!status.isEmpty()) {
+            int dot = !r.enabled ? T.faint : Boolean.TRUE.equals(r.ok) ? T.good : Boolean.FALSE.equals(r.ok) ? T.bad : T.faint;
+            float sx = x + 8 + nw + 6;
+            Paint.circle(sx + 1.5f, ty + Text.height(BODY) / 2, 1.6f, dot);
+            Text.draw(Text.fit(status, w - (sx - x) - 40, SMALL, false), sx + 5, ty + (Text.height(BODY) - Text.height(SMALL)) / 2 + 0.5f,
+                    SMALL, Boolean.FALSE.equals(r.ok) && r.enabled ? T.bad : T.muted, false);
+        }
+        boolean on = r.enabled;
+        float swx = x + w - 26, swy = ty + (Text.height(BODY) - 10) / 2;
+        drawSwitch(swx, swy, on);
+        String sid = r.id;
+        if (visible) hit(id + ".on", swx - 2, swy - 2, 22, 14, () -> page.setSource(sid, !on));
+        ty += Text.height(BODY) + 1;
+        String line = r.what + (r.what.isEmpty() ? "" : "  ·  ") + r.host + (r.users.isEmpty() ? "" : "  ·  " + r.users);
+        Text.draw(Text.fit(line, w - 16, SMALL, false), x + 8, ty, SMALL, T.muted, false);
+        ty += Text.height(SMALL) + 4;
+        if (!r.needsKey) return h;
+        // the key: never shown, only whether one is set; typing or Ctrl+V replaces it
+        String fieldId = id + ".key";
+        boolean editing = fieldId.equals(focused);
+        float bw = r.canTest && r.hasKey ? Text.width("Test", BODY, true) + 14 : 0;
+        float fx = x + 8, fw = w - 16 - (bw > 0 ? bw + 5 : 0), fh = 13;
+        Paint.round(fx, ty, fw, fh, R_CTRL, T.ctrl);
+        int edge = editing ? T.accent : T.ctrlBorder != 0 ? T.ctrlBorder : T.track;
+        Paint.ring(fx, ty, fw, fh, R_CTRL, editing ? 0.75f : Math.max(Paint.pixel, 0.5f), edge);
+        String shown;
+        int color = T.text;
+        if (editing && typed.length() > 0) {
+            StringBuilder dots = new StringBuilder();
+            for (int i = 0; i < Math.min(typed.length(), 40); i++) dots.append('\u2022');
+            shown = dots.toString();
+        } else {
+            shown = editing ? "Paste your key (Ctrl+V), then Enter" : r.hasKey ? "Key saved  ·  click to replace it" : "Click and paste your key";
+            color = T.faint;
+        }
+        float tw = Text.draw(Text.fit(shown, fw - 10, BODY, false), fx + 5, ty + (fh - Text.height(BODY)) / 2, BODY, color, false);
+        if (editing && typed.length() > 0 && (System.nanoTime() / 500_000_000L) % 2 == 0) {
+            Paint.rect(fx + 5 + tw + 0.5f, ty + 2.5f, Math.max(Paint.pixel, 0.6f), 8, T.text);
+        }
+        if (visible) hit(fieldId, fx, ty, fw, fh, () -> {
+            if (!fieldId.equals(focused)) {
+                commitText();
+                focused = fieldId;
+                focusedSetting = null;
+                focusedSource = sid;
+                focusedPage = page;
+                typed.setLength(0);
+            }
+        });
+        if (bw > 0) smallButton(id + ".test", "Test", x + w - 8, ty, visible, () -> page.testKey(sid));
+        return h;
+    }
+
+    private MenuModel.Page focusedPage;
+
+    /** A small button whose right edge is at `right`. */
+    private void smallButton(String id, String label, float right, float y, boolean clickable, Runnable press) {
+        float bw = Text.width(label, BODY, true) + 14, bx = right - bw;
+        boolean bh = hover(bx, y, bw, 13);
+        control(bx, y, bw, 13, bh ? T.ctrlHover : T.ctrl);
+        Text.draw(label, bx + 7, y + (13 - Text.height(BODY)) / 2, BODY, T.text, true);
+        if (clickable) hit(id, bx, y, bw, 13, press);
+    }
+
+    /** Text from the clipboard ("" if none or it can't be read). */
+    private static String clipboard() {
+        try {
+            Object o = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+            return o == null ? "" : o.toString();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static boolean ctrlDown() {
+        try {
+            return org.lwjgl.input.Keyboard.isKeyDown(29) || org.lwjgl.input.Keyboard.isKeyDown(157);
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private void message(String text, float x, float y, float w) {
@@ -766,6 +918,16 @@ public final class Menu implements View {
     @SuppressWarnings("unchecked")
     private void commitText() {
         if (focused == null) return;
+        if (focusedSource != null) {   // a key: saved only when something was typed or pasted
+            String id = focusedSource;
+            MenuModel.Page p = focusedPage;
+            String key = typed.toString().trim();
+            focused = focusedSource = null;
+            focusedPage = null;
+            typed.setLength(0);
+            if (!key.isEmpty() && p != null) p.setKey(id, key);
+            return;
+        }
         Setting<String> s = (Setting<String>) focusedSetting;
         focused = null;
         focusedSetting = null;
@@ -901,8 +1063,15 @@ public final class Menu implements View {
             if (key == 1) {                              // Escape: undo the edit
                 focused = null;
                 focusedSetting = null;
+                focusedSource = null;
+                focusedPage = null;
+                typed.setLength(0);
             } else if (key == 28 || key == 156 || key == 15) {
                 commitText();
+            } else if (c == 22 || (key == 47 && ctrlDown())) {   // Ctrl+V
+                for (char ch : clipboard().toCharArray()) {
+                    if (ch >= 32 && ch != 127 && typed.length() < 256) typed.append(ch);
+                }
             } else if (key == 14) {
                 if (typed.length() > 0) typed.setLength(typed.length() - 1);
             } else if (c >= 32 && c != 127 && typed.length() < 256) {

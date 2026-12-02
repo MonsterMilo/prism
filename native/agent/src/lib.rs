@@ -15,6 +15,8 @@
 mod boot;
 mod jvm;
 mod log;
+#[path = "../../shared/secret.rs"]
+mod secret;
 
 use std::path::PathBuf;
 

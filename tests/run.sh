@@ -57,9 +57,25 @@ open(os.path.join(site, "catalog"), "w").write(json.dumps({"plugins": plugins}))
 PY
 (cd "$W/site" && exec python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) &
 SITE=$!
-trap 'kill $SITE 2>/dev/null || true; cleanup' EXIT
 
-mkdir -p "$W/net"; java -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+# a stand-in web API for Sources and keys: /check answers 200 only for the key "goodkey"
+APIPORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+python3 - "$APIPORT" >/dev/null 2>&1 <<'PY' &
+import http.server, sys, urllib.parse
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query); key = q.get("key", [""])[0]
+        if u.path == "/check": code, body = (200, "ok") if key == "goodkey" else (403, "bad key")
+        elif u.path == "/data": code, body = 200, "data x=%s key=%s" % (q.get("x", [""])[0], "good" if key == "goodkey" else "other")
+        else: code, body = 404, "no"
+        self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body.encode())
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+PY
+API=$!
+trap 'kill $SITE $API 2>/dev/null || true; cleanup' EXIT
+
+mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -312,6 +328,35 @@ sleep 0.3
 [ "$(grep -c '§c\[Probe\] §fSteve' "$O")" = 1 ] || fail "Probe's chat line still sent after it was turned off"
 grep -q "alert.*failed\|sounds not available\|can.t play sound" "$L" && fail "alert errors in the log"
 echo "ok  alerts: cards shared per player, chat, sound, party chat, the Alerts table in the menu"
+
+# sources and keys: the app saves a key, the game tests it; requests carry it; off; a key typed in the menu
+grep -q "source host change refused" "$L" || fail "a source's host could be changed"
+wait_for "$C/prism.sources.state.json" '"id": "local"'
+grep -A12 '"id": "local"' "$C/prism.sources.state.json" | grep -q '"hasKey": false' || fail "local source shown with a key"
+say "/src"
+wait_for "$L" "src 0  no key on "
+printf '{"keys": {"local": "plain:%s"}}\n' "$(printf goodkey | base64)" > "$C/prism.sources.json"   # as the app saves it
+wait_for "$C/prism.sources.state.json" '"status": "works"'
+say "/src"
+wait_for "$L" "src 200 data x=1 key=good  on "
+say "/prism menu"
+screen_is prism.core.menu.PrismScreen
+click_on "page:prism.sources"
+click_on "prism.sources/local.on"
+wait_for "$C/prism.sources.json" '"off": \["local"\]'
+say "/src"
+wait_for "$L" "src 0  turned off on "
+click_on "prism.sources/local.on"
+wait_for "$C/prism.sources.json" '"off": \[\]'
+click_on "prism.sources/local.key"
+flag chars "badkey"
+flag key 28
+wait_for "$C/prism.sources.json" "plain:$(printf badkey | base64)"
+wait_for "$C/prism.sources.state.json" '"status": "key refused"'
+flag key 1
+screen_is null
+grep -q "badkey\|goodkey" "$L" && fail "a key reached the log"
+echo "ok  sources and keys: app-saved key tested, key added to requests, turned off, key typed in the menu, host fixed"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"
