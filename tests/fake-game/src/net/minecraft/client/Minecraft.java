@@ -293,6 +293,32 @@ public class Minecraft {
             net.start();
             try { net.join(); } catch (InterruptedException e) { throw new RuntimeException(e); }
         }
+        String loc = readFlag("location");   // the Mod API's location event: "server type lobby mode map", "-" for none
+        if (loc != null && channel != null) {
+            String[] f = loc.trim().split(" ");
+            net.minecraft.network.PacketBuffer b = new net.minecraft.network.PacketBuffer(io.netty.buffer.Unpooled.buffer());
+            b.writeBoolean(true);
+            b.writeVarIntToBuffer(1);
+            b.writeString(f[0]);
+            for (int i = 1; i < 5; i++) {
+                boolean has = i < f.length && !f[i].equals("-");
+                b.writeBoolean(has);
+                if (has) b.writeString(f[i]);
+            }
+            channel.writeInbound(new net.minecraft.network.play.server.S3FPacketCustomPayload("hyevent:location", b));
+        }
+        String title = readFlag("title");   // a title in the middle of the screen
+        if (title != null && channel != null) channel.writeInbound(new net.minecraft.network.play.server.S45PacketTitle(
+                net.minecraft.network.play.server.S45PacketTitle.Type.TITLE, new net.minecraft.util.ChatComponentText(title.trim())));
+        String sys = readFlag("system");   // server messages (type 1), one per line, on the network thread
+        if (sys != null) {
+            Thread net = new Thread(() -> {
+                for (String line : sys.split("\n")) if (!line.isEmpty())
+                    netHandler.handleChat(new net.minecraft.network.play.server.S02PacketChat(new net.minecraft.util.ChatComponentText(line), (byte) 1));
+            }, "Netty Client IO #0");
+            net.start();
+            try { net.join(); } catch (InterruptedException e) { throw new RuntimeException(e); }
+        }
         if (flag("close")) {
             theWorld = null;
             channel.close();

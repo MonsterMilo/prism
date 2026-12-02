@@ -72,7 +72,8 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/v2/punishmentstats": code, body = 200, '{"success":true}'
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == "000000000000400080000000000000fd":   # k3j9x0q2m1
             code, body = 200, '{"success":true,"player":{"displayname":"k3j9x0q2m1","stats":{"Bedwars":{"Experience":500000,' \
-                '"final_kills_bedwars":300,"final_deaths_bedwars":100,"wins_bedwars":50,"losses_bedwars":25,"winstreak":4}}}}'
+                '"final_kills_bedwars":300,"final_deaths_bedwars":100,"wins_bedwars":50,"losses_bedwars":25,"winstreak":4},' \
+                '"Duels":{"wins":130,"losses":50,"classic_duel_wins":120,"classic_duel_losses":40,"current_winstreak_mode_classic_duel":3}}}}'
         elif u.path == "/v2/player": code, body = 200, '{"success":true,"player":null}'
         elif u.path == "/v2/guild" and q.get("player", [""])[0] == "000000000000400080000000000000fd":
             code, body = 200, '{"success":true,"guild":{"name":"Testers","tag":"TST","exp":260000,"members":[' \
@@ -506,6 +507,51 @@ flag key 1
 flag key 1
 screen_is null
 echo "ok  settings search: results change settings, Esc clears, typing starts a search, sources found"
+
+# session: games read from the server's lines and titles (no requests); Duels columns in a Duels game; /session; reset
+SJ=$(find "$W/home" -name session.json -path '*builtin-stats*' 2>/dev/null | head -1)
+[ -n "$SJ" ] || SJ=$(find "$W/home" -name session.json 2>/dev/null | head -1)
+[ -n "$SJ" ] || fail "no session file (the session didn't start when you joined)"
+flag location "mini1A BEDWARS - BEDWARS_EIGHT_ONE Lighthouse"
+wait_for "$L" "location .*BEDWARS_EIGHT_ONE"
+flag system "$(printf '%s\n' "Steve was killed by Tester." "Protect your bed and destroy the enemy beds." "Steve was killed by Tester." \
+    "Alex was knocked into the void by Tester. FINAL KILL!" "Tester was killed by Steve." "BED DESTRUCTION > Blue Bed was dismantled by Tester!" \
+    "BED DESTRUCTION > Your Bed was destroyed by Steve!" "[MVP+] Steve: Tester was killed by me." "Steve disconnected.")"
+flag title "§6§lVICTORY!"
+wait_for "$SJ" '"win"'
+python3 - "$SJ" <<'PY' || fail "wrong Bed Wars game: $(cat "$SJ")"
+import json, sys
+g = json.load(open(sys.argv[1]))["games"][0]
+assert (g["kind"], g["result"], g["kills"], g["finals"], g["deaths"], g["beds"], g["bedsLost"]) == ("bedwars", "win", 1, 1, 1, 1, 1), g
+PY
+flag location "mini2B DUELS - DUELS_CLASSIC_DUEL Arena"
+wait_for "$L" "location .*DUELS_CLASSIC_DUEL"
+for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §[0-9a-f]3.00 at" && break; sleep 0.2; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §[0-9a-f]3.00 at" || fail "no Duels WLR cell (120 W / 40 L in Classic): $F"
+echo "$F" | grep -q "GAME TEXT §[0-9a-f]\[\?Iron" || echo "$F" | grep -q "Iron" || fail "no Duels title cell (Iron, 120 Classic wins): $F"
+flag system "Tester was killed by Steve."
+flag title "GAME OVER!"
+wait_for "$SJ" '"duels"'
+python3 - "$SJ" <<'PY' || fail "wrong Duels game: $(cat "$SJ")"
+import json, sys
+g = json.load(open(sys.argv[1]))["games"][1]
+assert (g["kind"], g["result"], g["deaths"], g["mode"]) == ("duels", "loss", 1, "DUELS_CLASSIC_DUEL"), g
+PY
+flag location "lobby3 DUELS lobby3 LOBBY -"
+wait_for "$L" "location .*lobby3"
+say "/session"
+screen_is prism.core.menu.PrismScreen
+panel_has "panel/title Session"
+panel_has "panel/text Since .*BED WARS .*1 game | WLR | 1.00 | 1 W  /  0 L | FKDR | 1.00 | 1  /  0 | KDR | 1.00 | 1  /  1 | Beds | 1 | 1 lost | 1.00 | 0 | FKDR after each game"
+panel_has "panel/text .*DUELS .*1 game | WLR | 0.00 | 0 W  /  1 L | KDR | 0.00 | 0  /  1 | Streak | 0 | now | Best streak | 0 | this session"
+flag key 1
+screen_is null
+say "/session reset"
+wait_for "$O" "Session reset."
+wait_for "$SJ" '"games": *\[ *\]'
+grep -q "session file unreadable\|can't save the session" "$L" && fail "session file errors in the log"
+echo "ok  session: games from the server's lines and titles, Duels columns, /session window with graphs, reset"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"

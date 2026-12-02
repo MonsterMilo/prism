@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.24.0";
+    public static final String VERSION = "0.25.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -154,6 +154,20 @@ public final class Prism {
             plugins.tab(tabService);
             plugins.nametags(nametags);
             plugins.hypixel(new HypixelService(game, connections, bus, CoreLog.forSource("hypixel")));
+            // titles ("VICTORY!"): read on the network thread, posted on the client thread
+            prism.core.game.Titles titles = new prism.core.game.Titles(mappings, minecraft.getClassLoader());
+            Bus b2 = bus;
+            java.util.concurrent.atomic.AtomicBoolean titleFailed = new java.util.concurrent.atomic.AtomicBoolean();
+            bus.owned("prism").on(prism.api.event.PacketReceiveEvent.class, e -> {
+                if (!"S45PacketTitle".equals(e.name()) || titleFailed.get()) return;
+                try {
+                    prism.api.event.TitleEvent t = titles.read(e.packet());
+                    if (t != null) ClientThread.run(() -> b2.post(t));
+                } catch (Exception ex) {
+                    titleFailed.set(true);
+                    CoreLog.forSource("core").error("can't read titles on this client", ex);
+                }
+            });
             plugins.showMessages(pluginMessages::get);
             Catalog catalog = new Catalog(dir.resolve("plugins"), CoreLog.forSource("catalog"));
             MenuService m = new MenuService(plugins, coreSettings, catalog, menuKey, hudKey, hudService, opacity, theme, layout,

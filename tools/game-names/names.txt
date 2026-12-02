@@ -155,3 +155,6 @@ F net/minecraft/client/renderer/entity/RenderManager viewerPosX
 F net/minecraft/client/renderer/entity/RenderManager viewerPosY
 F net/minecraft/client/renderer/entity/RenderManager viewerPosZ
 M net/minecraft/client/renderer/entity/RenderManager getEntityRenderObject
+C net/minecraft/network/play/server/S45PacketTitle
+M net/minecraft/network/play/server/S45PacketTitle getType
+M net/minecraft/network/play/server/S45PacketTitle getMessage

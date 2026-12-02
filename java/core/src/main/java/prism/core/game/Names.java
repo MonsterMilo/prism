@@ -46,6 +46,7 @@ final class Names {
         {"Render", "net.minecraft.client.renderer.entity.Render", "biv"},
         {"GameSettings", "net.minecraft.client.settings.GameSettings", "avh"},
         {"RenderManager", "net.minecraft.client.renderer.entity.RenderManager", "biu"},
+        {"S45PacketTitle", "net.minecraft.network.play.server.S45PacketTitle", "hv"},
     };
 
     /** key, MCP, SRG, vanilla */
@@ -169,5 +170,7 @@ final class Names {
         {"Minecraft#getRenderManager", "()Lnet/minecraft/client/renderer/entity/RenderManager;", "getRenderManager", "func_175598_ae", "af", "()Lbiu;"},
         {"Minecraft#getRenderViewEntity", "()Lnet/minecraft/entity/Entity;", "getRenderViewEntity", "func_175606_aa", "ac", "()Lpk;"},
         {"RenderManager#getEntityRenderObject", "(Lnet/minecraft/entity/Entity;)Lnet/minecraft/client/renderer/entity/Render;", "getEntityRenderObject", "func_78713_a", "a", "(Lpk;)Lbiv;"},
+        {"S45PacketTitle#getType", "()Lnet/minecraft/network/play/server/S45PacketTitle$Type;", "getType", "func_179807_a", "a", "()Lhv$a;"},
+        {"S45PacketTitle#getMessage", "()Lnet/minecraft/util/IChatComponent;", "getMessage", "func_179805_b", "b", "()Leu;"},
     };
 }

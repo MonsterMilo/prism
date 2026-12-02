@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.25.0
+- Stats: Duels stats in the tab list and above names (title, WLR, wins, winstreak; pick your own)
+- /session: this session's Bed Wars and Duels games, with a graph for each; /session reset starts over
+- Sessions count your games from chat, with no requests; they end when you log out for 5 minutes
+- Plugins get title events and can draw graphs
+
 ## 0.24.0
 - Stats above names now show on Lunar
 - Stats: tab columns and name tag stats are picked from one row of chips, in the order you click them

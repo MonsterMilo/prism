@@ -91,6 +91,7 @@ The game is single-threaded: its state may only be touched on the **client threa
 | `ChatSendEvent` | the player sends chat | cancel it, or `setMessage(...)` |
 | `PacketReceiveEvent`, `PacketSendEvent` | any packet | network thread; cancel or `replace(...)`; `name()` is the MCP name (`S02PacketChat`) |
 | `ConnectEvent`, `DisconnectEvent` | joining or leaving a server | network thread |
+| `TitleEvent` | a title or subtitle in the middle of the screen ("VICTORY!") | `kind()`, `text()` without colours, `formatted()` |
 | `PluginEnableEvent`, `PluginDisableEvent` | another plugin loads or unloads | |
 | `ShutdownEvent` | Prism is stopping | |
 
@@ -165,7 +166,7 @@ ctx.hud().add("timer", "Bed timer", Anchor.TOP_RIGHT, 4, 4, new HudPiece() {
 - `example` is true in the editor: when there's nothing real to show, return a size and draw sample content.
 - The anchor and distances are where it starts: `TOP_RIGHT, 4, 4` is 4 in from the top and right edges.
 - `Canvas` has smooth text (`text`, `textWidth`, `lineHeight`, `fit`) and shapes (`rect`, `round`,
-  `outline`, `shadow`, `gradient`). `palette()` gives the theme's colours so your piece matches Prism.
+  `outline`, `shadow`, `gradient`) and graphs (`line` through points, `area` filled under it). `palette()` gives the theme's colours so your piece matches Prism.
 - A piece that throws is logged and skipped for a few seconds. Pieces go away when the plugin is disabled.
 
 ## 9. Alerts

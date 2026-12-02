@@ -216,6 +216,8 @@ final class PanelScreen implements View {
         @Override public void outline(float x, float y, float w, float h, float r, float t, int color) { c.outline(x, y, w, h, r, t, color); }
         @Override public void shadow(float x, float y, float w, float h, float r, float s, int color) { c.shadow(x, y, w, h, r, s, color); }
         @Override public void gradient(float x, float y, float w, float h, float r, int l, int rt) { c.gradient(x, y, w, h, r, l, rt); }
+        @Override public void line(float[] xs, float[] ys, float t, int color) { c.line(xs, ys, t, color); }
+        @Override public void area(float[] xs, float[] ys, float b, int top, int under) { c.area(xs, ys, b, top, under); }
         @Override public Palette palette() { return c.palette(); }
         @Override public float pixel() { return c.pixel(); }
         @Override public void alpha(float alpha) { c.alpha(alpha); }
