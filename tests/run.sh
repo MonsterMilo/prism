@@ -501,7 +501,7 @@ wait_for "$L" "setting general.cols = \[Beta\]"
 click_on "hooktest/general.cols#Alpha"
 wait_for "$L" "setting general.cols = \[Beta, Alpha\]"
 grep -q "setting general.cols = \[Gamma, Beta, Alpha\]\|general.cols = \[Alpha, Gamma\|general.cols = \[Gamma, Beta, " "$L" && fail "picked more than allowed"
-grep -q '"general.cols": \["Beta", "Alpha"\]' "$C/hooktest.json" || fail "picks not saved in order"
+wait_for "$C/hooktest.json" '"general.cols": \["Beta", "Alpha"\]'   # saved in order
 flag key 1
 flag key 1
 screen_is null
