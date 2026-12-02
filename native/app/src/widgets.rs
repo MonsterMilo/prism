@@ -183,7 +183,7 @@ impl<'a> Btn<'a> {
                 painter.add(s.as_shape(r, rounding));
             }
         }
-        painter.rect(r, rounding, fill, theme::stroke(1.0, stroke));
+        crisp_rect(&painter, r, rounding, fill, stroke);
         let mut x = r.center().x - (w - pad * 2.0) / 2.0;
         if self.text.is_empty() {
             x = r.center().x - 8.0;
@@ -272,7 +272,7 @@ pub fn segmented(ui: &mut Ui, id: egui::Id, labels: &[String], picked: usize) ->
     let total = widths.iter().sum::<f32>() + 4.0;
     let (rect, _) = ui.allocate_exact_size(vec2(total, 30.0), Sense::hover());
     let p = ui.painter();
-    p.rect(rect, 9.0, t.ctrl, theme::stroke(1.0, t.ctrl_border));
+    crisp_rect(p, rect, 9.0, t.ctrl, t.ctrl_border);
     // the filled chip slides to the picked option
     let lefts: Vec<f32> = widths
         .iter()
@@ -425,12 +425,7 @@ pub fn dropdown(
         ui.ctx()
             .animate_bool_with_time(resp.id.with("hover"), resp.hovered() || open, 0.12);
     let p = ui.painter();
-    p.rect(
-        rect,
-        9.0,
-        mix(t.ctrl, t.ctrl_hover, hover),
-        theme::stroke(1.0, if open { t.accent } else { t.ctrl_border }),
-    );
+    crisp_rect(p, rect, 9.0, mix(t.ctrl, t.ctrl_hover, hover), if open { t.accent } else { t.ctrl_border });
     let mut x = rect.left() + 12.0;
     if let Some(c) = swatch {
         swatch_dot(p, pos2(x + 5.0, rect.center().y), c, &t);
@@ -555,7 +550,6 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let t = t(ui);
     let r = egui::Frame::none()
         .fill(t.card)
-        .stroke(theme::stroke(1.0, t.card_border))
         .rounding(14.0)
         .shadow(t.soft_shadow(0.55))
         .inner_margin(egui::Margin {
@@ -567,10 +561,37 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
-        })
-        .inner;
+        });
+    outline(ui.painter(), r.response.rect, 14.0, t.card_border);
     ui.add_space(12.0);
-    r
+    r.inner
+}
+
+/// A rounded rectangle with crisp edges: snapped to whole pixels, with an outline exactly a whole
+/// number of pixels wide. (At 125% or 150% Windows scaling a 1-point line falls between pixels
+/// and comes out grey and uneven.)
+pub fn crisp_rect(p: &egui::Painter, rect: Rect, rounding: f32, fill: Color32, edge: Color32) {
+    let r = p.round_rect_to_pixels(rect);
+    if fill != Color32::TRANSPARENT {
+        p.rect_filled(r, rounding, fill);
+    }
+    outline(p, r, rounding, edge);
+}
+
+/// Just the crisp outline of a rounded rectangle. (egui draws a one-pixel line on whole pixel
+/// coordinates as exactly one row of pixels.)
+pub fn outline(p: &egui::Painter, rect: Rect, rounding: f32, edge: Color32) {
+    if edge == Color32::TRANSPARENT {
+        return;
+    }
+    let ppp = p.ctx().pixels_per_point();
+    let w = ppp.round().max(1.0) / ppp;
+    p.rect_stroke(p.round_rect_to_pixels(rect), rounding, theme::stroke(w, edge));
+}
+
+/// One pixel wide, whatever the scaling.
+pub fn hairline(ctx: &egui::Context) -> f32 {
+    1.0 / ctx.pixels_per_point()
 }
 
 /// A small upper-case heading inside a card ("MENU").
@@ -685,8 +706,7 @@ pub fn empty(ui: &mut Ui, icon: Icon, title: &str, text: &str) {
     ui.vertical_centered(|ui| {
         ui.add_space(26.0);
         let (rect, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
-        ui.painter()
-            .rect(rect, 16.0, t.ctrl, theme::stroke(1.0, t.ctrl_border));
+        crisp_rect(ui.painter(), rect, 16.0, t.ctrl, t.ctrl_border);
         paint_icon(ui.painter(), rect.shrink(16.0), icon, t.faint);
         ui.add_space(10.0);
         ui.label(semi(title, 16.0).color(t.text));

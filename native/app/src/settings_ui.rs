@@ -3,7 +3,7 @@
 
 use crate::files::{self, Kind, SectionSchema, SettingSchema};
 use crate::keys;
-use crate::theme::{self, Theme};
+use crate::theme::Theme;
 use crate::widgets::{self, Btn, Icon};
 use eframe::egui::{self, Color32, RichText};
 use serde_json::{Map, Value};
@@ -347,19 +347,7 @@ fn swatch(ui: &mut egui::Ui, c: Color32, t: &Theme) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(46.0, 30.0), egui::Sense::click());
     let p = ui.painter();
     let inner = rect.shrink(3.0);
-    p.rect(
-        rect,
-        9.0,
-        t.ctrl,
-        theme::stroke(
-            1.0,
-            if resp.hovered() {
-                t.accent
-            } else {
-                t.ctrl_border
-            },
-        ),
-    );
+    widgets::crisp_rect(p, rect, 9.0, t.ctrl, if resp.hovered() { t.accent } else { t.ctrl_border });
     if c.a() < 255 {
         let n = 6.0;
         let cells = p.with_clip_rect(inner);
@@ -380,6 +368,6 @@ fn swatch(ui: &mut egui::Ui, c: Color32, t: &Theme) -> egui::Response {
         }
     }
     let edge = if t.light { Color32::from_black_alpha(22) } else { Color32::from_white_alpha(28) };
-    p.rect(inner, 6.5, c, theme::stroke(1.0, edge));
+    widgets::crisp_rect(p, inner, 6.5, c, edge);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
