@@ -1,0 +1,212 @@
+package prism.builtin.stats;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import prism.api.Plugin;
+import prism.api.PluginContext;
+import prism.api.event.LocationEvent;
+import prism.api.game.Sidebar;
+import prism.api.game.TabEntry;
+import prism.api.hypixel.Location;
+import prism.api.json.Json;
+import prism.api.settings.Section;
+import prism.api.settings.Setting;
+import prism.api.source.Reply;
+import prism.api.source.Source;
+import prism.api.tab.TabColumn;
+
+/**
+ * Stats: Bed Wars stats in the tab list, from the player's own Hypixel key. Looks up everyone in
+ * the tab list once (kept for 10 minutes), a few at a time, and keeps to Hypixel's rate limit
+ * through Prism's shared Hypixel source.
+ */
+public final class StatsPlugin implements Plugin {
+    private static final long FRESH_MS = 10 * 60_000, RETRY_MS = 2 * 60_000;
+    private static final int AT_ONCE = 3, COLUMNS = 6;
+    private static final String WAIT = "§8…", NONE = "§8-";
+    static final String[] WHERE = {"Bed Wars games", "Bed Wars games and lobbies"};
+    static final String[] MODES = {"This mode", "Overall"};
+
+    private PluginContext ctx;
+    private Source hypixel;
+    private Setting<Boolean> show, colours;
+    private Setting<String> where, mode, sort;
+    private final List<Setting<String>> slots = new ArrayList<>();
+    private final List<TabColumn> columns = new ArrayList<>();
+    private final List<Stat> shown = new ArrayList<>();
+    private final Map<UUID, Looked> looked = new ConcurrentHashMap<>();
+    /** Everyone in tab with stats, for the current mode (rebuilt every refresh; the sort reads it). */
+    private volatile Map<UUID, Bedwars> current = new ConcurrentHashMap<>();
+    private final AtomicInteger asking = new AtomicInteger();
+    private volatile boolean active, toldNoKey, stopped;
+
+    /** A player's reply from Hypixel: their player object, or null when Hypixel has no such player. */
+    private static final class Looked {
+        final Object player;
+        final long at;
+        final boolean pending, failed;
+
+        Looked(Object player, long at, boolean pending, boolean failed) {
+            this.player = player;
+            this.at = at;
+            this.pending = pending;
+            this.failed = failed;
+        }
+    }
+
+    @Override
+    public void onEnable(PluginContext ctx) {
+        this.ctx = ctx;
+        hypixel = ctx.sources().hypixel();
+        Section tab = ctx.settings().section("tab", "Tab list").describe("Stat columns in the tab list");
+        show = tab.toggle("show", "Stats in tab", true).describe("Adds stat columns to the tab list");
+        where = tab.choice("where", "Show in", WHERE[0], WHERE).describe("Lobbies use more of your key");
+        mode = tab.choice("mode", "Stats for", MODES[0], MODES).describe("Your game's mode, or all modes");
+        Stat[] defaults = {Stat.STARS, Stat.FKDR, Stat.WLR, Stat.FINALS, Stat.WINS, Stat.WINSTREAK};
+        for (int i = 0; i < COLUMNS; i++) {
+            Setting<String> s = tab.choice("col" + (i + 1), "Column " + (i + 1), defaults[i].label, Stat.labels());
+            if (i == 0) s.describe("Pick None to leave a column out");
+            slots.add(s);
+        }
+        colours = tab.toggle("colours", "Colours", true).describe("Prestige colours, and colour steps for each stat");
+        String[] sorts = Stat.labels();
+        sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, sorts).describe("Stronger players first in each team");
+
+        for (Setting<String> s : slots) s.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
+        colours.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
+        mode.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
+        show.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
+        sort.onChange(v -> applySort());
+        ctx.events().on(LocationEvent.class, e -> clearCells());
+        ctx.scheduler().runOnClientThread(this::rebuild);   // reads the game, so on its thread
+        applySort();
+        ctx.scheduler().every(1000, this::refresh);
+    }
+
+    @Override
+    public void onDisable() {
+        stopped = true;   // Prism removes the columns and the sort itself
+        columns.clear();
+        looked.clear();
+    }
+
+    /** The columns as the settings pick them (all removed and added again, in order). */
+    private void rebuild() {
+        if (stopped) return;
+        for (TabColumn c : columns) c.remove();
+        columns.clear();
+        shown.clear();
+        if (!show.get()) return;
+        for (Setting<String> s : slots) {
+            Stat stat = Stat.byLabel(s.get());
+            if (stat == Stat.NONE || shown.contains(stat)) continue;
+            shown.add(stat);
+            columns.add(ctx.tab().column(stat.name().toLowerCase(Locale.ROOT), stat.heading));
+        }
+        refresh();
+    }
+
+    private void applySort() {
+        Stat by = Stat.byLabel(sort.get());
+        if (by == Stat.NONE) {
+            ctx.tab().sortBy(null);
+            return;
+        }
+        ctx.tab().sortBy(id -> {
+            if (!active) return Double.NaN;
+            Bedwars b = stats(id);
+            return b == null ? Double.NaN : by.value(b);
+        });
+    }
+
+    private void clearCells() {
+        for (TabColumn c : columns) c.clear();
+    }
+
+    /** Once a second on the client thread: who's in tab, what to ask Hypixel, what each cell shows. */
+    private void refresh() {
+        boolean now = show.get() && inBedWars();
+        if (now && !hypixel.hasKey()) {   // nothing to show without the player's key
+            if (!toldNoKey) {
+                toldNoKey = true;
+                ctx.game().chat("§7[Stats] Add your Hypixel key in the Prism menu > Sources and keys to see stats in tab.");
+            }
+            now = false;
+        }
+        if (now != active) {
+            active = now;
+            if (!now) clearCells();
+        }
+        if (!now || columns.isEmpty()) return;
+        long time = System.currentTimeMillis();
+        String prefix = prefix();
+        boolean colour = colours.get();
+        Map<UUID, Bedwars> next = new ConcurrentHashMap<>();
+        for (TabEntry e : ctx.game().tabList()) {
+            UUID id = e.uuid();
+            if (id == null || id.version() != 4) continue;   // Hypixel's NPCs and nicks aren't real accounts
+            Looked l = looked.get(id);
+            if (l == null || (!l.pending && time - l.at > (l.failed ? RETRY_MS : FRESH_MS))) ask(id, time);
+            l = looked.get(id);
+            Bedwars b = l == null || l.player == null ? null : Bedwars.from(l.player, prefix);
+            if (b != null) next.put(id, b);
+            for (int c = 0; c < columns.size(); c++) {
+                String text = b != null ? shown.get(c).cell(b, colour) : l == null || l.pending ? WAIT : NONE;
+                columns.get(c).set(id, text);
+            }
+        }
+        current = next;
+    }
+
+    private Bedwars stats(UUID id) {
+        return current.get(id);
+    }
+
+    private String prefix() {
+        if (!MODES[0].equals(mode.get())) return "";
+        Location loc = ctx.hypixel().location();
+        return loc == null ? "" : Bedwars.prefix(loc.mode());
+    }
+
+    private void ask(UUID id, long time) {
+        if (asking.get() >= AT_ONCE) return;
+        Looked before = looked.get(id);
+        looked.put(id, new Looked(before == null ? null : before.player, time, true, false));
+        asking.incrementAndGet();
+        hypixel.get("/v2/player?uuid=" + id.toString().replace("-", "")).whenComplete((r, t) -> {
+            asking.decrementAndGet();
+            looked.put(id, read(r, before));
+        });
+    }
+
+    private Looked read(Reply r, Looked before) {
+        long now = System.currentTimeMillis();
+        Object old = before == null ? null : before.player;
+        if (r == null || !r.ok()) {
+            if (r != null && r.status() != 0) ctx.log().warn("Hypixel answered " + r.status() + " for a player");
+            return new Looked(old, now, false, true);
+        }
+        try {
+            Object body = Json.parse(r.body());
+            Object player = Json.at(body, "player");
+            return new Looked(player instanceof Map ? player : null, now, false, false);
+        } catch (RuntimeException e) {
+            ctx.log().warn("bad reply from Hypixel: " + e.getMessage());
+            return new Looked(old, now, false, true);
+        }
+    }
+
+    /** In Bed Wars (a game, or a lobby when picked), from Hypixel's Mod API or else the scoreboard. */
+    private boolean inBedWars() {
+        Location loc = ctx.hypixel().location();
+        if (loc != null) return loc.is("BEDWARS") && (loc.inGame() || WHERE[1].equals(where.get()));
+        Sidebar side = ctx.game().sidebar();
+        return side != null && side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT).contains("BED WARS");
+    }
+}

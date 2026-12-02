@@ -23,7 +23,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import prism.api.Logger;
-import prism.core.config.Json;
+import prism.api.json.Json;
 
 /**
  * The plugin catalog for the in-game menu and {@code /prism install}: the plugins approved on the

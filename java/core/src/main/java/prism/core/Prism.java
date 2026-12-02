@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.21.0";
+    public static final String VERSION = "0.22.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -70,6 +70,9 @@ public final class Prism {
             CommandRegistry commands = new CommandRegistry(game);
             ChatService chat = new ChatService(mappings, minecraft.getClassLoader(), bus, commands);
             game.chatService(chat);
+            TabService tabService = new TabService(CoreLog.forSource("tab"));
+            prism.core.game.TabRenderer tabRenderer = new prism.core.game.TabRenderer(mappings, minecraft.getClassLoader(),
+                    ClientThread::minecraft, CoreLog.forSource("tab"));
             GameHooks.register(hooks, new GameHooks.Target() {
                 public <E> E post(E event) { return b.post(event); }
                 public int[] screenSize(float partialTicks) { return game.drawImpl().screenSize(); }
@@ -79,6 +82,9 @@ public final class Prism {
                 public boolean chatSending(Object[] args) { return chat.sending(args); }
                 public boolean chatTyped(Object screen, String message, boolean addToChat) {
                     return chat.typed(screen, message, addToChat);
+                }
+                public boolean tabList(Object overlay, int width, Object scoreboard, Object objective) {
+                    return tabRenderer.render(overlay, width, scoreboard, objective, tabService);
                 }
             });
             log.info("hooks placed: " + hooks.install());
@@ -131,6 +137,8 @@ public final class Prism {
             plugins.hud(hudService);
             plugins.alerts(alertService);
             plugins.sources(sourceService);
+            plugins.tab(tabService);
+            plugins.hypixel(new HypixelService(game, connections, bus, CoreLog.forSource("hypixel")));
             plugins.showMessages(pluginMessages::get);
             Catalog catalog = new Catalog(dir.resolve("plugins"), CoreLog.forSource("catalog"));
             MenuService m = new MenuService(plugins, coreSettings, catalog, menuKey, hudKey, hudService, opacity, theme, layout,

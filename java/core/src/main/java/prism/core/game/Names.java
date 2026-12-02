@@ -36,6 +36,13 @@ final class Names {
         {"BlockPos", "net.minecraft.util.BlockPos", "cj"},
         {"IBlockState", "net.minecraft.block.state.IBlockState", "alz"},
         {"Block", "net.minecraft.block.Block", "afh"},
+        {"GuiPlayerTabOverlay", "net.minecraft.client.gui.GuiPlayerTabOverlay", "awh"},
+        {"FontRenderer", "net.minecraft.client.gui.FontRenderer", "avn"},
+        {"Gui", "net.minecraft.client.gui.Gui", "avp"},
+        {"TextureManager", "net.minecraft.client.renderer.texture.TextureManager", "bmj"},
+        {"NetworkManager", "net.minecraft.network.NetworkManager", "ek"},
+        {"EnumPlayerModelParts", "net.minecraft.entity.player.EnumPlayerModelParts", "wo"},
+        {"GlStateManager", "net.minecraft.client.renderer.GlStateManager", "bfl"},
     };
 
     /** key, MCP, SRG, vanilla */
@@ -61,6 +68,11 @@ final class Names {
         {"Item#itemRegistry", "itemRegistry", "field_150901_e", "e"},
         {"World#loadedEntityList", "loadedEntityList", "field_72996_f", "f"},
         {"Block#blockRegistry", "blockRegistry", "field_149771_c", "c"},
+        {"GuiPlayerTabOverlay#field_175252_a", "field_175252_a", "field_175252_a", "a"},
+        {"GuiPlayerTabOverlay#header", "header", "field_175256_i", "i"},
+        {"GuiPlayerTabOverlay#footer", "footer", "field_175255_h", "h"},
+        {"FontRenderer#FONT_HEIGHT", "FONT_HEIGHT", "field_78288_b", "a"},
+        {"Minecraft#fontRendererObj", "fontRendererObj", "field_71466_p", "k"},
     };
 
     /** key, descriptor (MCP and Forge), MCP, SRG, vanilla, vanilla descriptor */
@@ -116,5 +128,28 @@ final class Names {
         {"EntityItem#getEntityItem", "()Lnet/minecraft/item/ItemStack;", "getEntityItem", "func_92059_d", "l", "()Lzx;"},
         {"IBlockState#getBlock", "()Lnet/minecraft/block/Block;", "getBlock", "func_177230_c", "c", "()Lafh;"},
         {"Block#getMetaFromState", "(Lnet/minecraft/block/state/IBlockState;)I", "getMetaFromState", "func_176201_c", "c", "(Lalz;)I"},
+        {"GuiPlayerTabOverlay#getPlayerName", "(Lnet/minecraft/client/network/NetworkPlayerInfo;)Ljava/lang/String;", "getPlayerName", "func_175243_a", "a", "(Lbdc;)Ljava/lang/String;"},
+        {"GuiPlayerTabOverlay#drawPing", "(IIILnet/minecraft/client/network/NetworkPlayerInfo;)V", "drawPing", "func_175245_a", "a", "(IIILbdc;)V"},
+        {"GuiPlayerTabOverlay#drawScoreboardValues", "(Lnet/minecraft/scoreboard/ScoreObjective;ILjava/lang/String;IILnet/minecraft/client/network/NetworkPlayerInfo;)V", "drawScoreboardValues", "func_175247_a", "a", "(Lauk;ILjava/lang/String;IILbdc;)V"},
+        {"FontRenderer#drawStringWithShadow", "(Ljava/lang/String;FFI)I", "drawStringWithShadow", "func_175063_a", "a", "(Ljava/lang/String;FFI)I"},
+        {"FontRenderer#getStringWidth", "(Ljava/lang/String;)I", "getStringWidth", "func_78256_a", "a", "(Ljava/lang/String;)I"},
+        {"FontRenderer#listFormattedStringToWidth", "(Ljava/lang/String;I)Ljava/util/List;", "listFormattedStringToWidth", "func_78271_c", "c", "(Ljava/lang/String;I)Ljava/util/List;"},
+        {"Gui#drawRect", "(IIIII)V", "drawRect", "func_73734_a", "a", "(IIIII)V"},
+        {"Gui#drawScaledCustomSizeModalRect", "(IIFFIIIIFF)V", "drawScaledCustomSizeModalRect", "func_152125_a", "a", "(IIFFIIIIFF)V"},
+        {"Minecraft#getTextureManager", "()Lnet/minecraft/client/renderer/texture/TextureManager;", "getTextureManager", "func_110434_K", "P", "()Lbmj;"},
+        {"Minecraft#isIntegratedServerRunning", "()Z", "isIntegratedServerRunning", "func_71387_A", "E", "()Z"},
+        {"Minecraft#getNetHandler", "()Lnet/minecraft/client/network/NetHandlerPlayClient;", "getNetHandler", "func_147114_u", "u", "()Lbcy;"},
+        {"TextureManager#bindTexture", "(Lnet/minecraft/util/ResourceLocation;)V", "bindTexture", "func_110577_a", "a", "(Ljy;)V"},
+        {"NetHandlerPlayClient#getNetworkManager", "()Lnet/minecraft/network/NetworkManager;", "getNetworkManager", "func_147298_b", "a", "()Lek;"},
+        {"NetworkManager#getIsencrypted", "()Z", "getIsencrypted", "func_179292_f", "f", "()Z"},
+        {"NetworkPlayerInfo#getLocationSkin", "()Lnet/minecraft/util/ResourceLocation;", "getLocationSkin", "func_178837_g", "g", "()Ljy;"},
+        {"World#getPlayerEntityByUUID", "(Ljava/util/UUID;)Lnet/minecraft/entity/player/EntityPlayer;", "getPlayerEntityByUUID", "func_152378_a", "b", "(Ljava/util/UUID;)Lwn;"},
+        {"EntityPlayer#isWearing", "(Lnet/minecraft/entity/player/EnumPlayerModelParts;)Z", "isWearing", "func_175148_a", "a", "(Lwo;)Z"},
+        {"ScoreObjective#getRenderType", "()Lnet/minecraft/scoreboard/IScoreObjectiveCriteria$EnumRenderType;", "getRenderType", "func_178766_e", "e", "()Lauu$a;"},
+        {"Scoreboard#getValueFromObjective", "(Ljava/lang/String;Lnet/minecraft/scoreboard/ScoreObjective;)Lnet/minecraft/scoreboard/Score;", "getValueFromObjective", "func_96529_a", "c", "(Ljava/lang/String;Lauk;)Laum;"},
+        {"GlStateManager#color(FFFF)V", "(FFFF)V", "color", "func_179131_c", "c", "(FFFF)V"},
+        {"GlStateManager#enableAlpha", "()V", "enableAlpha", "func_179141_d", "d", "()V"},
+        {"GlStateManager#enableBlend", "()V", "enableBlend", "func_179147_l", "l", "()V"},
+        {"GlStateManager#tryBlendFuncSeparate", "(IIII)V", "tryBlendFuncSeparate", "func_179120_a", "a", "(IIII)V"},
     };
 }

@@ -37,6 +37,12 @@ final class Tasks {
         return t;
     }
 
+    /** Runs {@code task} on the timer thread after a delay (Prism's own short jobs, not plugins'). */
+    static void schedule(Runnable task, long delay, TimeUnit unit) {
+        ScheduledThreadPoolExecutor t = timer;
+        if (t != null) t.schedule(task, delay, unit);
+    }
+
     /** A plugin's scheduler: everything it scheduled is cancelled by {@link #close()}. */
     static final class Owned implements Scheduler {
         private final Logger log;

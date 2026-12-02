@@ -17,4 +17,12 @@ shadowJar {
     relocate 'org.objectweb.asm', 'prism.shadow.asm'
     exclude 'module-info.class', 'META-INF/versions/**', 'META-INF/maven/**'
 }
+// the built-in categories, loaded like plugins (see PluginManager.BUILTINS); not named .jar, or
+// shadow would unpack them into the core
+processResources {
+    from(project(':builtin-stats').tasks.named('jar')) {
+        into 'builtin'
+        rename { 'stats.plugin' }
+    }
+}
 assemble.dependsOn shadowJar

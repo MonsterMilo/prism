@@ -13,4 +13,5 @@ public class Scoreboard {
         return out;
     }
     public ScorePlayerTeam getPlayersTeam(String name) { return teams.get(name); }
+    public Score getValueFromObjective(String name, ScoreObjective o) { return new Score(name, scores.getOrDefault(name, 0)); }
 }

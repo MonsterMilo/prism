@@ -35,6 +35,12 @@ public interface PluginContext {
     /** Web APIs that use the player's own keys (pasted on Prism's Sources and keys page). */
     prism.api.source.Sources sources();
 
+    /** Hypixel's Mod API: where you are on Hypixel and your party. */
+    prism.api.hypixel.Hypixel hypixel();
+
+    /** Columns in the tab list, and how players are sorted there. */
+    prism.api.tab.TabList tab();
+
     /** A folder for this plugin's own files (created on first call). */
     Path dataFolder();
 }

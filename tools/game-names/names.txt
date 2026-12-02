@@ -101,3 +101,39 @@ M net/minecraft/block/state/IBlockState getBlock
 C net/minecraft/block/Block
 F net/minecraft/block/Block blockRegistry
 M net/minecraft/block/Block getMetaFromState
+# 0.22: tab list stat columns (the tab list drawn like the game, with plugins' columns)
+C net/minecraft/client/gui/GuiPlayerTabOverlay
+F net/minecraft/client/gui/GuiPlayerTabOverlay field_175252_a
+F net/minecraft/client/gui/GuiPlayerTabOverlay header
+F net/minecraft/client/gui/GuiPlayerTabOverlay footer
+M net/minecraft/client/gui/GuiPlayerTabOverlay getPlayerName
+M net/minecraft/client/gui/GuiPlayerTabOverlay drawPing
+M net/minecraft/client/gui/GuiPlayerTabOverlay drawScoreboardValues
+C net/minecraft/client/gui/FontRenderer
+F net/minecraft/client/gui/FontRenderer FONT_HEIGHT
+M net/minecraft/client/gui/FontRenderer drawStringWithShadow
+M net/minecraft/client/gui/FontRenderer getStringWidth
+M net/minecraft/client/gui/FontRenderer listFormattedStringToWidth
+C net/minecraft/client/gui/Gui
+M net/minecraft/client/gui/Gui drawRect
+M net/minecraft/client/gui/Gui drawScaledCustomSizeModalRect
+F net/minecraft/client/Minecraft fontRendererObj
+M net/minecraft/client/Minecraft getTextureManager
+M net/minecraft/client/Minecraft isIntegratedServerRunning
+M net/minecraft/client/Minecraft getNetHandler
+C net/minecraft/client/renderer/texture/TextureManager
+M net/minecraft/client/renderer/texture/TextureManager bindTexture
+M net/minecraft/client/network/NetHandlerPlayClient getNetworkManager
+C net/minecraft/network/NetworkManager
+M net/minecraft/network/NetworkManager getIsencrypted
+M net/minecraft/client/network/NetworkPlayerInfo getLocationSkin
+M net/minecraft/world/World getPlayerEntityByUUID
+M net/minecraft/entity/player/EntityPlayer isWearing
+C net/minecraft/entity/player/EnumPlayerModelParts
+M net/minecraft/scoreboard/ScoreObjective getRenderType
+M net/minecraft/scoreboard/Scoreboard getValueFromObjective
+C net/minecraft/client/renderer/GlStateManager
+M net/minecraft/client/renderer/GlStateManager color (FFFF)V
+M net/minecraft/client/renderer/GlStateManager enableAlpha
+M net/minecraft/client/renderer/GlStateManager enableBlend
+M net/minecraft/client/renderer/GlStateManager tryBlendFuncSeparate

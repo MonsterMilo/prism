@@ -74,7 +74,7 @@ final class SourceService {
             return t;
         });
         web.setRemoveOnCancelPolicy(true);
-        Def h = new Def(HYPIXEL, "Hypixel", "Player stats", "api.hypixel.net");
+        Def h = new Def(HYPIXEL, "Hypixel", "Player stats", System.getProperty("prism.hypixel.host", "api.hypixel.net"));   // tests only
         h.where = "API-Key";
         h.testPath = "/v2/punishmentstats";
         defs.put(HYPIXEL, h);

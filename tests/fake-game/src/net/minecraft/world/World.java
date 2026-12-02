@@ -10,5 +10,9 @@ public class World {
         return s != null ? s : net.minecraft.block.Block.AIR.state(0);
     }
     public long getWorldTime() { return 6000; }
+    public net.minecraft.entity.player.EntityPlayer getPlayerEntityByUUID(java.util.UUID id) {
+        for (net.minecraft.entity.player.EntityPlayer p : playerEntities) if (p.getGameProfile().getId().equals(id)) return p;
+        return null;
+    }
     public net.minecraft.scoreboard.Scoreboard getScoreboard() { return worldScoreboard; }
 }

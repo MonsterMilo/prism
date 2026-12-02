@@ -1,0 +1,257 @@
+package prism.core.game;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+import prism.api.Logger;
+
+/**
+ * Draws the tab list the way the game does (header, faces, names, the scoreboard value, ping,
+ * footer), with plugins' columns between the names and the ping, a row of their headings on top,
+ * and players sorted within each team when a plugin asks. Follows GuiPlayerTabOverlay.renderPlayerlist
+ * of 1.8.9 and calls the game's own pieces (its name, ping and score drawing), so names keep whatever
+ * the server or the client put in them. Only used while some column has something to show.
+ */
+public final class TabRenderer {
+    /** What plugins added: column headings, cells and the sort. Read on the client thread. */
+    public interface Model {
+        /** The columns to draw, in order; empty draws nothing (the game's own tab list shows). */
+        List<String> headings();
+
+        /** Column {@code col}'s text for a player ({@code §} colours), or null. */
+        String cell(int col, UUID player);
+
+        /** Sort score within a team, higher first; NaN keeps the server's order. */
+        double score(UUID player);
+    }
+
+    private static final int GAP = 6, ROW = 9;
+    private static final int ROW_BACK = 553648127;   // the game's row shade (0x20FFFFFF)
+
+    private final Mapped m;
+    private final Supplier<Object> minecraft;
+    private final Logger log;
+    private boolean failed;
+    private Method sortedCopy, profileName, profileId;
+    private Object hat, cape, hearts;
+
+    public TabRenderer(String mappings, ClassLoader loader, Supplier<Object> minecraft, Logger log) {
+        this.m = new Mapped(mappings, loader);
+        this.minecraft = minecraft;
+        this.log = log;
+    }
+
+    /** Draws the tab list if the model has columns; false lets the game draw its own. */
+    public boolean render(Object overlay, int width, Object scoreboard, Object objective, Model model) {
+        if (failed) return false;
+        List<String> heads = model.headings();
+        if (heads.isEmpty()) return false;
+        try {
+            draw(overlay, width, scoreboard, objective, model, heads);
+            return true;
+        } catch (Throwable t) {
+            failed = true;   // from now on the game's own tab list
+            log.error("can't draw the tab list on this client; using the game's", t);
+            return false;
+        }
+    }
+
+    private static final class Row {
+        final Object info;
+        final UUID id;
+        final String name, shown, team;
+        final boolean spectator;
+        final double score;
+
+        Row(Object info, UUID id, String name, String shown, String team, boolean spectator, double score) {
+            this.info = info;
+            this.id = id;
+            this.name = name;
+            this.shown = shown;
+            this.team = team;
+            this.spectator = spectator;
+            this.score = score;
+        }
+    }
+
+    private void draw(Object overlay, int width, Object scoreboard, Object objective, Model model, List<String> heads)
+            throws Exception {
+        Object mc = minecraft.get();
+        Object fr = m.get("Minecraft#fontRendererObj", mc);
+        Object net = m.get("EntityPlayerSP#sendQueue", m.get("Minecraft#thePlayer", mc));
+        resolve();
+        // the game's order (spectators last, then team, then name), then plugins' sort within each team
+        Object ordering = m.getStatic("GuiPlayerTabOverlay#field_175252_a");
+        List<?> sorted = (List<?>) sortedCopy.invoke(ordering, (Collection<?>) m.call("NetHandlerPlayClient#getPlayerInfoMap", net));
+        List<Row> rows = new ArrayList<>();
+        int nameW = 0, scoreW = 0;
+        boolean heartsShown = objective != null && m.call("ScoreObjective#getRenderType", objective) == hearts;
+        for (Object info : sorted) {
+            Object profile = m.call("NetworkPlayerInfo#getGameProfile", info);
+            String name = (String) profileName.invoke(profile);
+            UUID id = (UUID) profileId.invoke(profile);
+            String shown = (String) m.call("GuiPlayerTabOverlay#getPlayerName", overlay, info);
+            Object team = m.call("NetworkPlayerInfo#getPlayerTeam", info);
+            String teamName = team == null ? "" : (String) m.call("ScorePlayerTeam#getRegisteredName", team);
+            boolean spectator = gameTypeId(info) == 3;
+            rows.add(new Row(info, id, name, shown, teamName, spectator, id == null ? Double.NaN : model.score(id)));
+            nameW = Math.max(nameW, width(fr, shown));
+            if (objective != null && !heartsShown) {
+                Object score = m.call("Scoreboard#getValueFromObjective", scoreboard, name, objective);
+                scoreW = Math.max(scoreW, width(fr, " " + m.call("Score#getScorePoints", score)));
+            }
+        }
+        rows.sort(Comparator.<Row, Boolean>comparing(r -> r.spectator).thenComparing(r -> r.team)
+                .thenComparing(r -> Double.isNaN(r.score) ? Double.POSITIVE_INFINITY : -r.score, Comparator.nullsFirst(Comparator.naturalOrder())));
+        // a stable sort: ties keep the game's own order (by name)
+        if (rows.size() > 80) rows = new ArrayList<>(rows.subList(0, 80));
+
+        // columns: each as wide as its widest text
+        int cols = heads.size();
+        int[] colW = new int[cols];
+        String[][] cells = new String[rows.size()][cols];
+        for (int c = 0; c < cols; c++) colW[c] = width(fr, heads.get(c));
+        for (int r = 0; r < rows.size(); r++) {
+            UUID id = rows.get(r).id;
+            for (int c = 0; c < cols; c++) {
+                String s = id == null ? null : model.cell(c, id);
+                cells[r][c] = s;
+                if (s != null) colW[c] = Math.max(colW[c], width(fr, s));
+            }
+        }
+        int extra = 0;
+        for (int w : colW) extra += w + GAP;
+
+        // the game's grid: at most 20 rows per column of players
+        int count = rows.size(), perCol = count, gridCols = 1;
+        while (perCol > 20) perCol = (count + ++gridCols - 1) / gridCols;
+        boolean faces = (Boolean) m.call("Minecraft#isIntegratedServerRunning", mc)
+                || (Boolean) m.call("NetworkManager#getIsencrypted", m.call("NetHandlerPlayClient#getNetworkManager", m.call("Minecraft#getNetHandler", mc)));
+        int scoreSpace = objective == null ? 0 : heartsShown ? 90 : scoreW;
+        int cellW = Math.min(gridCols * ((faces ? 9 : 0) + nameW + extra + scoreSpace + 13), width - 50) / gridCols;
+        int left = width / 2 - (cellW * gridCols + (gridCols - 1) * 5) / 2;
+        int y = 10;
+        int boxW = cellW * gridCols + (gridCols - 1) * 5;
+        int fontH = (Integer) m.get("FontRenderer#FONT_HEIGHT", fr);
+        List<String> header = lines(fr, m.get("GuiPlayerTabOverlay#header", overlay), width - 50);
+        List<String> footer = lines(fr, m.get("GuiPlayerTabOverlay#footer", overlay), width - 50);
+        for (String s : header) boxW = Math.max(boxW, width(fr, s));
+        for (String s : footer) boxW = Math.max(boxW, width(fr, s));
+
+        if (!header.isEmpty()) {
+            rect(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + header.size() * fontH, Integer.MIN_VALUE);
+            for (String s : header) {
+                text(fr, s, width / 2 - width(fr, s) / 2, y, -1);
+                y += fontH;
+            }
+            y++;
+        }
+        // one more row on top for the headings
+        rect(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + (perCol + 1) * ROW, Integer.MIN_VALUE);
+        for (int g = 0; g < gridCols; g++) {
+            int x = left + g * (cellW + 5) + (faces ? 9 : 0) + nameW + GAP;
+            for (int c = 0; c < cols; c++) {
+                String h = "§7" + heads.get(c);
+                text(fr, h, x + colW[c] - width(fr, h), y, -1);
+                x += colW[c] + GAP;
+            }
+        }
+        int top = y + ROW;
+        for (int i = 0; i < perCol * gridCols; i++) {
+            int g = i / perCol, inCol = i % perCol;
+            int x = left + g * cellW + g * 5;
+            int ry = top + inCol * ROW;
+            rect(x, ry, x + cellW, ry + 8, ROW_BACK);
+            m.callStatic("GlStateManager#color(FFFF)V", 1f, 1f, 1f, 1f);
+            m.callStatic("GlStateManager#enableAlpha");
+            m.callStatic("GlStateManager#enableBlend");
+            m.callStatic("GlStateManager#tryBlendFuncSeparate", 770, 771, 1, 0);
+            if (i >= count) continue;
+            Row row = rows.get(i);
+            int rowLeft = x;
+            if (faces) {
+                face(mc, row, x, ry);
+                x += 9;
+            }
+            if (row.spectator) text(fr, "§o" + row.shown, x, ry, -1862270977);
+            else text(fr, row.shown, x, ry, -1);
+            int cx = x + nameW + GAP;
+            for (int c = 0; c < cols; c++) {
+                String s = cells[i][c];
+                if (s != null && !s.isEmpty()) text(fr, s, cx + colW[c] - width(fr, s), ry, -1);
+                cx += colW[c] + GAP;
+            }
+            if (objective != null && !row.spectator) {
+                int from = x + nameW + extra + 1, to = from + scoreSpace;
+                if (to - from > 5) m.call("GuiPlayerTabOverlay#drawScoreboardValues", overlay, objective, ry, row.name, from, to, row.info);
+            }
+            m.call("GuiPlayerTabOverlay#drawPing", overlay, cellW, rowLeft, ry, row.info);
+        }
+        if (!footer.isEmpty()) {
+            y = top + perCol * ROW + 1;
+            rect(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + footer.size() * fontH, Integer.MIN_VALUE);
+            for (String s : footer) {
+                text(fr, s, width / 2 - width(fr, s) / 2, y, -1);
+                y += fontH;
+            }
+        }
+    }
+
+    /** The player's face (and hat layer), upside down for Dinnerbone and Grumm, like the game. */
+    private void face(Object mc, Row row, int x, int y) throws Exception {
+        Object world = m.get("Minecraft#theWorld", mc);
+        Object player = world == null || row.id == null ? null : m.call("World#getPlayerEntityByUUID", world, row.id);
+        boolean flip = player != null && (Boolean) m.call("EntityPlayer#isWearing", player, cape)
+                && ("Dinnerbone".equals(row.name) || "Grumm".equals(row.name));
+        m.call("TextureManager#bindTexture", m.call("Minecraft#getTextureManager", mc), m.call("NetworkPlayerInfo#getLocationSkin", row.info));
+        int v = 8 + (flip ? 8 : 0), h = 8 * (flip ? -1 : 1);
+        m.callStatic("Gui#drawScaledCustomSizeModalRect", x, y, 8f, (float) v, 8, h, 8, 8, 64f, 64f);
+        if (player != null && (Boolean) m.call("EntityPlayer#isWearing", player, hat)) {
+            m.callStatic("Gui#drawScaledCustomSizeModalRect", x, y, 40f, (float) v, 8, h, 8, 8, 64f, 64f);
+        }
+    }
+
+    private int gameTypeId(Object info) {
+        Object type = m.call("NetworkPlayerInfo#getGameType", info);
+        return type == null ? -1 : (Integer) m.call("WorldSettings.GameType#getID", type);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> lines(Object fr, Object component, int max) {
+        if (component == null) return new ArrayList<>();
+        String text = (String) m.call("IChatComponent#getFormattedText", component);
+        return (List<String>) m.call("FontRenderer#listFormattedStringToWidth", fr, text, max);
+    }
+
+    private int width(Object fr, String s) {
+        return (Integer) m.call("FontRenderer#getStringWidth", fr, s);
+    }
+
+    private void text(Object fr, String s, int x, int y, int color) {
+        m.call("FontRenderer#drawStringWithShadow", fr, s, (float) x, (float) y, color);
+    }
+
+    private void rect(int x1, int y1, int x2, int y2, int color) {
+        m.callStatic("Gui#drawRect", x1, y1, x2, y2, color);
+    }
+
+    private void resolve() throws Exception {
+        if (sortedCopy != null) return;
+        Object ordering = m.getStatic("GuiPlayerTabOverlay#field_175252_a");
+        sortedCopy = ordering.getClass().getMethod("sortedCopy", Iterable.class);
+        sortedCopy.setAccessible(true);
+        Class<?> profile = m.cls("NetworkPlayerInfo").getClassLoader().loadClass("com.mojang.authlib.GameProfile");
+        profileName = profile.getMethod("getName");
+        profileId = profile.getMethod("getId");
+        Object[] parts = m.cls("EnumPlayerModelParts").getEnumConstants();
+        cape = parts[0];   // CAPE, JACKET, LEFT_SLEEVE, RIGHT_SLEEVE, LEFT_PANTS_LEG, RIGHT_PANTS_LEG, HAT
+        hat = parts[6];
+        Object[] types = m.method("ScoreObjective#getRenderType").getReturnType().getEnumConstants();
+        hearts = types[1];   // INTEGER, HEARTS
+    }
+}

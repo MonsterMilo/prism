@@ -194,6 +194,9 @@ public final class Menu implements View {
         drawPalette();
     }
 
+    /** A group's name above its pages in the sidebar. */
+    private static final float GROUP_H = 14;
+
     private void drawSidebar(List<MenuModel.Page> pages, float x, float y, float w, float h) {
         Paint.gem(x + 15, y + 19, 11, T.gem != null ? T.gem : new int[] {T.accent, T.accent, T.accent, T.accent});
         Text.draw("Prism", x + 25, y + 10, 9.5f, T.text, true);
@@ -204,11 +207,23 @@ public final class Menu implements View {
         navW = w;
         navTop = listTop;
         navBottom = listBottom;
-        navMax = Math.max(0, pages.size() * 17 - 1 - (listBottom - listTop));
+        float total = pages.size() * 17 - 1;
+        String g = null;
+        for (MenuModel.Page p : pages) {
+            if (p.group() != null && !p.group().equals(g)) total += GROUP_H;
+            g = p.group();
+        }
+        navMax = Math.max(0, total - (listBottom - listTop));
         navScroll = clamp(navScroll, 0, navMax);
         Paint.clip(x, listTop, w, listBottom - listTop);
         float iy = listTop - navScroll;
+        String group = null;
         for (MenuModel.Page p : pages) {
+            if (p.group() != null && !p.group().equals(group)) {   // "BUILT-IN", "PLUGINS"
+                Text.draw(p.group().toUpperCase(Locale.ROOT), x + 10, iy + GROUP_H - Text.height(SMALL) - 3, SMALL, T.section, true);
+                iy += GROUP_H;
+            }
+            group = p.group();
             if (iy + 16 <= listTop || iy >= listBottom) {   // scrolled out of view
                 iy += 17;
                 continue;
@@ -418,8 +433,16 @@ public final class Menu implements View {
         Paint.clip(px, top, pw, bodyH);
         inBody = true;
         float y = top - scroll;
+        String group = null;
         for (MenuModel.Page p : pages) {
             if (MenuModel.CATALOG.equals(p.id())) continue;
+            if (p.group() != null && !p.group().equals(group)) {
+                if (y + GROUP_H > top && y < top + bodyH) {
+                    Text.draw(p.group().toUpperCase(Locale.ROOT), x + 4, y + GROUP_H - Text.height(SMALL) - 3, SMALL, T.section, true);
+                }
+                y += GROUP_H;
+            }
+            group = p.group();
             y = drawDrawerRow(p, x, y, w, top, bodyH) + 3;
         }
         Paint.unclip();

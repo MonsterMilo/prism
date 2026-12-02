@@ -11,7 +11,7 @@ one-click plugin installs and updates that install themselves.
 
 > Status: the platform is done (injection, plugins with hot reload, events, packets, chat,
 > commands, settings, game data, the menu, the plugin catalog and self-updates). Built-in
-> features come next.
+> features are arriving category by category, starting with Stats (Bed Wars stats in the tab list).
 
 ## Using it
 

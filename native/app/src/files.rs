@@ -166,6 +166,42 @@ pub struct PluginFile {
     /// One line from plugin.properties (may be empty).
     pub description: String,
     pub error: Option<String>,
+    /// Shipped inside Prism (a category like Stats): can be switched off, not removed.
+    pub builtin: bool,
+}
+
+/// Prism's built-in categories, in menu order (the core's PluginManager.BUILTINS).
+const BUILTINS: &[&str] = &["stats"];
+
+/// The built-in categories inside this build's core jar (builtin/<name>.plugin, each a plugin jar).
+pub fn builtins() -> Vec<PluginFile> {
+    let mut out = Vec::new();
+    let Ok(mut core) = zip::ZipArchive::new(std::io::Cursor::new(CORE)) else {
+        return out;
+    };
+    for name in BUILTINS {
+        let mut bytes = Vec::new();
+        let Ok(mut entry) = core.by_name(&format!("builtin/{name}.plugin")) else {
+            continue;
+        };
+        if (&mut entry).take(16 << 20).read_to_end(&mut bytes).is_err() {
+            continue;
+        }
+        let Ok(props) = jar_properties(std::io::Cursor::new(bytes)) else {
+            continue;
+        };
+        let get = |k: &str| props.iter().find(|(pk, _)| pk == k).map(|(_, v)| v.clone());
+        out.push(PluginFile {
+            file: format!("builtin/{name}.jar"),
+            id: get("id").filter(|id| valid_id(id)),
+            name: get("name").unwrap_or_else(|| name.to_string()),
+            version: get("version").unwrap_or_default(),
+            description: get("description").unwrap_or_default(),
+            error: None,
+            builtin: true,
+        });
+    }
+    out
 }
 
 fn read_properties(jar: &Path) -> Result<Vec<(String, String)>, String> {
@@ -221,6 +257,7 @@ pub fn plugins(home: &Path) -> Vec<PluginFile> {
                     description: get("description").unwrap_or_default(),
                     file,
                     error,
+                    builtin: false,
                 });
             }
             Err(err) => out.push(PluginFile {
@@ -230,6 +267,7 @@ pub fn plugins(home: &Path) -> Vec<PluginFile> {
                 description: String::new(),
                 file,
                 error: Some(err),
+                builtin: false,
             }),
         }
     }

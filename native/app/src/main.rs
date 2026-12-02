@@ -112,7 +112,9 @@ impl Snapshot {
                 })
                 .collect();
         }
-        let plugins = files::plugins(home);
+        // built-ins first (they ship inside Prism), then the plugins folder
+        let mut plugins = files::builtins();
+        plugins.extend(files::plugins(home));
         let disabled = files::disabled(home);
         let mut schemas = HashMap::new();
         let mut values = HashMap::new();

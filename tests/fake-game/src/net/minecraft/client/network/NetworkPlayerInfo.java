@@ -8,6 +8,7 @@ public class NetworkPlayerInfo {
         this.profile = profile; this.ping = ping; this.type = type; this.displayName = displayName;
     }
     public com.mojang.authlib.GameProfile getGameProfile() { return profile; }
+    public net.minecraft.util.ResourceLocation getLocationSkin() { return new net.minecraft.util.ResourceLocation("skin"); }
     public int getResponseTime() { return ping; }
     public net.minecraft.world.WorldSettings.GameType getGameType() { return type; }
     public net.minecraft.util.IChatComponent getDisplayName() { return displayName; }

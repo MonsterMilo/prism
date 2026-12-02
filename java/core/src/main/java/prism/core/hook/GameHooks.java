@@ -31,6 +31,9 @@ public final class GameHooks {
 
         /** GuiScreen.sendChatMessage(message, addToChat): the player pressed Enter in chat. True cancels. */
         boolean chatTyped(Object screen, String message, boolean addToChat);
+
+        /** GuiPlayerTabOverlay.renderPlayerlist: true when Prism drew the tab list (with plugins' columns) instead. */
+        boolean tabList(Object overlay, int width, Object scoreboard, Object objective);
     }
 
     public static void register(Hooks hooks, Target t) {
@@ -97,6 +100,11 @@ public final class GameHooks {
         hooks.add(Hook.head("chat-command", "net/minecraft/client/gui/GuiScreen", "sendChatMessage", "func_175281_b",
                 "(Ljava/lang/String;Z)V", new int[] {0, 1, 2}, true,
                 args -> t.chatTyped(args[0], (String) args[1], (Boolean) args[2])).optional());
+
+        // the tab list: Prism draws it itself (like the game, plus plugins' columns) while a column has something
+        hooks.add(Hook.head("tab-list", "net/minecraft/client/gui/GuiPlayerTabOverlay", "renderPlayerlist", "func_175249_a",
+                "(ILnet/minecraft/scoreboard/Scoreboard;Lnet/minecraft/scoreboard/ScoreObjective;)V", new int[] {0, 1, 2, 3}, true,
+                args -> t.tabList(args[0], (Integer) args[1], args[2], args[3])));
 
         // everything the player sends as chat or a server command (after Forge's client commands)
         hooks.add(Hook.head("chat-send", "net/minecraft/client/entity/EntityPlayerSP", "sendChatMessage", "func_71165_d",

@@ -185,7 +185,9 @@ final class MenuService implements MenuModel {
                 if (just != null && (have == null || Catalog.compare(just, have) > 0)) have = just;
                 String button;
                 Runnable press = null;
-                if (catalog.installing(e.id)) {
+                if (s != null && s.builtin) {
+                    button = "Built in";
+                } else if (catalog.installing(e.id)) {
                     button = "Installing…";
                 } else if (have != null && Catalog.compare(e.version, have) <= 0) {
                     button = "Installed";
@@ -237,13 +239,14 @@ final class MenuService implements MenuModel {
         @Override
         public String subtitle() {
             if (s.info == null) return s.file;
-            String v = "Version " + s.info.version();
+            String v = s.builtin ? "Built into Prism" : "Version " + s.info.version();
             return s.info.description().isEmpty() ? v : s.info.description() + "  ·  " + v;
         }
 
         @Override public boolean toggleable() { return s.info != null; }
         @Override public boolean enabled() { return s.enabled; }
         @Override public String error() { return s.error; }
+        @Override public String group() { return s.builtin ? "Built-in" : "Plugins"; }
 
         @Override
         public void setEnabled(boolean on) {

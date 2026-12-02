@@ -59,13 +59,16 @@ final class PluginManager {
         final boolean enabled;
         final String error;          // why it isn't running, or null
         final PluginSettings settings;   // null unless enabled
+        /** Shipped inside Prism (a category like Stats): can be switched off, not removed. */
+        final boolean builtin;
 
-        State(String file, PluginInfo info, boolean enabled, String error, PluginSettings settings) {
+        State(String file, PluginInfo info, boolean enabled, String error, PluginSettings settings, boolean builtin) {
             this.file = file;
             this.info = info;
             this.enabled = enabled;
             this.error = error;
             this.settings = settings;
+            this.builtin = builtin;
         }
 
         String name() { return info == null ? file : info.name(); }
@@ -129,6 +132,14 @@ final class PluginManager {
 
     void sources(SourceService s) { sources = s; }
 
+    private volatile HypixelService hypixel;
+
+    void hypixel(HypixelService h) { hypixel = h; }
+
+    private volatile TabService tab;
+
+    void tab(TabService t) { tab = t; }
+
     /** Whether "Loaded X" and similar lines go to chat (a Prism setting). Errors always do. */
     void showMessages(java.util.function.BooleanSupplier s) { showMessages = s; }
 
@@ -151,6 +162,7 @@ final class PluginManager {
         running = true;
         List<String> first;
         synchronized (life) {
+            loadBuiltins();   // part of Prism, so not named in "Loaded ..."
             first = scan();
             publish();
         }
@@ -197,10 +209,48 @@ final class PluginManager {
     private void publish() {
         List<State> out = new ArrayList<>();
         for (Entry e : entries.values()) {
-            out.add(new State(e.file, e.info, e.loaded != null, e.error, e.loaded == null ? null : e.loaded.ctx.settings));
+            out.add(new State(e.file, e.info, e.loaded != null, e.error, e.loaded == null ? null : e.loaded.ctx.settings, e.source != null));
         }
-        out.sort((a, b) -> a.name().compareToIgnoreCase(b.name()));
+        // built-ins first, in their own order; then plugins by name
+        out.sort((a, b) -> a.builtin != b.builtin ? (a.builtin ? -1 : 1)
+                : a.builtin ? Integer.compare(builtinIndex(a.file), builtinIndex(b.file)) : a.name().compareToIgnoreCase(b.name()));
         view = Collections.unmodifiableList(out);
+    }
+
+    /** Prism's built-in categories, in menu order: {@code builtin/<name>.plugin} (a plugin jar) inside the core jar. */
+    static final String[] BUILTINS = {"stats"};
+
+    private static int builtinIndex(String file) {
+        for (int i = 0; i < BUILTINS.length; i++) if (file.equals("builtin/" + BUILTINS[i] + ".jar")) return i;
+        return BUILTINS.length;
+    }
+
+    /** Copies the built-in categories out of the core jar and opens them (before the plugins folder). */
+    private void loadBuiltins() {
+        for (String name : BUILTINS) {
+            String file = "builtin/" + name + ".jar";
+            Path out = cacheDir.resolve("builtin-" + name + ".jar");
+            try (InputStream in = PluginManager.class.getResourceAsStream("/builtin/" + name + ".plugin")) {
+                if (in == null) {
+                    log.warn("built-in " + name + " is missing from this build");
+                    continue;
+                }
+                Files.copy(in, out, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                log.error("can't unpack built-in " + name, e);
+                continue;
+            }
+            Entry e = new Entry(file, "builtin");
+            e.source = out;
+            try {
+                e.info = readInfo(out, file);
+            } catch (Throwable t) {
+                e.error = t.getMessage();
+                log.error("built-in " + name + " is broken: " + t.getMessage());
+            }
+            entries.put(file, e);
+            if (e.info != null && !disabled.contains(e.info.id())) enable(e);
+        }
     }
 
     /** Finds a plugin by id or name (any case). */
@@ -374,6 +424,7 @@ final class PluginManager {
             return done;
         }
         for (String name : new ArrayList<>(entries.keySet())) {
+            if (entries.get(name).source != null) continue;   // a built-in: not in the plugins folder
             if (!now.containsKey(name)) {
                 disable(entries.remove(name));
                 log.info(name + " removed");
@@ -413,7 +464,8 @@ final class PluginManager {
             e.info = readInfo(pluginsDir.resolve(file), file);
             for (Entry other : entries.values()) {
                 if (other.info != null && other.info.id().equals(e.info.id())) {
-                    throw new IOException("id '" + e.info.id() + "' already used by " + other.file);
+                    throw new IOException("id '" + e.info.id() + "' already used by "
+                            + (other.source != null ? "the built-in " + other.info.name() : other.file));
                 }
             }
         } catch (Throwable t) {
@@ -425,12 +477,12 @@ final class PluginManager {
     }
 
     private boolean enable(Entry e) {
-        Path copy = cacheDir.resolve((cacheCounter++) + "-" + e.file);
+        Path copy = cacheDir.resolve((cacheCounter++) + "-" + e.file.replace('/', '-'));
         URLClassLoader cl = null;
         Loaded l = null;
         try {
             Files.createDirectories(cacheDir);   // in case something removed it
-            Files.copy(pluginsDir.resolve(e.file), copy, StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(e.source != null ? e.source : pluginsDir.resolve(e.file), copy, StandardCopyOption.REPLACE_EXISTING);
             cl = new URLClassLoader(new URL[] {copy.toUri().toURL()}, parent);
             Plugin plugin = (Plugin) Class.forName(e.info.main(), true, cl).getDeclaredConstructor().newInstance();
             l = new Loaded(e.info, plugin, cl, copy);
@@ -687,6 +739,8 @@ final class PluginManager {
 
     private static final class Entry {
         final String file;
+        /** A built-in's unpacked jar; null for a jar in the plugins folder. */
+        Path source;
         String signature;
         PluginInfo info;
         Loaded loaded;
@@ -724,6 +778,7 @@ final class PluginManager {
         private final prism.core.menu.HudService.Owned hudPieces;
         private final AlertService.Owned alertKinds;
         private final SourceService.Owned webSources;
+        private final TabService.Owned tabList;
 
         Context(PluginInfo info) {
             this.info = info;
@@ -738,6 +793,8 @@ final class PluginManager {
             this.alertKinds = a == null ? null : a.owned(info.id(), info.name(), settings);
             SourceService src = sources;
             this.webSources = src == null ? null : src.owned(info.name());
+            TabService tb = tab;
+            this.tabList = tb == null ? null : tb.owned(info.name());
         }
 
         @Override public PluginInfo info() { return info; }
@@ -768,6 +825,19 @@ final class PluginManager {
         }
 
         @Override
+        public prism.api.tab.TabList tab() {
+            if (tabList == null) throw new IllegalStateException("no tab list in this game");
+            return tabList;
+        }
+
+        @Override
+        public prism.api.hypixel.Hypixel hypixel() {
+            HypixelService h = hypixel;
+            if (h == null) throw new IllegalStateException("no Hypixel Mod API in this game");
+            return h;
+        }
+
+        @Override
         public Path dataFolder() {
             Path p = dataDir.resolve(info.id());
             try {
@@ -785,6 +855,7 @@ final class PluginManager {
             if (hudPieces != null) hudPieces.close();
             if (alertKinds != null) alertKinds.close();
             if (webSources != null) webSources.close();
+            if (tabList != null) tabList.close();
             settings.close();
         }
     }

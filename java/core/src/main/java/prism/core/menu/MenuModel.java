@@ -71,6 +71,9 @@ public interface MenuModel {
 
         /** Sources and keys: tests one key, or every key when id is null. */
         default void testKey(String id) {}
+
+        /** The sidebar group it's listed under ("Built-in", "Plugins"), or null for none. */
+        default String group() { return null; }
     }
 
     /** The id of the Sources and keys page. */
