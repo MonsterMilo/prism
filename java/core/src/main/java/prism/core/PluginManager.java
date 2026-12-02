@@ -140,6 +140,10 @@ final class PluginManager {
 
     void tab(TabService t) { tab = t; }
 
+    private volatile NametagService nametags;
+
+    void nametags(NametagService n) { nametags = n; }
+
     /** Whether "Loaded X" and similar lines go to chat (a Prism setting). Errors always do. */
     void showMessages(java.util.function.BooleanSupplier s) { showMessages = s; }
 
@@ -779,6 +783,8 @@ final class PluginManager {
         private final AlertService.Owned alertKinds;
         private final SourceService.Owned webSources;
         private final TabService.Owned tabList;
+        private final NametagService.Owned nametagLines;
+        private final prism.api.screen.Screens windows;
 
         Context(PluginInfo info) {
             this.info = info;
@@ -789,12 +795,15 @@ final class PluginManager {
             this.settings = new PluginSettings(info, configDir, log);
             prism.core.menu.HudService h = hud;
             this.hudPieces = h == null ? null : h.owned(info.id(), log);
+            this.windows = h == null ? null : h.screens(info.name());
             AlertService a = alerts;
             this.alertKinds = a == null ? null : a.owned(info.id(), info.name(), settings);
             SourceService src = sources;
             this.webSources = src == null ? null : src.owned(info.name());
             TabService tb = tab;
             this.tabList = tb == null ? null : tb.owned(info.name());
+            NametagService nt = nametags;
+            this.nametagLines = nt == null ? null : nt.owned(info.name());
         }
 
         @Override public PluginInfo info() { return info; }
@@ -831,6 +840,18 @@ final class PluginManager {
         }
 
         @Override
+        public prism.api.screen.Screens screens() {
+            if (windows == null) throw new IllegalStateException("no screens in this game");
+            return windows;
+        }
+
+        @Override
+        public prism.api.nametag.Nametags nametags() {
+            if (nametagLines == null) throw new IllegalStateException("no name tags in this game");
+            return nametagLines;
+        }
+
+        @Override
         public prism.api.hypixel.Hypixel hypixel() {
             HypixelService h = hypixel;
             if (h == null) throw new IllegalStateException("no Hypixel Mod API in this game");
@@ -856,6 +877,8 @@ final class PluginManager {
             if (alertKinds != null) alertKinds.close();
             if (webSources != null) webSources.close();
             if (tabList != null) tabList.close();
+            if (nametagLines != null) nametagLines.close();
+            if (windows != null) windows.close();
             settings.close();
         }
     }

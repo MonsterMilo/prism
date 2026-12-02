@@ -9,6 +9,7 @@ cleanup() { local s=$?; if [ -n "$GAME" ]; then kill $GAME 2>/dev/null || true; 
 trap cleanup EXIT
 fail() { echo "FAIL: $1"; echo "--- game output"; cat "$W/out.txt"; echo "--- prism.log"; cat "$W/home/logs/prism.log" 2>/dev/null; exit 1; }
 say() { printf '%s\n' "$@" > "$W/net/say.tmp"; mv "$W/net/say.tmp" "$W/net/say"; for _ in $(seq 1 50); do [ -e "$W/net/say" ] || return 0; sleep 0.1; done; fail "chat lines not typed"; }
+hear() { printf '%s\n' "$@" > "$W/net/hear.tmp"; mv "$W/net/hear.tmp" "$W/net/hear"; for _ in $(seq 1 50); do [ -e "$W/net/hear" ] || return 0; sleep 0.1; done; fail "server chat not sent"; }
 flag() { printf '%s\n' "$2" > "$W/net/$1.tmp"; mv "$W/net/$1.tmp" "$W/net/$1"; for _ in $(seq 1 50); do [ -e "$W/net/$1" ] || return 0; sleep 0.1; done; fail "flag $1 not picked up"; }
 # centre "x y" of a clickable thing in the menu's latest layout (logged with -Dprism.menu.debug=true)
 hit() { awk '/menu layout$/{b=""; on=1; next} /^menu layout end/{last=b; on=0; next} on{b=b $0 "\n"} END{printf "%s", last}' "$W/home/logs/prism.log" \
@@ -73,6 +74,11 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, '{"success":true,"player":{"displayname":"k3j9x0q2m1","stats":{"Bedwars":{"Experience":500000,' \
                 '"final_kills_bedwars":300,"final_deaths_bedwars":100,"wins_bedwars":50,"losses_bedwars":25,"winstreak":4}}}}'
         elif u.path == "/v2/player": code, body = 200, '{"success":true,"player":null}'
+        elif u.path == "/v2/guild" and q.get("player", [""])[0] == "000000000000400080000000000000fd":
+            code, body = 200, '{"success":true,"guild":{"name":"Testers","tag":"TST","exp":260000,"members":[' \
+                '{"uuid":"000000000000400080000000000000fd","expHistory":{"a":1200,"b":300}},{"uuid":"000000000000400080000000000000fc","expHistory":{"a":50}}]}}'
+        elif u.path == "/users/profiles/minecraft/k3j9x0q2m1": code, body = 200, '{"id":"000000000000400080000000000000fd","name":"k3j9x0q2m1"}'
+        elif u.path.startswith("/users/profiles/minecraft/"): code, body = 204, ""
 
         else: code, body = 404, "no"
         self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body.encode())
@@ -82,7 +88,7 @@ PY
 API=$!
 trap 's=$?; kill $SITE $API 2>/dev/null || true; (exit $s); cleanup' EXIT
 
-mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.hypixel.host="127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -100,7 +106,7 @@ ls "$W/home/cache/plugins/$GAME/" | grep -q "builtin-stats.jar" || fail "built-i
 echo "ok  injected, core started on the game's class loader, plugin loaded, built-in Stats, chat on client thread"
 
 # hooks
-grep -q "hooks placed: 11" "$W/home/logs/prism.log" || fail "not all 11 hooks placed"
+grep -q "hooks placed: 12" "$W/home/logs/prism.log" || fail "not all 12 hooks placed"
 wait_for "$W/home/logs/prism.log" "counts tick=[1-9][0-9]* overlay=[1-9][0-9]* world=[1-9]"
 grep -q "overlay size 427x240 pt 0.5" "$W/home/logs/prism.log" || fail "overlay event values wrong"
 wait_for "$W/out.txt" "DRAW text '§dHook"
@@ -405,6 +411,47 @@ echo "$F" | grep -q "GAME TEXT §72.00 at\|GAME TEXT §[0-9a-f]2.00 at" || fail 
 grep -q "hypkey" "$L" && fail "the Hypixel key reached the log"
 echo "ok  built-in Stats: looks up players in tab with your Hypixel key, stars, FKDR and WLR columns"
 
+# name tags: the Stats line just above a player's name; nobody without stats gets one
+flag labels 1
+wait_for "$O" "GAME LABELS end"
+grep -q "GAME LABEL §f\[§f1§f0§f5§f✫§f\] §7FKDR §a3.00 at y=64.28" "$O" || fail "no stats line above k3j9x0q2m1's name"
+grep -q "GAME LABEL k3j9x0q2m1 at y=64.00" "$O" || fail "the name tag itself moved"
+[ "$(grep -c 'GAME LABEL .*FKDR' "$O")" = 1 ] || fail "a stats line above someone without stats"
+grep -q "name tags on this client" "$L" && fail "name tag errors in the log"
+echo "ok  name tags: stats line above the name"
+
+# pregame (the sidebar is waiting): the first time someone talks, their stats go in chat, once each
+flag sidebar "§fWaiting..."
+hear "[MVP+] k3j9x0q2m1: hi" "Nobody_Here: hey" "[MVP+] k3j9x0q2m1: hello again" "Tester: me"
+wait_for "$O" "» §f\[§f1§f0§f5§f✫§f\] §fk3j9x0q2m1 §7FKDR §a3.00 §7WLR §22.00 §7WS §74"
+wait_for "$O" "» §7Nobody_Here §8- not an account"
+sleep 0.5
+[ "$(grep -c '» .*k3j9x0q2m1' "$O")" = 1 ] || fail "pregame stats sent twice for one player"
+grep -q "» .*Tester" "$O" && fail "pregame stats for yourself"
+echo "ok  pregame: stats in chat when someone talks, once each, nicks noted, not for yourself"
+
+# /player: a window with someone's stats; your party (only on Hypixel); a guild's top members; nicks; Esc closes
+panel_has() { for _ in $(seq 1 50); do grep -q "$1" "$L" && return 0; sleep 0.1; done; fail "the window never showed '$1'"; }
+say "/player k3j9x0q2m1"
+screen_is prism.core.menu.PrismScreen
+panel_has "panel/text §f\[§f1§f0§f5§f✫§f\] §7k3j9x0q2m1 | Index 945  ·  "
+panel_has "panel/text .*| §fOverall | §a3.00 | §22.00 "
+grep -q "panel/title k3j9x0q2m1" "$L" || fail "the window's title isn't the player"
+click_on "panel/close"
+screen_is null
+say "/player guild k3j9x0q2m1"
+screen_is prism.core.menu.PrismScreen
+panel_has "panel/title Testers \[TST\]"
+panel_has "panel/text Level 2  ·  2 members  ·  Top this week | Player | GEXP | FKDR | WLR | §f\[§f1§f0§f5§f✫§f\] §7k3j9x0q2m1 | §e1,500 | §a3.00 | §22.00 | §8? | §e50 "
+say "/player party"
+panel_has "panel/text Only works on Hypixel"
+say "/player Nobody_Here"
+panel_has "panel/text Nobody_Here isn't an account (nicked?)"
+flag key 1
+screen_is null
+grep -q "window failed\|window's plugin failed" "$L" && fail "window errors in the log"
+echo "ok  /player: a player's stats by mode, a guild's top members, party only on Hypixel, nicks, close button and Esc"
+
 # settings search: type in the box, change a setting from the results; Esc clears; typing starts a search
 PM=false; grep -q '"chat.pluginMessages": false' "$C/prism.settings.json" && PM=true
 say "/prism menu"
@@ -498,8 +545,8 @@ cp "$ROOT/java/example-plugin/build/libs/example-plugin.jar" "$W/home/plugins/ex
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
 for _ in $(seq 1 100); do tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" && break; sleep 0.1; done
 tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" || fail "re-inject didn't load"
-for _ in $(seq 1 50); do grep -q "hooks placed: 11" "$W/home/logs/prism.log" && break; sleep 0.1; done
-grep -q "hooks placed: 11" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
+for _ in $(seq 1 50); do grep -q "hooks placed: 12" "$W/home/logs/prism.log" && break; sleep 0.1; done
+grep -q "hooks placed: 12" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
 wait_for "$W/home/logs/prism.log" "enabled, connected=true server=embedded"   # attached to the open connection
 echo "ok  injected again, hooks placed again"
 echo "ALL PASSED"

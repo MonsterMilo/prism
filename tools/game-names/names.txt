@@ -17,6 +17,7 @@ F net/minecraft/entity/Entity rotationPitch
 F net/minecraft/entity/Entity onGround
 M net/minecraft/entity/Entity getEntityId
 M net/minecraft/entity/Entity getUniqueID
+M net/minecraft/entity/Entity getDisplayName
 M net/minecraft/entity/Entity isSneaking
 M net/minecraft/entity/Entity isSprinting
 M net/minecraft/entity/Entity isInvisible
@@ -137,3 +138,5 @@ M net/minecraft/client/renderer/GlStateManager color (FFFF)V
 M net/minecraft/client/renderer/GlStateManager enableAlpha
 M net/minecraft/client/renderer/GlStateManager enableBlend
 M net/minecraft/client/renderer/GlStateManager tryBlendFuncSeparate
+C net/minecraft/client/renderer/entity/Render
+M net/minecraft/client/renderer/entity/Render renderLivingLabel

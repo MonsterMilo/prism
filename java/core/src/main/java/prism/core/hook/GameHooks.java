@@ -34,6 +34,9 @@ public final class GameHooks {
 
         /** GuiPlayerTabOverlay.renderPlayerlist: true when Prism drew the tab list (with plugins' columns) instead. */
         boolean tabList(Object overlay, int width, Object scoreboard, Object objective);
+
+        /** Render.renderLivingLabel just drew {@code text} above {@code entity}. */
+        void label(Object render, Object entity, String text, double x, double y, double z, int max);
     }
 
     public static void register(Hooks hooks, Target t) {
@@ -105,6 +108,13 @@ public final class GameHooks {
         hooks.add(Hook.head("tab-list", "net/minecraft/client/gui/GuiPlayerTabOverlay", "renderPlayerlist", "func_175249_a",
                 "(ILnet/minecraft/scoreboard/Scoreboard;Lnet/minecraft/scoreboard/ScoreObjective;)V", new int[] {0, 1, 2, 3}, true,
                 args -> t.tabList(args[0], (Integer) args[1], args[2], args[3])));
+
+        // name tags: after the game draws a label, plugins' lines go above a player's name
+        hooks.add(Hook.tail("name-tag", "net/minecraft/client/renderer/entity/Render", "renderLivingLabel", "func_147906_a",
+                "(Lnet/minecraft/entity/Entity;Ljava/lang/String;DDDI)V", new int[] {0, 1, 2, 3, 5, 7, 9}, args -> {
+                    t.label(args[0], args[1], (String) args[2], (Double) args[3], (Double) args[4], (Double) args[5], (Integer) args[6]);
+                    return false;
+                }));
 
         // everything the player sends as chat or a server command (after Forge's client commands)
         hooks.add(Hook.head("chat-send", "net/minecraft/client/entity/EntityPlayerSP", "sendChatMessage", "func_71165_d",

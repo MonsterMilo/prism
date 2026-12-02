@@ -3,6 +3,13 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.23.0
+- Stats above players' names (stars and FKDR by default; pick up to three)
+- Pregame: the first time someone talks, their stats show in chat (names are hidden in tab until the game starts)
+- /player <name>: a window with their Bed Wars stats for each mode; /player party and /player guild [name] too
+- Hypixel's star symbols and ❤ show in Prism's menu font; dim chat colours stay readable on light themes
+- Plugins can add lines above name tags and open windows of their own
+
 ## 0.22.0
 - Stats: Bed Wars stats in the tab list from your Hypixel key (stars, FKDR, WLR and more)
 - Pick up to six columns and their order, this mode or overall, with Hypixel's prestige colours

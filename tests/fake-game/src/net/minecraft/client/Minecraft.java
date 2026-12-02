@@ -100,6 +100,7 @@ public class Minecraft {
     private net.minecraft.client.network.NetHandlerPlayClient netHandler;
     public net.minecraft.client.entity.EntityPlayerSP thePlayer;
     int mouseX = 200, mouseY = 120;
+    final net.minecraft.client.renderer.entity.Render render = new net.minecraft.client.renderer.entity.Render();
     public net.minecraft.world.World theWorld;
     public net.minecraft.client.multiplayer.PlayerControllerMP playerController;
 
@@ -231,6 +232,21 @@ public class Minecraft {
                 throw new RuntimeException(e);
             }
         }
+        java.io.File hear = new java.io.File(System.getProperty("fake.net", "/nonexistent"), "hear");
+        if (hear.exists()) {   // the server sends these lines as player chat (on the network thread)
+            try {
+                java.util.List<String> lines = java.nio.file.Files.readAllLines(hear.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+                hear.delete();
+                Thread net = new Thread(() -> {
+                    for (String line : lines) if (!line.isEmpty())
+                        netHandler.handleChat(new net.minecraft.network.play.server.S02PacketChat(new net.minecraft.util.ChatComponentText(line), (byte) 0));
+                }, "Netty Client IO #0");
+                net.start();
+                net.join();
+            } catch (java.io.IOException | InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+        }
         if (flag("chat")) {
             for (String m : new String[] {"hi", "censor me", "/hello big world", "/HookTest:hello \"two words\" x",
                     "/hey alias", "/fail", "/hello", "/prism help", "/server-cmd arg", "/relay"}) {
@@ -292,6 +308,14 @@ public class Minecraft {
             theMinecraft.network();
             theMinecraft.entityRenderer.renderWorldPass(2, 0.5f, System.nanoTime());
             theMinecraft.ingameGUI.renderGameOverlay(0.5f);
+            if (flag("labels") && theMinecraft.theWorld != null) {   // name tags of the other players, for one frame
+                System.out.println("GAME LABELS start");
+                for (net.minecraft.entity.player.EntityPlayer p : theMinecraft.theWorld.playerEntities)
+                    if (p != theMinecraft.thePlayer) theMinecraft.render.renderName(p, 0, 64, 0);
+                System.out.println("GAME LABELS end");
+            }
+            String side = readFlag("sidebar");   // a line added to the sidebar (its score is 2)
+            if (side != null && theMinecraft.theWorld != null) theMinecraft.theWorld.getScoreboard().scores.put(side.trim(), 2);
             if (flag("tab") && theMinecraft.theWorld != null) {   // the tab key held for one frame
                 net.minecraft.client.gui.FontRenderer.logAll = true;
                 System.out.println("GAME TAB start");

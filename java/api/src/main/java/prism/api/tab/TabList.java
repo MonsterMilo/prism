@@ -20,7 +20,7 @@ public interface TabList {
     /**
      * Sorts players within each team, highest score first; NaN keeps a player in the server's
      * order, below the scored ones. {@code null} goes back to the server's order. When two
-     * plugins sort, the last one to call this wins.
+     * plugins sort, the last one to call this wins; when it stops, the one before sorts again.
      */
     void sortBy(ToDoubleFunction<UUID> score);
 }
