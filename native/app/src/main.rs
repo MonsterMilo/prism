@@ -214,6 +214,8 @@ struct App {
     sources: Option<Vec<files::SourceState>>,
     /// source id -> key being pasted (cleared once saved)
     key_edits: HashMap<String, String>,
+    /// what's typed in the sidebar's search box; results replace the page while it isn't empty
+    search: String,
     /// the page shown, and since when (pages fade in)
     page: pages::Page,
     page_at: Instant,
@@ -294,6 +296,7 @@ impl App {
             values: HashMap::new(),
             sources: None,
             key_edits: HashMap::new(),
+            search: String::new(),
             page: pages::Page::Home,
             page_at: Instant::now(),
             theme,

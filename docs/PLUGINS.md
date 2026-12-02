@@ -131,6 +131,8 @@ show.onChange(v -> ctx.log().info("show = " + v));
 ```
 
 Also `text(...)` and decimal sliders. Keep labels short and descriptions to what the setting does.
+Search in the menu and the app finds settings by label and description, so use the words players
+would type.
 
 ## 8. HUD pieces
 

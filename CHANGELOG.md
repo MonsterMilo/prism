@@ -3,6 +3,11 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.21.0
+- Search settings: a box at the top of the in-game menu and the app finds any setting, page or source
+- Change settings right in the results; in the menu, just start typing to search
+- Esc clears the search; Ctrl+F jumps to it in the app
+
 ## 0.20.0
 - Sources and keys: paste your API keys once (Hypixel and others), in the app or the in-game menu
 - Keys are encrypted for your Windows account and only sent to each source's own site, never to plugins
