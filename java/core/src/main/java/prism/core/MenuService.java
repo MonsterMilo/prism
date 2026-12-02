@@ -14,52 +14,65 @@ final class MenuService implements MenuModel {
     private final PluginManager plugins;
     private final PluginSettings core;
     private final Catalog catalog;
-    private final prism.api.settings.Setting<Integer> menuKey, opacity;
+    private final prism.api.settings.Setting<Integer> menuKey, hudKey, opacity;
+    private final prism.core.menu.HudService hud;
     private final prism.api.settings.Setting<String> theme, layout;
     private final Menus menus;
     private final Logger log = CoreLog.forSource("menu");
 
     MenuService(PluginManager plugins, PluginSettings core, Catalog catalog, prism.api.settings.Setting<Integer> menuKey,
-                prism.api.settings.Setting<Integer> opacity, prism.api.settings.Setting<String> theme,
+                prism.api.settings.Setting<Integer> hudKey, prism.core.menu.HudService hud, prism.api.settings.Setting<Integer> opacity, prism.api.settings.Setting<String> theme,
                 prism.api.settings.Setting<String> layout, String mappings, Class<?> minecraftClass) {
         this.plugins = plugins;
         this.core = core;
         this.catalog = catalog;
         this.menuKey = menuKey;
+        this.hudKey = hudKey;
+        this.hud = hud;
         this.opacity = opacity;
         this.theme = theme;
         this.layout = layout;
         this.menus = new Menus(this, mappings, minecraftClass, log);
     }
 
-    /** The menu key, when the game passes it on: keeps it from the game's own keybinds. */
+    /** The menu and HUD editor keys, when the game passes them on: kept from the game's own keybinds. */
     void onKey(KeyEvent e) {
-        if (e.key() == 0 || e.key() != menuKey.get()) return;
-        e.cancel();
-        if (e.pressed()) open();
+        if (e.key() == 0) return;
+        if (e.key() == menuKey.get()) {
+            e.cancel();
+            if (e.pressed()) open();
+        } else if (e.key() == hudKey.get()) {
+            e.cancel();
+            if (e.pressed()) hud.openEditorLater();
+        }
     }
 
-    private boolean keyWasDown;
+    private boolean menuWasDown, hudWasDown;
     private boolean keyboardMissing;
 
     /**
-     * Every tick: the menu key is also read straight from the keyboard, because clients may keep some
+     * Every tick: the keys are also read straight from the keyboard, because clients may keep some
      * keys from the game (Lunar opens its own menu on Right Shift and never passes that key on).
      */
     void tick() {
-        int key = menuKey.get();
-        if (key <= 0 || keyboardMissing) return;
-        boolean down;
+        if (keyboardMissing) return;
         try {
-            down = org.lwjgl.input.Keyboard.isKeyDown(key);
+            int key = menuKey.get();
+            boolean down = key > 0 && org.lwjgl.input.Keyboard.isKeyDown(key);
+            boolean menuPressed = down && !menuWasDown;
+            menuWasDown = down;
+            key = hudKey.get();
+            down = key > 0 && org.lwjgl.input.Keyboard.isKeyDown(key);
+            boolean hudPressed = down && !hudWasDown;
+            hudWasDown = down;
+            if ((menuPressed || hudPressed) && !menus.anyScreen(ClientThread.minecraft())) {
+                if (menuPressed) open();
+                else hud.openEditorLater();
+            }
         } catch (Throwable t) {   // no LWJGL 2 keyboard on this client: key events only
             keyboardMissing = true;
             log.warn("can't read the keyboard: " + t);
-            return;
         }
-        boolean pressed = down && !keyWasDown;
-        keyWasDown = down;
-        if (pressed && !menus.anyScreen(ClientThread.minecraft())) open();
     }
 
     /** Opens the menu on the next tick (after the chat a command was typed in has closed). */

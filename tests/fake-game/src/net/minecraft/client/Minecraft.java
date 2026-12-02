@@ -50,6 +50,22 @@ public class Minecraft {
             String[] xy = click.trim().split(" ");
             currentScreen.testClick(Integer.parseInt(xy[0]), Integer.parseInt(xy[1]));
         }
+        String rclick = readFlag("rclick");  // "x y", right button
+        if (rclick != null && currentScreen != null) {
+            String[] xy = rclick.trim().split(" ");
+            currentScreen.testRightClick(Integer.parseInt(xy[0]), Integer.parseInt(xy[1]));
+        }
+        String drag = readFlag("drag");  // "x1 y1 x2 y2"
+        if (drag != null && currentScreen != null) {
+            String[] v = drag.trim().split(" ");
+            currentScreen.testDrag(Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
+        }
+        String wheel = readFlag("wheel");  // wheel steps (120 each in LWJGL), e.g. -360 scrolls down
+        if (wheel != null && currentScreen != null) {
+            org.lwjgl.input.Mouse.wheel = Integer.parseInt(wheel.trim());
+            currentScreen.handleMouseInput();
+            org.lwjgl.input.Mouse.wheel = 0;
+        }
         String key = readFlag("key");      // an LWJGL key code, typed on the open screen
         if (key != null && currentScreen != null) currentScreen.testKey((char) 0, Integer.parseInt(key.trim()));
         String hold = readFlag("hold");    // an LWJGL key code held down for a few frames, never passed to keybinds (like Lunar's Right Shift)

@@ -3,6 +3,13 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.18.0
+- HUD editor: drag Prism's and plugins' HUD pieces anywhere, scroll to resize, right-click to hide
+- Pieces snap to the screen's edges and middle and to each other, and stay put when the window resizes
+- Open it from the Prism page (Edit HUD), with `/prism hud`, or with a key you pick
+- Plugins can add HUD pieces with smooth text and rounded shapes that match your menu theme
+- HUD pieces hide while F1 or F3 is on
+
 ## 0.17.1
 - Sharper outlines in the app at 125% and 150% Windows scaling
 

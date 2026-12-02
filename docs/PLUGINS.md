@@ -84,7 +84,7 @@ The game is single-threaded: its state may only be touched on the **client threa
 | Event | When | Notes |
 |---|---|---|
 | `TickEvent` | every client tick (20 per second) | |
-| `RenderOverlayEvent` | the HUD is drawn | draw with `ctx.game().draw()` |
+| `RenderOverlayEvent` | the HUD is drawn | draw with `ctx.game().draw()`, or better, add a HUD piece (8) |
 | `RenderWorldEvent` | the world is drawn | |
 | `KeyEvent`, `MouseButtonEvent` | key or button pressed/released | cancellable |
 | `ChatReceiveEvent` | a chat line arrives | cancel it, or `replace(...)` the text |
@@ -132,7 +132,37 @@ show.onChange(v -> ctx.log().info("show = " + v));
 
 Also `text(...)` and decimal sliders. Keep labels short and descriptions to what the setting does.
 
-## 8. Game data
+## 8. HUD pieces
+
+Add something to the HUD and the player can move, resize and hide it in the HUD editor
+(Prism page > Edit HUD, or `/prism hud`). Prism remembers where each piece goes and draws it after
+the game's HUD, hidden while F1 or F3 is on.
+
+```java
+ctx.hud().add("timer", "Bed timer", Anchor.TOP_RIGHT, 4, 4, new HudPiece() {
+    public float width(Canvas c, boolean example) {
+        if (!running && !example) return 0;                   // 0 hides it this frame
+        return c.textWidth(text(), 8, true) + 8;
+    }
+    public float height(Canvas c, boolean example) { return c.lineHeight(8) + 8; }
+    public void draw(Canvas c, boolean example) {
+        Palette p = c.palette();                              // the player's menu theme
+        float w = width(c, true), h = height(c, true);
+        c.shadow(0, 0, w, h, 5, 6, p.shadow());
+        c.round(0, 0, w, h, 5, p.card());
+        c.text(text(), 4, 4, 8, p.text(), true);
+    }
+});
+```
+
+- Draw from (0, 0), the piece's top left. Prism moves and scales it; text stays sharp at any scale.
+- `example` is true in the editor: when there's nothing real to show, return a size and draw sample content.
+- The anchor and distances are where it starts: `TOP_RIGHT, 4, 4` is 4 in from the top and right edges.
+- `Canvas` has smooth text (`text`, `textWidth`, `lineHeight`, `fit`) and shapes (`rect`, `round`,
+  `outline`, `shadow`, `gradient`). `palette()` gives the theme's colours so your piece matches Prism.
+- A piece that throws is logged and skipped for a few seconds. Pieces go away when the plugin is disabled.
+
+## 9. Game data
 
 On the client thread, each call returns a snapshot:
 
@@ -143,7 +173,7 @@ On the client thread, each call returns a snapshot:
 - `player.npc()` tells real players from a server's NPCs and bots.
 - `Text.plain(s)` removes `§` colour codes.
 
-## 9. The game's own classes
+## 10. The game's own classes
 
 When the API doesn't cover something, use the game directly. Its names differ per client: MCP
 names on Lunar, MCP class names with SRG member names on Forge, and obfuscated names on vanilla.
@@ -160,18 +190,18 @@ Look the names up in the 1.8.9 mappings (MCP `stable_22`, and the SRG/notch name
 `joined.srg`). Packets work the same way: build them with `gameClass(...)` and send them with
 `ctx.network().send(packet)`, or hand one to the game with `receive(packet)`.
 
-## 10. Files and logging
+## 11. Files and logging
 
 - `ctx.dataFolder()`: your own folder (`data/<id>/`) for anything you want to keep.
 - `ctx.log()`: writes to `logs/prism.log` with your plugin's name.
 
-## 11. Testing
+## 12. Testing
 
 Drop the jar into the plugins folder (**Open folder** in the app). Prism loads it within a second
 and reloads it every time you rebuild. If it fails to load, chat says so and `logs/prism.log` has
 the reason. [`java/example-plugin`](../java/example-plugin) shows most of the above in one file.
 
-## 12. Publishing
+## 13. Publishing
 
 1. Put the source on GitHub (public) and make a release with **exactly one** `.jar` attached (the
    plugin, with its `plugin.properties`).

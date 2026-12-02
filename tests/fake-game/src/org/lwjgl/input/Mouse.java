@@ -1,7 +1,8 @@
 package org.lwjgl.input;
 
-/** Stand-in: the wheel never turns. */
+/** Stand-in: the wheel turns only when a test asks (one event, then back to 0). */
 public final class Mouse {
     private Mouse() {}
-    public static int getEventDWheel() { return 0; }
+    public static int wheel;
+    public static int getEventDWheel() { return wheel; }
 }

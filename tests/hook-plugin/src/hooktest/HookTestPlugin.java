@@ -34,9 +34,24 @@ public class HookTestPlugin implements Plugin {
         ctx.events().on(RenderOverlayEvent.class, e -> {
             overlays++;
             ctx.game().draw().rect(0, 0, 10, 10, 0x80000000);
+            ctx.game().draw().text("§dHook", 2, 2, 0xFFFFFFFF);
             if (overlays == 1) ctx.log().info("overlay size " + e.width() + "x" + e.height() + " pt " + e.partialTicks());
         });
         ctx.events().on(RenderWorldEvent.class, e -> worlds++);
+        // a HUD piece: measured with the canvas, drawn by Prism after the game's HUD
+        ctx.hud().add("probe", "Probe", prism.api.hud.Anchor.TOP_LEFT, 4, 4, new prism.api.hud.HudPiece() {
+            private int draws;
+
+            @Override public float width(prism.api.hud.Canvas c, boolean example) { return 20 + c.textWidth("probe", 6, false) * 0; }
+
+            @Override public float height(prism.api.hud.Canvas c, boolean example) { return 10; }
+
+            @Override
+            public void draw(prism.api.hud.Canvas c, boolean example) {
+                c.round(0, 0, 20, 10, 3, c.palette().card());
+                if (draws++ == 0) ctx.log().info("hud piece drawn" + (example ? " (example)" : ""));
+            }
+        });
         ctx.events().on(KeyEvent.class, e -> {
             ctx.log().info("key event " + e.key() + " " + e.pressed());
             if (e.key() == 30) e.cancel();

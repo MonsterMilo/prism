@@ -1,13 +1,15 @@
 package example;
 
-import prism.api.Draw;
 import prism.api.Plugin;
 import prism.api.PluginContext;
 import prism.api.command.Command;
+import prism.api.hud.Anchor;
+import prism.api.hud.Canvas;
+import prism.api.hud.HudPiece;
+import prism.api.hud.Palette;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.ConnectEvent;
 import prism.api.event.KeyEvent;
-import prism.api.event.RenderOverlayEvent;
 import prism.api.event.TickEvent;
 import prism.api.settings.Section;
 import prism.api.settings.Setting;
@@ -21,31 +23,19 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Says hello, counts ticks, draws a small label on the HUD (J hides it), says which server
+ * Says hello, counts ticks, adds a timer to the HUD (J hides it), says which server
  * you joined, counts chat messages, adds {@code /example} and {@code /nearby} commands and has a few settings.
  */
 public class ExamplePlugin implements Plugin {
     private int ticks, messages;
 
-    enum Corner {
-        TOP_LEFT("Top left"), TOP_RIGHT("Top right"), BOTTOM_LEFT("Bottom left"), BOTTOM_RIGHT("Bottom right");
-
-        private final String label;
-
-        Corner(String label) { this.label = label; }
-
-        @Override
-        public String toString() { return label; }
-    }
-
     @Override
     public void onEnable(PluginContext ctx) {
         ctx.game().chat("§d[Example] §fHello!");
         ctx.events().on(TickEvent.class, e -> ticks++);
-        Section hud = ctx.settings().section("hud", "HUD label").describe("The timer in the corner of the screen");
+        Section hud = ctx.settings().section("hud", "HUD label").describe("The timer on screen (move it with Edit HUD)");
         Setting<Boolean> show = hud.toggle("show", "Show", true);
-        Setting<Corner> corner = hud.choice("corner", "Corner", Corner.BOTTOM_RIGHT);
-        Setting<Integer> color = hud.color("color", "Colour", 0xFFFFFFFF).describe("Colour of the seconds");
+        Setting<Integer> color = hud.color("color", "Colour", 0xFF8A93A6).describe("Colour of the seconds");
         Section chat = ctx.settings().section("chat", "Chat");
         Setting<Boolean> announce = chat.toggle("announce", "Say which server you joined", true);
         chat.button("reset", "Reset counters", () -> {
@@ -54,15 +44,31 @@ public class ExamplePlugin implements Plugin {
             ctx.game().chat("§d[Example] §fCounters reset");
         });
 
-        ctx.events().on(RenderOverlayEvent.class, e -> {
-            if (!show.get()) return;
-            Draw d = ctx.game().draw();
-            String label = "§dPrism §r" + (ticks / 20) + "s";
-            int w = d.textWidth(label), h = d.fontHeight();
-            Corner c = corner.get();
-            int x = c == Corner.TOP_LEFT || c == Corner.BOTTOM_LEFT ? 4 : e.width() - w - 4;
-            int y = c == Corner.TOP_LEFT || c == Corner.TOP_RIGHT ? 4 : e.height() - h - 4;
-            d.text(label, x, y, color.get());
+        // A HUD piece: the player moves, resizes and hides it in the HUD editor (/prism hud)
+        // A HUD piece: the player moves, resizes and hides it in the HUD editor (/prism hud)
+        ctx.hud().add("timer", "Example timer", Anchor.BOTTOM_RIGHT, 4, 4, new HudPiece() {
+            private static final float SIZE = 7, PAD = 4;
+
+            private String seconds() { return (ticks / 20) + "s"; }
+
+            @Override
+            public float width(Canvas c, boolean example) {
+                if (!show.get() && !example) return 0;
+                return PAD * 2 + c.textWidth("Prism ", SIZE, true) + c.textWidth(seconds(), SIZE, false);
+            }
+
+            @Override
+            public float height(Canvas c, boolean example) { return c.lineHeight(SIZE) + PAD * 2; }
+
+            @Override
+            public void draw(Canvas c, boolean example) {
+                Palette p = c.palette();
+                float w = width(c, true), h = height(c, true);
+                c.shadow(0, 0, w, h, 5, 6, p.shadow());
+                c.round(0, 0, w, h, 5, p.card());
+                float x = c.text("Prism ", PAD, PAD, SIZE, p.accent(), true);
+                c.text(seconds(), PAD + x, PAD, SIZE, color.get(), false);
+            }
         });
         ctx.events().on(ConnectEvent.class, e -> {
             if (announce.get()) ctx.game().chat("§d[Example] §fConnected to " + e.address());
