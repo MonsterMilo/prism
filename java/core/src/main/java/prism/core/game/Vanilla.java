@@ -36,7 +36,10 @@ final class Vanilla {
         m.put("func_146281_b", "m");
         m.put("func_146286_b", "b");
         m.put("func_147108_a", "a");
+        m.put("func_147118_V", "W");
         m.put("func_147251_a", "a");
+        m.put("func_147674_a", "a");
+        m.put("func_147682_a", "a");
         m.put("func_150254_d", "d");
         m.put("func_150260_c", "c");
         m.put("func_175063_a", "a");
@@ -62,6 +65,8 @@ final class Vanilla {
     private static Map<String, String> classes() {
         Map<String, String> m = new HashMap<>();
         m.put("net.minecraft.client.Minecraft", "ave");
+        m.put("net.minecraft.client.audio.ISound", "bpj");
+        m.put("net.minecraft.client.audio.PositionedSoundRecord", "bpf");
         m.put("net.minecraft.client.entity.EntityPlayerSP", "bew");
         m.put("net.minecraft.client.gui.Gui", "avp");
         m.put("net.minecraft.client.gui.GuiIngame", "avo");
@@ -78,6 +83,7 @@ final class Vanilla {
         m.put("net.minecraft.network.play.server.S02PacketChat", "fy");
         m.put("net.minecraft.util.ChatComponentText", "fa");
         m.put("net.minecraft.util.IChatComponent", "eu");
+        m.put("net.minecraft.util.ResourceLocation", "jy");
         return m;
     }
 

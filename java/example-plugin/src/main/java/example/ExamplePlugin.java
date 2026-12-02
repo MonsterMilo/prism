@@ -2,6 +2,8 @@ package example;
 
 import prism.api.Plugin;
 import prism.api.PluginContext;
+import prism.api.alert.AlertKind;
+import prism.api.alert.Route;
 import prism.api.command.Command;
 import prism.api.hud.Anchor;
 import prism.api.hud.Canvas;
@@ -23,8 +25,8 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Says hello, counts ticks, adds a timer to the HUD (J hides it), says which server
- * you joined, counts chat messages, adds {@code /example} and {@code /nearby} commands and has a few settings.
+ * Says hello, counts ticks, adds a timer to the HUD (J hides it), alerts when you join a server,
+ * counts chat messages, adds {@code /example} and {@code /nearby} commands and has a few settings.
  */
 public class ExamplePlugin implements Plugin {
     private int ticks, messages;
@@ -37,14 +39,12 @@ public class ExamplePlugin implements Plugin {
         Setting<Boolean> show = hud.toggle("show", "Show", true);
         Setting<Integer> color = hud.color("color", "Colour", 0xFF8A93A6).describe("Colour of the seconds");
         Section chat = ctx.settings().section("chat", "Chat");
-        Setting<Boolean> announce = chat.toggle("announce", "Say which server you joined", true);
         chat.button("reset", "Reset counters", () -> {
             ticks = 0;
             messages = 0;
             ctx.game().chat("§d[Example] §fCounters reset");
         });
 
-        // A HUD piece: the player moves, resizes and hides it in the HUD editor (/prism hud)
         // A HUD piece: the player moves, resizes and hides it in the HUD editor (/prism hud)
         ctx.hud().add("timer", "Example timer", Anchor.BOTTOM_RIGHT, 4, 4, new HudPiece() {
             private static final float SIZE = 7, PAD = 4;
@@ -70,9 +70,9 @@ public class ExamplePlugin implements Plugin {
                 c.text(seconds(), PAD + x, PAD, SIZE, color.get(), false);
             }
         });
-        ctx.events().on(ConnectEvent.class, e -> {
-            if (announce.get()) ctx.game().chat("§d[Example] §fConnected to " + e.address());
-        });
+        // An alert: the player picks where it goes (card, chat, sound, party chat) in the Alerts table
+        AlertKind joined = ctx.alerts().kind("joined", "Joined", 0xFF55FFFF, Route.CARD, Route.CHAT);
+        ctx.events().on(ConnectEvent.class, e -> joined.send(null, e.address()));
         // J (key code 36) while playing hides or shows the label
         ctx.events().on(KeyEvent.class, e -> {
             if (e.pressed() && e.key() == 36) show.set(!show.get());

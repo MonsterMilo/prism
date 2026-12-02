@@ -29,6 +29,9 @@ public interface PluginContext {
     /** Pieces of the HUD the player can move, resize and hide. Removed when the plugin is disabled. */
     prism.api.hud.Hud hud();
 
+    /** Alerts the player routes to cards, chat, sound or party chat. */
+    prism.api.alert.Alerts alerts();
+
     /** A folder for this plugin's own files (created on first call). */
     Path dataFolder();
 }

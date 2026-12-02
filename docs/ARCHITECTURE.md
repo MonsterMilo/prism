@@ -214,3 +214,15 @@ Prism patches a few game methods to raise its events:
 - The HUD editor is the same generated screen class as the menu, showing another view. Pieces with
   nothing to show draw sample content (`example = true`); dragging snaps to the screen's margins and
   middle and to other pieces.
+
+## Alerts (`AlertService`)
+
+- Each plugin declares kinds with `ctx.alerts().kind(...)`. Their routes are toggles in the plugin's
+  settings section `alerts`, made as a table (`columns` in the schema: Card, Chat, Sound, Party chat;
+  toggles come row by row, labelled "Kind: Column"). The menu and the app draw it as a grid.
+- Cards are one core HUD piece (`prism/cards`). Alerts about the same player join one card (parts
+  sorted by priority). At most "On screen" cards show; the rest wait, highest priority first, and
+  their time starts when they show.
+- Chat uses the nearest of chat's 16 colours. Sounds go through the game's own `SoundHandler`
+  (one per burst). Party chat is queued and sent with `/pc`, at least 1.5 s apart.
+

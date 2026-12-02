@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.19.0
+- Alert cards: plugins' alerts show as cards in your theme, one card per player
+- Each plugin's page has an Alerts table: pick card, chat, sound or party chat for each alert
+- Prism page > Alert cards: style (Normal or Compact), how many show at once, how long, and a Test button
+- Plugins can send alerts; the example plugin alerts when you join a server
+
 ## 0.18.0
 - HUD editor: drag Prism's and plugins' HUD pieces anywhere, scroll to resize, right-click to hide
 - Pieces snap to the screen's edges and middle and to each other, and stay put when the window resizes
