@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 
 import prism.api.Logger;
+import prism.api.settings.ColumnOption;
 import prism.api.settings.Section;
 import prism.api.settings.Setting;
 import prism.api.settings.SettingType;
@@ -100,6 +101,8 @@ public final class Menu implements View {
         prevChoice.clear();
         sliderX.clear();
         capturing = colorOpen = listOpen = null;
+        closeAdd();
+        colDrag = null;
         paletteSetting = listSetting = null;
         listPage = null;
         capturingSetting = null;
@@ -114,6 +117,7 @@ public final class Menu implements View {
         final Runnable click;
         final boolean body;  // inside the scrolling area: only clickable where it's visible
         Setting<?> slider;   // set for sliders (dragging)
+        ColDrag column;      // set for columns (dragged into order)
 
         Hit(String id, float x, float y, float w, float h, Runnable click, boolean body) {
             this.body = body;
@@ -165,6 +169,7 @@ public final class Menu implements View {
             drawDrawer(W, H);
             drawPalette();
             drawList();
+            drawAddList();
             return;
         }
         float opacity = model.opacity();
@@ -196,6 +201,7 @@ public final class Menu implements View {
         else if (page != null) drawPage(page, wx + sw + 12, wy + 10, ww - sw - 24, wh - 20);
         drawPalette();
         drawList();
+        drawAddList();
     }
 
     /** A group's name above its pages in the sidebar. */
@@ -331,14 +337,22 @@ public final class Menu implements View {
             float headH = 12 + (desc.isEmpty() ? 0 : 8);
             float cardH = headH + 4;
             List<String> cols = sec.columns();
-            if (!cols.isEmpty()) cardH += gridHeight(cols, items);
+            String foldId = page.id() + "/" + sec.key() + ":fold";
+            boolean shut = sec.folded() && !unfolded.contains(foldId);
+            if (shut) cardH = headH + 8;
+            else if (!cols.isEmpty()) cardH += gridHeight(cols, items);
             else for (Setting<?> s : items) cardH += rowHeight(s, w);
             if (T.light && T.shadow != 0) Paint.shadow(x, cy, w, cardH, R_CARD, 4, 1, Paint.alpha(T.shadow, 0.35f));
             Paint.round(x, cy, w, cardH, R_CARD, T.card);
             if (T.cardBorder != 0) Paint.ring(x, cy, w, cardH, R_CARD, Math.max(Paint.pixel, 0.5f), T.cardBorder);
             Text.draw(sec.label().toUpperCase(Locale.ROOT), x + 8, cy + 6.5f, SMALL, T.section, true);
             if (!desc.isEmpty()) Text.draw(Text.fit(desc, w - 16, SMALL, false), x + 8, cy + 15, SMALL, T.muted, false);
+            if (sec.folded()) foldButton(foldId, !shut, x + w - 8, cy + 5, cy + 14 > top && cy < top + bodyH);
             float ry = cy + headH + 2;
+            if (shut) {
+                cy += cardH + 6;
+                continue;
+            }
             if (!cols.isEmpty()) drawGrid(page, cols, items, x, ry, w, top, bodyH);
             else for (Setting<?> s : items) {
                 float rh = rowHeight(s, w);
@@ -364,6 +378,20 @@ public final class Menu implements View {
     }
 
     private float bodyTop, bodyBottom, bodyX, bodyW;
+
+    /** Folded sections the player opened ("page/section:fold"), kept between opens. */
+    private static final java.util.Set<String> unfolded = new java.util.HashSet<>();
+
+    /** Show / Hide for a folded section, right-aligned at {@code right}. */
+    private void foldButton(String id, boolean open, float right, float y, boolean clickable) {
+        String label = open ? "Hide" : "Show";
+        float bw = Text.width(label, SMALL, true) + 10, bh = 10, bx = right - bw;
+        control(bx, y, bw, bh, hover(bx, y, bw, bh) ? T.ctrlHover : T.ctrl);
+        Text.draw(label, bx + 5, y + (bh - Text.height(SMALL)) / 2, SMALL, T.text, true);
+        if (clickable) hit(id, bx, y, bw, bh, () -> {
+            if (!unfolded.remove(id)) unfolded.add(id);
+        });
+    }
 
     // ------------------------------------------------------------------ drawer layout
 
@@ -537,7 +565,14 @@ public final class Menu implements View {
             for (Setting<?> s : settings.all()) if (s.key().startsWith(sec.key() + ".")) items.add(s);
             if (items.isEmpty()) continue;
             if (draw) Text.draw(sec.label().toUpperCase(Locale.ROOT), x + 8, cy + 3, SMALL, T.section, true);
+            String foldId = p.id() + "/" + sec.key() + ":fold";
+            boolean shut = sec.folded() && !unfolded.contains(foldId);
+            if (draw && sec.folded()) foldButton(foldId, !shut, x + w - 8, cy + 1, cy + 12 > clipTop && cy < clipTop + clipH);
             cy += 11;
+            if (shut) {
+                cy += 3;
+                continue;
+            }
             String desc = sec.description();
             if (!desc.isEmpty()) {
                 if (draw) Text.draw(Text.fit(desc, w - 16, SMALL, false), x + 8, cy, SMALL, T.muted, false);
@@ -949,6 +984,7 @@ public final class Menu implements View {
     private static float rowHeight(Setting<?> s, float w) {
         float h = headHeight(s);
         if (s.type() == SettingType.PICKS) h += chipRows(s, w) * (CHIP_H + CHIP_GAP) + 3;
+        if (s.type() == SettingType.COLUMNS) h += columnsHeight();
         return h;
     }
 
@@ -1020,7 +1056,8 @@ public final class Menu implements View {
         boolean rowHover = hover(x + 3, y, w - 6, h) && mouseY >= clipTop && mouseY < clipTop + clipH;
         if (rowHover) Paint.round(x + 3, y, w - 6, h, R_CTRL, T.rowHover);
         // a switch is small: its label and description may use the rest of the row; picks go under them
-        float labelW = s.type() == SettingType.TOGGLE ? w - 52 : s.type() == SettingType.PICKS ? w - 16 : w * 0.5f;
+        float labelW = s.type() == SettingType.TOGGLE ? w - 52 : s.type() == SettingType.PICKS ? w - 16
+                : s.type() == SettingType.COLUMNS ? w - 70 : w * 0.5f;
         float ly = y + (s.description().isEmpty() ? (headHeight(s) - Text.height(BODY)) / 2 : 4);
         Text.draw(Text.fit(s.label(), labelW, BODY, false), x + 8, ly, BODY, T.text, false);
         if (!s.description().isEmpty()) {
@@ -1042,6 +1079,10 @@ public final class Menu implements View {
             case KEY: drawKey(id, s, right, cy, clickable); break;
             case COLOR: drawColor(id, s, right, cy, clickable); break;
             case PICKS: drawPicks(page, id, s, x + 8, y + headHeight(s), w - 16, clickable); break;
+            case COLUMNS:
+                drawAddButton(page, id, s, right, y + headHeight(s) / 2, clickable);
+                drawColumns(page, id, s, x + 8, y + headHeight(s), w - 16, clickable);
+                break;
             case BUTTON: {
                 float bw = Text.width(s.label(), BODY, true) + 14;
                 boolean bh = hover(right - bw, cy - 6.5f, bw, 13);
@@ -1206,6 +1247,280 @@ public final class Menu implements View {
             });
             cx += cw + CHIP_GAP;
         }
+    }
+
+    // ------------------------------------------------------------------ columns: an example tab list
+
+    private static final float TAB_HEAD = 10, TAB_ROW = 10, TAB_PAD = 3;
+    /** The example players' names in the editor (each column shows its sample cell for them). */
+    private static final String[] SAMPLE_NAMES = {"\u00a7b[MVP\u00a7c+\u00a7b] Steve", "\u00a7a[VIP] Alex", "\u00a77Sam"};
+
+    private static float columnsHeight() { return TAB_PAD * 2 + TAB_HEAD + TAB_ROW * SAMPLE_NAMES.length + 4; }
+
+    /** A column being dragged to a new place. */
+    private static final class ColDrag {
+        final String id, opt;
+        final MenuModel.Page page;
+        final Setting<?> setting;
+        final float colX, left;   // the column's left edge when it was picked up; the first column's
+        final float[] widths;     // every column's width then
+        final int index;
+        float grab, start, mx;    // where on the column it was picked up; where the mouse went down; where it is
+        boolean moved;
+
+        ColDrag(String id, MenuModel.Page page, Setting<?> setting, String opt, float colX, float left, float[] widths, int index) {
+            this.id = id;
+            this.page = page;
+            this.setting = setting;
+            this.opt = opt;
+            this.colX = colX;
+            this.left = left;
+            this.widths = widths;
+            this.index = index;
+        }
+
+        /** Where it lands among the other columns: how many of them sit left of its middle. */
+        int target() {
+            float centre = mx - grab + widths[index] / 2, px = left;
+            int t = 0;
+            for (int i = 0; i < widths.length; i++) {
+                if (i == index) continue;
+                if (px + widths[i] / 2 < centre) t++;
+                px += widths[i];
+            }
+            return t;
+        }
+    }
+
+    private ColDrag colDrag;
+
+    private static ColumnOption columnOf(Setting<?> s, String opt) {
+        int at = s.options().indexOf(opt);
+        List<ColumnOption> all = s.columnOptions();
+        return at >= 0 && at < all.size() ? all.get(at) : ColumnOption.of(opt, opt, "");
+    }
+
+    /** Example rows with the picked columns; drag one to move it, its x takes it out. */
+    @SuppressWarnings("unchecked")
+    private void drawColumns(MenuModel.Page page, String id, Setting<?> s, float x, float y, float w, boolean clickable) {
+        List<String> picked = (List<String>) s.get();
+        float h = columnsHeight() - 4;
+        Paint.round(x, y, w, h, R_CTRL, 0xE617171E);   // dark like the game's tab in every theme, so its colours read true
+        float nameW = 0;
+        for (String n : SAMPLE_NAMES) nameW = Math.max(nameW, Text.width(n, SMALL, false));
+        nameW += 10;
+        float headY = y + TAB_PAD, rowsY = headY + TAB_HEAD, textDy = (TAB_ROW - Text.height(SMALL)) / 2;
+        for (int r = 0; r < SAMPLE_NAMES.length; r++) Text.draw(SAMPLE_NAMES[r], x + 5, rowsY + r * TAB_ROW + textDy, SMALL, 0xFFFFFFFF, false);
+        int n = picked.size();
+        float left = x + nameW, avail = x + w - 3 - left;
+        if (n == 0) {
+            Text.draw("No columns", left, rowsY + textDy, SMALL, 0xFF8A8A96, false);
+            return;
+        }
+        ColumnOption[] cols = new ColumnOption[n];
+        float[] cw = new float[n];
+        float total = 0;
+        for (int i = 0; i < n; i++) {
+            cols[i] = columnOf(s, picked.get(i));
+            float c = Text.width(cols[i].heading(), SMALL, false);
+            for (String cell : cols[i].samples()) c = Math.max(c, Text.width(cell, SMALL, false));
+            cw[i] = c + 10;
+            total += cw[i];
+        }
+        if (total > avail) for (int i = 0; i < n; i++) cw[i] *= avail / total;   // shrunk together to fit
+        // while one is dragged, the others close up around the gap where it would land
+        ColDrag d = colDrag != null && colDrag.id.equals(id) && colDrag.moved ? colDrag : null;
+        int dragged = d == null ? -1 : picked.indexOf(d.opt);
+        if (dragged < 0) d = null;
+        float[] cx = new float[n];
+        if (d != null) {
+            float dx = clamp(d.mx - d.grab, left, x + w - 3 - cw[dragged]);
+            int target = d.target();
+            float ox = left;
+            int slot = 0;
+            for (int i = 0; i < n; i++) {
+                if (i == dragged) continue;
+                if (slot++ == target) ox += cw[dragged];
+                cx[i] = ox;
+                ox += cw[i];
+            }
+            cx[dragged] = dx;
+        } else {
+            float ox = left;
+            for (int i = 0; i < n; i++) {
+                cx[i] = ox;
+                ox += cw[i];
+            }
+        }
+        boolean busy = colDrag != null && colDrag.moved;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < n; i++) {
+                if ((pass == 1) != (i == dragged)) continue;   // the dragged one on top
+                float colX = cx[i], tw = cw[i] - 6;
+                boolean hv = !busy && clickable && hover(colX, y, cw[i], h);
+                if (i == dragged) {
+                    if (T.shadow != 0) Paint.shadow(colX, y + 1, cw[i], h - 2, R_CTRL, 4, 1, T.shadow);
+                    Paint.round(colX, y + 1, cw[i], h - 2, R_CTRL, 0xFF2C2A36);
+                } else if (hv) {
+                    Paint.round(colX, y + 1, cw[i], h - 2, R_CTRL, 0x1CFFFFFF);
+                }
+                String head = Text.fit(cols[i].heading(), tw, SMALL, false);   // right-aligned, like the game's tab
+                Text.draw(head, colX + cw[i] - 5 - Text.width(head, SMALL, false), headY + 1, SMALL, 0xFFA0A0AC, false);
+                for (int r = 0; r < SAMPLE_NAMES.length; r++) {
+                    String cell = Text.fit(r < cols[i].samples().size() ? cols[i].samples().get(r) : "", tw, SMALL, false);
+                    Text.draw(cell, colX + cw[i] - 5 - Text.width(cell, SMALL, false), rowsY + r * TAB_ROW + textDy, SMALL, 0xFFFFFFFF, false);
+                }
+                if (!clickable || busy) continue;
+                String opt = picked.get(i);
+                Hit col = hit(id + "#" + opt, colX, y, cw[i], h, null);
+                col.column = new ColDrag(id, page, s, opt, colX, left, cw.clone(), i);
+                if (hv) {   // the x in its corner takes it out
+                    float bs = 8, bx = colX + cw[i] - bs + 2, by = y - 2;
+                    boolean xh = hover(bx, by, bs, bs);
+                    Paint.round(bx, by, bs, bs, bs / 2, xh ? T.bad : Paint.alpha(T.bad, 0.85f));
+                    Text.draw("\u00d7", bx + (bs - Text.width("\u00d7", SMALL, true)) / 2, by + (bs - Text.height(SMALL)) / 2, SMALL, 0xFFFFFFFF, true);
+                    String key = s.key();
+                    hit(id + "#" + opt + ".x", bx, by, bs, bs, () -> {
+                        List<String> next = new ArrayList<>(picked);
+                        next.remove(opt);
+                        page.setText(key, String.join(",", next));
+                    });
+                }
+            }
+        }
+    }
+
+    /** "+ Add" at the top right of a columns setting (or how many there are, when full). */
+    @SuppressWarnings("unchecked")
+    private void drawAddButton(MenuModel.Page page, String id, Setting<?> s, float right, float cy, boolean clickable) {
+        int n = ((List<String>) s.get()).size(), max = (int) s.max();
+        if (n >= max) {
+            String t = n + " of " + max;
+            Text.draw(t, right - Text.width(t, SMALL, false), cy - Text.height(SMALL) / 2, SMALL, T.muted, false);
+            return;
+        }
+        String label = "+ Add";
+        float bw = Text.width(label, BODY, true) + 12, bx = right - bw, by = cy - 6.5f;
+        boolean open = (id + "+").equals(addOpen);
+        control(bx, by, bw, 13, open || hover(bx, by, bw, 13) ? T.ctrlHover : T.ctrl);
+        Text.draw(label, bx + 6, cy - Text.height(BODY) / 2, BODY, T.text, true);
+        if (clickable) hit(id + "+", bx, by, bw, 13, () -> {
+            if (open) {
+                closeAdd();
+                return;
+            }
+            addOpen = id + "+";
+            addPage = page;
+            addSetting = s;
+            addConfirm = null;
+        });
+        if (open) {
+            addX = right;
+            addY = by + 15;
+        }
+    }
+
+    private String addOpen;          // "page/key+" whose add list is open
+    private MenuModel.Page addPage;
+    private Setting<?> addSetting;
+    private String addConfirm;       // an option waiting for the player to confirm its warning
+    private float addX, addY;
+
+    private void closeAdd() {
+        addOpen = addConfirm = null;
+        addPage = null;
+        addSetting = null;
+    }
+
+    /** The columns not shown yet, under their groups; one with a warning asks first. Drawn over everything. */
+    @SuppressWarnings("unchecked")
+    private void drawAddList() {
+        if (addOpen == null || addSetting == null || addPage == null) return;
+        Setting<?> s = addSetting;
+        MenuModel.Page page = addPage;
+        String id = addOpen, key = s.key();
+        List<String> picked = (List<String>) s.get();
+        if (addConfirm != null) {
+            ColumnOption c = columnOf(s, addConfirm);
+            float pw = 160;
+            List<String> lines = Text.wrap(c.warning(), pw - 16, BODY, false);
+            float ph = 10 + lines.size() * Text.height(BODY) + 25;
+            float px = addX - pw, py = Math.max(4, Math.min(addY, screenH - ph - 4));
+            popup(px, py, pw, ph);
+            hit(id + addConfirm + ":", px, py, pw, ph, null);
+            float ty = py + 7;
+            for (String l : lines) {
+                Text.draw(l, px + 8, ty, BODY, T.text, false);
+                ty += Text.height(BODY);
+            }
+            String opt = addConfirm;
+            float by = py + ph - 19, okW = Text.width("Add", BODY, true) + 14, noW = Text.width("Cancel", BODY, true) + 14;
+            float okX = px + pw - 8 - okW, noX = okX - 4 - noW;
+            Paint.round(okX, by, okW, 13, R_CTRL, hover(okX, by, okW, 13) ? T.accentHover : T.accent);
+            Text.draw("Add", okX + 7, by + (13 - Text.height(BODY)) / 2, BODY, T.accentText, true);
+            control(noX, by, noW, 13, hover(noX, by, noW, 13) ? T.ctrlHover : T.ctrl);
+            Text.draw("Cancel", noX + 7, by + (13 - Text.height(BODY)) / 2, BODY, T.text, true);
+            hit(id + opt + ":ok", okX, by, okW, 13, () -> {
+                List<String> next = new ArrayList<>(picked);
+                next.add(opt);
+                closeAdd();
+                page.setText(key, String.join(",", next));
+            });
+            hit(id + opt + ":cancel", noX, by, noW, 13, () -> addConfirm = null);
+            return;
+        }
+        List<String> opts = s.options();
+        // rows: group headings and the options left to add
+        List<String> rows = new ArrayList<>();
+        String group = null;
+        for (String o : opts) {
+            if (picked.contains(o)) continue;
+            ColumnOption c = columnOf(s, o);
+            if (!c.group().equals(group)) {
+                group = c.group();
+                if (!group.isEmpty()) rows.add("\u0000" + group);
+            }
+            rows.add(o);
+        }
+        float rowH = 11;
+        int perCol = Math.max(1, (int) ((screenH - 8 - 6) / rowH));
+        int ncol = (rows.size() + perCol - 1) / perCol, nrow = Math.min(rows.size(), perCol);
+        float colW = 60;
+        for (String r : rows) colW = Math.max(colW, Text.width(r.startsWith("\u0000") ? r.substring(1) : r, BODY, false) + 22);
+        float pw = colW * ncol + 6, ph = nrow * rowH + 6;
+        float px = addX - pw, py = Math.max(4, Math.min(addY, screenH - ph - 4));
+        popup(px, py, pw, ph);
+        hit(id + ":", px, py, pw, ph, null);   // its padding isn't a click on what's under it
+        for (int i = 0; i < rows.size(); i++) {
+            float ix = px + 3 + (i / perCol) * colW, iy = py + 3 + (i % perCol) * rowH;
+            String r = rows.get(i);
+            if (r.startsWith("\u0000")) {
+                Text.draw(r.substring(1).toUpperCase(Locale.ROOT), ix + 5, iy + (rowH - Text.height(SMALL)) / 2 + 1, SMALL, T.section, true);
+                continue;
+            }
+            ColumnOption c = columnOf(s, r);
+            boolean hv = hover(ix, iy, colW, rowH);
+            if (hv) Paint.round(ix, iy, colW, rowH, R_CTRL - 1, T.ctrlHover);
+            Text.draw("+", ix + 5, iy + (rowH - Text.height(BODY)) / 2, BODY, T.muted, false);
+            Text.draw(r, ix + 13, iy + (rowH - Text.height(BODY)) / 2, BODY, T.text, false);
+            if (!c.warning().isEmpty()) Text.draw("!", ix + colW - 9, iy + (rowH - Text.height(BODY)) / 2, BODY, T.bad, true);
+            hit(id + r, ix, iy, colW, rowH, () -> {
+                if (!c.warning().isEmpty()) {
+                    addConfirm = r;
+                    return;
+                }
+                List<String> next = new ArrayList<>(picked);
+                next.add(r);
+                closeAdd();
+                page.setText(key, String.join(",", next));
+            });
+        }
+    }
+
+    private void popup(float px, float py, float pw, float ph) {
+        if (T.shadow != 0) Paint.shadow(px, py, pw, ph, R_CTRL, 6, 1, T.shadow);
+        Paint.round(px, py, pw, ph, R_CTRL, T.light ? 0xFFFFFFFF : 0xFF0E0C14);
+        if (T.border != 0) Paint.ring(px, py, pw, ph, R_CTRL, Math.max(Paint.pixel, 0.5f), T.border);
     }
 
     // ------------------------------------------------------------------ a choice's list
@@ -1375,6 +1690,7 @@ public final class Menu implements View {
             if (!h.id.startsWith(SEARCH_ID)) searchFocused = false;
             if (!h.id.startsWith(String.valueOf(colorOpen))) colorOpen = null;
             if (!h.id.startsWith(String.valueOf(listOpen))) listOpen = null;
+            if (!h.id.startsWith(String.valueOf(addOpen))) closeAdd();
             if (button == 1) {
                 Runnable back = prevChoice.get(h.id);
                 if (back != null) back.run();
@@ -1384,6 +1700,10 @@ public final class Menu implements View {
             if (h.slider != null) {
                 dragging = h;
                 slide(h, x);
+            } else if (h.column != null) {
+                colDrag = h.column;
+                colDrag.start = colDrag.mx = x;
+                colDrag.grab = x - colDrag.colX;
             } else if (h.click != null) {
                 h.click.run();
             }
@@ -1391,16 +1711,30 @@ public final class Menu implements View {
         }
         commitText();
         colorOpen = listOpen = null;
+        closeAdd();
         capturing = null;
     }
 
     @Override
     public void mouseDragged(int x, int y, int button) {
         if (dragging != null) slide(dragging, x);
+        if (colDrag != null) {
+            if (Math.abs(x - colDrag.start) > 2) colDrag.moved = true;
+            colDrag.mx = x;
+        }
     }
 
     @Override
-    public void mouseReleased(int x, int y, int button) { dragging = null; }
+    public void mouseReleased(int x, int y, int button) {
+        dragging = null;
+        ColDrag d = colDrag;
+        colDrag = null;
+        if (d == null || !d.moved) return;
+        @SuppressWarnings("unchecked") List<String> next = new ArrayList<>((List<String>) d.setting.get());
+        if (!next.remove(d.opt)) return;
+        next.add(Math.min(d.target(), next.size()), d.opt);
+        d.page.setText(d.setting.key(), String.join(",", next));
+    }
 
     @Override
     public void scrolled(int dir) {
@@ -1411,6 +1745,7 @@ public final class Menu implements View {
         if (mouseX >= bodyX && mouseX <= bodyX + bodyW && mouseY >= bodyTop && mouseY <= bodyBottom) {
             scroll = clamp(scroll - dir * 20, 0, maxScroll);
             colorOpen = listOpen = null;
+            closeAdd();
         }
     }
 
@@ -1463,6 +1798,10 @@ public final class Menu implements View {
         }
         if (key == 1 && listOpen != null) {             // Escape: an open list first
             listOpen = null;
+            return;
+        }
+        if (key == 1 && addOpen != null) {
+            closeAdd();
             return;
         }
         if (key == 1 && searching()) {                  // Escape: the search first, then the menu

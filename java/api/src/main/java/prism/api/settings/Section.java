@@ -24,6 +24,12 @@ public interface Section {
     /** Sets the line shown under the section title. Returns this section. */
     Section describe(String description);
 
+    /** True when the section starts folded: only its title shows, with a button to show the settings. */
+    default boolean folded() { return false; }
+
+    /** Folds the section (for settings few players need). Returns this section. */
+    default Section fold() { return this; }
+
     Setting<Boolean> toggle(String key, String label, boolean defaultValue);
 
     /** Whole numbers from min to max. */
@@ -57,4 +63,11 @@ public interface Section {
      * chips (click to add at the end, click again to take out) instead of a choice per slot.
      */
     Setting<List<String>> picks(String key, String label, int max, List<String> defaults, String... options);
+
+    /**
+     * Tab list columns: like {@link #picks}, but shown as an example tab list where the player drags
+     * columns into order, removes them, and adds more from a list grouped by {@link ColumnOption#group()}.
+     * The value is the picked options' labels, left to right.
+     */
+    Setting<List<String>> columns(String key, String label, int max, List<String> defaults, List<ColumnOption> options);
 }

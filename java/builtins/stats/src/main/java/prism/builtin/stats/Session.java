@@ -150,6 +150,7 @@ final class Session {
 
     private void moved(Location loc) {
         String kind = stats.game();
+        if ("skywars".equals(kind)) kind = null;   // sessions count Bed Wars and Duels
         if (current != null && (kind == null || !kind.equals(current.kind) || !same(loc, current))) finish(null);
         if (current == null && kind != null) {
             current = new Game();

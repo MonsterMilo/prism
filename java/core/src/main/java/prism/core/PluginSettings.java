@@ -19,6 +19,7 @@ import java.util.function.Consumer;
 import prism.api.Logger;
 import prism.api.PluginInfo;
 import prism.api.Subscription;
+import prism.api.settings.ColumnOption;
 import prism.api.settings.Section;
 import prism.api.settings.Setting;
 import prism.api.settings.SettingType;
@@ -196,6 +197,7 @@ final class PluginSettings implements Settings {
                 s.put("label", sec.label);
                 s.put("description", sec.description);
                 if (!sec.columns.isEmpty()) s.put("columns", new ArrayList<Object>(sec.columns));
+                if (sec.folded) s.put("folded", true);
                 List<Object> items = new ArrayList<>();
                 for (SettingImpl<?> st : sec.items) items.add(st.schema());
                 s.put("settings", items);
@@ -217,6 +219,7 @@ final class PluginSettings implements Settings {
     private final class SectionImpl implements Section {
         final String key, label;
         volatile String description = "";
+        volatile boolean folded;
         /** Set before the section is published (under the settings lock); empty unless it's a table. */
         volatile List<String> columns = Collections.emptyList();
         final List<SettingImpl<?>> items = new CopyOnWriteArrayList<>();
@@ -230,6 +233,14 @@ final class PluginSettings implements Settings {
         @Override public String label() { return label; }
         @Override public String description() { return description; }
         @Override public List<String> columns() { return columns; }
+        @Override public boolean folded() { return folded; }
+
+        @Override
+        public Section fold() {
+            folded = true;
+            schemaDirty = true;
+            return this;
+        }
 
         @Override
         public Section describe(String text) {
@@ -383,10 +394,26 @@ final class PluginSettings implements Settings {
 
         @Override
         public Setting<List<String>> picks(String key, String label, int max, List<String> defaults, String... options) {
-            List<String> opts = Collections.unmodifiableList(new ArrayList<>(Arrays.asList(options)));
+            return list(key, label, SettingType.PICKS, max, defaults, Arrays.asList(options), Collections.emptyList());
+        }
+
+        @Override
+        public Setting<List<String>> columns(String key, String label, int max, List<String> defaults, List<ColumnOption> options) {
+            if (options == null) throw new IllegalArgumentException("options is null");
+            List<String> names = new ArrayList<>();
+            for (ColumnOption o : options) names.add(o.label());
+            return list(key, label, SettingType.COLUMNS, max, defaults, names, new ArrayList<>(options));
+        }
+
+        /** Picks and columns: up to {@code max} of the options, in order. */
+        private Setting<List<String>> list(String key, String label, SettingType type, int max, List<String> defaults,
+                                           List<String> options, List<ColumnOption> cols) {
+            List<String> opts = Collections.unmodifiableList(new ArrayList<>(options));
             if (opts.isEmpty() || max < 1) throw new IllegalArgumentException("need options and max >= 1");
+            if (new java.util.HashSet<>(opts).size() != opts.size()) throw new IllegalArgumentException("options repeat");
             if (defaults == null) throw new IllegalArgumentException("defaults is null");
-            return add(key, label, SettingType.PICKS, defaults, new Codec<List<String>>() {
+            List<ColumnOption> colList = Collections.unmodifiableList(cols);
+            return add(key, label, type, defaults, new Codec<List<String>>() {
                 List<String> decode(Object o) {
                     List<String> out = new ArrayList<>();
                     for (Object x : (List<?>) o) out.add((String) x);
@@ -406,6 +433,7 @@ final class PluginSettings implements Settings {
                 s.options = opts;
                 s.labels = opts;
                 s.max = max;
+                s.columns = colList;
             });
         }
     }
@@ -437,6 +465,7 @@ final class PluginSettings implements Settings {
         volatile double min, max, step;
         volatile boolean decimal;
         volatile List<String> options = Collections.emptyList(), labels = Collections.emptyList();
+        volatile List<ColumnOption> columns = Collections.emptyList();
         volatile Runnable action;
 
         SettingImpl(String key, String label, SettingType type, T def, Codec<T> codec) {
@@ -459,6 +488,7 @@ final class PluginSettings implements Settings {
         @Override public double step() { return step; }
         @Override public List<String> options() { return options; }
         @Override public List<String> optionLabels() { return labels; }
+        @Override public List<ColumnOption> columnOptions() { return columns; }
 
         @Override
         public Setting<T> describe(String text) {
@@ -499,7 +529,7 @@ final class PluginSettings implements Settings {
                         throw new IllegalArgumentException("'" + text + "' isn't a number");
                     }
                     break;
-                case PICKS: {
+                case PICKS: case COLUMNS: {
                     List<Object> picked = new ArrayList<>();
                     for (String part : text.split(",")) {
                         String t = part.trim(), match = null;
@@ -560,7 +590,7 @@ final class PluginSettings implements Settings {
                 int i = options.indexOf(codec.encode(value).toString());
                 return i >= 0 ? labels.get(i) : String.valueOf(value);
             }
-            if (type == SettingType.PICKS) {
+            if (type == SettingType.PICKS || type == SettingType.COLUMNS) {
                 List<?> v = (List<?>) value;
                 return v.isEmpty() ? "none" : String.join(", ", (List<String>) v);
             }
@@ -614,11 +644,23 @@ final class PluginSettings implements Settings {
                 m.put("step", decimal ? (Object) step : (Object) 1L);
                 m.put("decimal", decimal);
             }
-            if (type == SettingType.CHOICE || type == SettingType.PICKS) {
+            if (type == SettingType.CHOICE || type == SettingType.PICKS || type == SettingType.COLUMNS) {
                 m.put("options", new ArrayList<Object>(options));
                 m.put("labels", new ArrayList<Object>(labels));
             }
-            if (type == SettingType.PICKS) m.put("max", (long) max);
+            if (type == SettingType.PICKS || type == SettingType.COLUMNS) m.put("max", (long) max);
+            if (type == SettingType.COLUMNS) {
+                List<Object> cs = new ArrayList<>();
+                for (ColumnOption o : columns) {
+                    Map<String, Object> c = new LinkedHashMap<>();
+                    c.put("heading", o.heading());
+                    c.put("group", o.group());
+                    c.put("samples", new ArrayList<Object>(o.samples()));
+                    if (!o.warning().isEmpty()) c.put("warning", o.warning());
+                    cs.add(c);
+                }
+                m.put("columns", cs);
+            }
             return m;
         }
     }

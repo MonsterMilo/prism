@@ -13,7 +13,7 @@ hear() { printf '%s\n' "$@" > "$W/net/hear.tmp"; mv "$W/net/hear.tmp" "$W/net/he
 flag() { printf '%s\n' "$2" > "$W/net/$1.tmp"; mv "$W/net/$1.tmp" "$W/net/$1"; for _ in $(seq 1 50); do [ -e "$W/net/$1" ] || return 0; sleep 0.1; done; fail "flag $1 not picked up"; }
 # centre "x y" of a clickable thing in the menu's latest layout (logged with -Dprism.menu.debug=true)
 hit() { awk '/menu layout$/{b=""; on=1; next} /^menu layout end/{last=b; on=0; next} on{b=b $0 "\n"} END{printf "%s", last}' "$W/home/logs/prism.log" \
-    | awk -v id="$1" '$1==id{printf "%d %d\n", $2+$4/2, $3+$5/2; f=1} END{exit !f}'; }
+    | awk -v id="$1" '{k=$1; for (i=2; i<=NF-4; i++) k=k " " $i} k==id{printf "%d %d\n", $(NF-3)+$(NF-1)/2, $(NF-2)+$NF/2; f=1; exit} END{exit !f}'; }
 click_on() { local xy=""; sleep 0.3; for _ in $(seq 1 50); do xy=$(hit "$1") && break; sleep 0.1; done; [ -n "$xy" ] || fail "no '$1' in the menu"; flag click "$xy"; }
 screen_is() { for _ in $(seq 1 50); do grep "GAME SCREEN" "$W/out.txt" | tail -1 | grep -q "GAME SCREEN $1$" && return 0; sleep 0.1; done; fail "screen should be $1"; }
 wait_for() { for _ in $(seq 1 100); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 0.1; done; fail "timed out waiting for '$2' in $(basename "$1")"; }
@@ -526,10 +526,10 @@ assert (g["kind"], g["result"], g["kills"], g["finals"], g["deaths"], g["beds"],
 PY
 flag location "mini2B DUELS - DUELS_CLASSIC_DUEL Arena"
 wait_for "$L" "location .*DUELS_CLASSIC_DUEL"
-for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §[0-9a-f]3.00 at" && break; sleep 0.2; done
+for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §[0-9a-f]2.60 at" && break; sleep 0.2; done
 F=$(tabframe)
-echo "$F" | grep -q "GAME TEXT §[0-9a-f]3.00 at" || fail "no Duels WLR cell (120 W / 40 L in Classic): $F"
-echo "$F" | grep -q "GAME TEXT §[0-9a-f]\[\?Iron" || echo "$F" | grep -q "Iron" || fail "no Duels title cell (Iron, 120 Classic wins): $F"
+echo "$F" | grep -q "GAME TEXT §[0-9a-f]2.60 at" || fail "no overall Duels WLR cell (130 W / 50 L): $F"
+echo "$F" | grep -q "Rookie II" || fail "no Duels title cell (Rookie II, 130 wins overall): $F"
 flag system "Tester was killed by Steve."
 flag title "GAME OVER!"
 wait_for "$SJ" '"duels"'
@@ -552,6 +552,62 @@ wait_for "$O" "Session reset."
 wait_for "$SJ" '"games": *\[ *\]'
 grep -q "session file unreadable\|can't save the session" "$L" && fail "session file errors in the log"
 echo "ok  session: games from the server's lines and titles, Duels columns, /session window with graphs, reset"
+
+# tab editor: an example tab list; drag a column, its x takes it out, + Add lists the rest, Guild asks first
+say "/prism menu"
+screen_is prism.core.menu.PrismScreen
+click_on "page:stats"
+inview() { awk '/menu layout$/{b=""; on=1; next} /^menu layout end/{last=b; on=0; next} on{b=b $0 "\n"} END{printf "%s", last}' "$L" \
+    | awk -v id="$1" '$1==id && $3+$5 <= 190{f=1} END{exit !f}'; }
+for _ in $(seq 1 12); do inview "stats/tab.columns#Wins" && break; flag wheel -120; sleep 0.3; done   # the example tab list fully in view
+inview "stats/tab.columns#Wins" || fail "no example tab list on the Stats page"
+set -- $(hit "stats/tab.columns#Stars") $(hit "stats/tab.columns#Wins")
+flag drag "$1 $2 $(($3 + 4)) $2"   # Stars dropped past Wins
+wait_for "$C/stats.json" '"tab.columns": \["FKDR", "WLR", "Finals", "Wins", "Stars"\]'
+sleep 0.3
+flag mouse "$(hit "stats/tab.columns#FKDR")"
+click_on "stats/tab.columns#FKDR.x"
+wait_for "$C/stats.json" '"tab.columns": \["WLR", "Finals", "Wins", "Stars"\]'
+click_on "stats/tab.columns+"
+click_on "stats/tab.columns+Network level"
+wait_for "$C/stats.json" '"tab.columns": \["WLR", "Finals", "Wins", "Stars", "Network level"\]'
+click_on "stats/tab.columns+"
+click_on "stats/tab.columns+Guild"
+click_on "stats/tab.columns+Guild:cancel"   # asks first: cancel adds nothing
+sleep 0.5
+grep -q '"Guild"' "$C/stats.json" && fail "Guild added without asking"
+click_on "stats/tab.columns+Guild"   # cancel goes back to the list
+click_on "stats/tab.columns+Guild:ok"
+wait_for "$C/stats.json" '"tab.columns": \["WLR", "Finals", "Wins", "Stars", "Network level", "Guild"\]'
+sleep 0.4
+hit "stats/tab.columns+" >/dev/null && fail "+ Add still offered with 6 columns"
+hit "stats/duels.tab+" >/dev/null && fail "Duels settings shown before Show"
+for _ in $(seq 1 25); do sleep 0.3; hit "stats/duels:fold" >/dev/null && break; flag wheel -120; done
+click_on "stats/duels:fold"
+for _ in $(seq 1 25); do sleep 0.3; hit "stats/duels.tab+" >/dev/null && break; flag wheel -120; done
+hit "stats/duels.tab+" >/dev/null || fail "Duels settings not shown after Show"
+flag key 1
+screen_is null
+grep -q '"columns"' "$C/stats.schema.json" || fail "no column options in the schema"
+grep -q '"folded": true' "$C/stats.schema.json" || fail "Duels and SkyWars not folded in the schema"
+# in a Bed Wars game: the new columns, the guild from one guild lookup
+flag location "mini4D BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"
+wait_for "$L" "location .*mini4D"
+for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §7\[TST\] at" && break; sleep 0.2; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §7\[TST\] at" || fail "no Guild cell: $F"
+echo "$F" | grep -q "GAME TEXT §7NWL at" || fail "no Network level heading: $F"
+# SkyWars: its own columns
+flag location "mini5E SKYWARS - solo_normal Aegis"
+wait_for "$L" "location .*mini5E"
+for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §7KDR at" && break; sleep 0.2; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §7KDR at" || fail "no SkyWars columns: $F"
+echo "$F" | grep -q "GAME TEXT §7\[1⋆\] at" || fail "no SkyWars level cell: $F"
+flag location "lobby6 SKYWARS lobby6 LOBBY -"
+wait_for "$L" "location .*lobby6"
+grep -q "menu drawing failed" "$L" && fail "menu errors in the log"
+echo "ok  tab editor: drag, take out, add (Guild asks first), folded Duels/SkyWars; guild and level cells; SkyWars columns"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"

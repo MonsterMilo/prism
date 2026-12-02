@@ -219,6 +219,25 @@ final class Text {
     }
 
     /** The end of the text that fits in maxWidth (a text field scrolled to its end). Linear. */
+    /** Splits the text into lines no wider than {@code maxWidth}, at spaces. */
+    static java.util.List<String> wrap(String s, float maxWidth, float size, boolean bold) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        for (String word : s.split(" ")) {
+            String next = line.length() == 0 ? word : line + " " + word;
+            if (line.length() > 0 && width(next, size, bold) > maxWidth) {
+                out.add(line.toString());
+                line.setLength(0);
+                line.append(word);
+            } else {
+                line.setLength(0);
+                line.append(next);
+            }
+        }
+        if (line.length() > 0) out.add(line.toString());
+        return out;
+    }
+
     static String tail(String s, float maxWidth, float size, boolean bold) {
         s = plain(s);
         Atlas a = atlas(size, bold);
