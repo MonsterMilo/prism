@@ -116,6 +116,11 @@ final class PluginManager {
     /** Prism's own settings: saved and re-read with the plugins' on the same scan; app buttons as {@code prism.settings@<key>}. */
     void coreSettings(PluginSettings s) { coreSettings = s; }
 
+    private volatile prism.core.menu.HudService hud;
+
+    /** The HUD pieces service, before {@link #start}. */
+    void hud(prism.core.menu.HudService h) { hud = h; }
+
     /** Whether "Loaded X" and similar lines go to chat (a Prism setting). Errors always do. */
     void showMessages(java.util.function.BooleanSupplier s) { showMessages = s; }
 
@@ -703,6 +708,7 @@ final class PluginManager {
         private final Tasks.Owned tasks;
         private final CommandRegistry.Owned cmds;
         final PluginSettings settings;
+        private final prism.core.menu.HudService.Owned hudPieces;
 
         Context(PluginInfo info) {
             this.info = info;
@@ -711,6 +717,8 @@ final class PluginManager {
             this.tasks = new Tasks.Owned(log);
             this.cmds = commands.owned(info.id(), info.name());
             this.settings = new PluginSettings(info, configDir, log);
+            prism.core.menu.HudService h = hud;
+            this.hudPieces = h == null ? null : h.owned(info.id(), log);
         }
 
         @Override public PluginInfo info() { return info; }
@@ -721,6 +729,12 @@ final class PluginManager {
         @Override public Network network() { return network; }
         @Override public Commands commands() { return cmds; }
         @Override public Settings settings() { return settings; }
+
+        @Override
+        public prism.api.hud.Hud hud() {
+            if (hudPieces == null) throw new IllegalStateException("no HUD in this game");
+            return hudPieces;
+        }
 
         @Override
         public Path dataFolder() {
@@ -737,6 +751,7 @@ final class PluginManager {
             events.close();
             tasks.close();
             cmds.close();
+            if (hudPieces != null) hudPieces.close();
             settings.close();
         }
     }

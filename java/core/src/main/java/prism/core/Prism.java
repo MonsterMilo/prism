@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.17.1";
+    public static final String VERSION = "0.18.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -29,6 +29,7 @@ public final class Prism {
     private static Connections connections;
     private static Thread shutdownHook;
     private static volatile MenuService menu;
+    private static volatile prism.core.menu.HudService hud;
     private static PluginSettings coreSettings;
 
     private Prism() {}
@@ -95,16 +96,33 @@ public final class Prism {
             Setting<Boolean> pluginMessages = coreSettings.section("chat", "Chat")
                     .toggle("pluginMessages", "Plugin messages", true)
                     .describe("Shows \"Loaded\" and similar lines in chat");
+            prism.api.settings.Section hudSection = coreSettings.section("hud", "HUD")
+                    .describe("Prism's and plugins' pieces on screen");
+            Setting<Integer> hudKey = hudSection.key("key", "HUD editor key", 0).describe("Opens the HUD editor");
+            prism.core.menu.HudService hudService = new prism.core.menu.HudService(dir.resolve("config"), theme::get, mappings,
+                    minecraft, ClientThread::minecraft, CoreLog.forSource("hud"));
+            hud = hudService;
+            hudService.opener(() -> ClientThread.nextTick(() -> {
+                try {
+                    hudService.openEditor(ClientThread.minecraft());
+                } catch (Throwable t) {
+                    CoreLog.forSource("hud").error("can't open the HUD editor", t);
+                }
+            }));
+            hudSection.button("edit", "Edit HUD", hudService::openEditorLater).describe("Move, resize and hide pieces");
             coreSettings.flush();
             plugins.coreSettings(coreSettings);
+            plugins.hud(hudService);
             plugins.showMessages(pluginMessages::get);
             Catalog catalog = new Catalog(dir.resolve("plugins"), CoreLog.forSource("catalog"));
-            MenuService m = new MenuService(plugins, coreSettings, catalog, menuKey, opacity, theme, layout, mappings, minecraft);
+            MenuService m = new MenuService(plugins, coreSettings, catalog, menuKey, hudKey, hudService, opacity, theme, layout,
+                    mappings, minecraft);
             menu = m;
             Bus.Owned own = bus.owned("prism");
             own.on(KeyEvent.class, m::onKey);
             own.on(prism.api.event.TickEvent.class, e -> m.tick());
-            PrismCommand.register(commands, plugins, catalog, VERSION, mappings, m::open);   // before plugins can claim /prism
+            own.on(prism.api.event.RenderOverlayEvent.class, e -> hudService.drawOverlay(e.width(), e.height()));
+            PrismCommand.register(commands, plugins, catalog, VERSION, mappings, m::open, hudService::openEditorLater);   // before plugins can claim /prism
             plugins.start();
             shutdownHook = new Thread(Prism::exit, "Prism Shutdown");
             Runtime.getRuntime().addShutdownHook(shutdownHook);
@@ -170,6 +188,23 @@ public final class Prism {
             log.error("closing the menu failed", t);
         }
         menu = null;
+        try {
+            prism.core.menu.HudService h = hud;
+            if (h != null) {
+                java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+                ClientThread.run(() -> {
+                    try {
+                        h.closeEditor(ClientThread.minecraft());
+                    } finally {
+                        done.countDown();
+                    }
+                });
+                done.await(1, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } catch (Throwable t) {
+            log.error("closing the HUD editor failed", t);
+        }
+        hud = null;
         try {
             if (bus != null) bus.post(new ShutdownEvent());
             if (plugins != null) plugins.stop();

@@ -24,6 +24,9 @@ final class Vanilla {
         m.put("field_71456_v", "q");
         m.put("field_71462_r", "m");
         m.put("field_71466_p", "k");
+        m.put("field_71474_y", "t");
+        m.put("field_74319_N", "aA");
+        m.put("field_74330_P", "aC");
         m.put("field_78288_b", "a");
         m.put("func_146158_b", "d");
         m.put("func_146227_a", "a");

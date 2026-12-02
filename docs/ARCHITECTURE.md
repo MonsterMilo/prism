@@ -201,3 +201,16 @@ Prism patches a few game methods to raise its events:
 ## Next steps (not built yet)
 
 - Code signing.
+
+## HUD pieces (`prism.core.menu.HudService`, `HudEditor`)
+
+- Plugins add pieces with `ctx.hud().add(...)`; Prism draws them after the game's HUD (the overlay
+  event), skipped while F1 or F3 is on. Each piece is measured, placed and scaled by Prism, then drawn
+  through a `Canvas` that moves and scales every call by hand (no GL matrix), so text is rasterised at
+  its final size and stays sharp.
+- Places live in `config/prism.hud.json` (`<plugin>/<piece>` → anchor, distance in from it, scale,
+  shown), only for pieces the player changed. A dropped piece is anchored to the third of the screen
+  its middle is in, so it keeps its corner or edge when the window size changes.
+- The HUD editor is the same generated screen class as the menu, showing another view. Pieces with
+  nothing to show draw sample content (`example = true`); dragging snaps to the screen's margins and
+  middle and to other pieces.

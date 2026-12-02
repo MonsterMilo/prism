@@ -14,7 +14,7 @@ import prism.api.settings.Settings;
  * The in-game menu: a sidebar with Prism and every plugin, and the selected page's settings.
  * Changes apply and save at once. Runs on the client thread only (it's driven by the screen).
  */
-public final class Menu {
+public final class Menu implements View {
     static final float TITLE = 12f, BODY = 7.5f, SMALL = 6.2f;
     // corner radii (GUI units): window, card, controls and sidebar items
     private static final float R_WIN = 10, R_CARD = 7, R_CTRL = 5;
@@ -74,11 +74,11 @@ public final class Menu {
         openedAt = System.nanoTime();
         focused = capturing = colorOpen = null;
         dragging = null;
+        screens.open(mc);          // the screen it replaces gets its "closed" first
         MenuBridge.attach(this);
-        screens.open(mc);
     }
 
-    boolean isOpen(Object mc) { return screens.isOpen(mc); }
+    boolean isOpen(Object mc) { return MenuBridge.attached() == this && screens.isOpen(mc); }
 
     boolean anyScreen(Object mc) { return screens.anyScreen(mc); }
 
@@ -91,7 +91,8 @@ public final class Menu {
         }
     }
 
-    void closed() {
+    @Override
+    public void closed() {
         commitText();
         dragging = null;
         // these hold plugins' settings (and through them their class loaders): nothing kept once closed
@@ -136,7 +137,8 @@ public final class Menu {
         return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
     }
 
-    void draw(int mx, int my, int width, int height) {
+    @Override
+    public void draw(int mx, int my, int width, int height) {
         mouseX = mx;
         mouseY = my;
         hits.clear();
@@ -784,7 +786,8 @@ public final class Menu {
 
     // ------------------------------------------------------------------ input
 
-    void mouseClicked(int x, int y, int button) {
+    @Override
+    public void mouseClicked(int x, int y, int button) {
         mouseX = x;
         mouseY = y;
         for (int i = hits.size() - 1; i >= 0; i--) {
@@ -812,13 +815,16 @@ public final class Menu {
         capturing = null;
     }
 
-    void mouseDragged(int x, int y, int button) {
+    @Override
+    public void mouseDragged(int x, int y, int button) {
         if (dragging != null) slide(dragging, x);
     }
 
-    void mouseReleased(int x, int y, int button) { dragging = null; }
+    @Override
+    public void mouseReleased(int x, int y, int button) { dragging = null; }
 
-    void scrolled(int dir) {
+    @Override
+    public void scrolled(int dir) {
         if (navMax > 0 && mouseX >= navX && mouseX <= navX + navW && mouseY >= navTop && mouseY <= navBottom) {
             navScroll = clamp(navScroll - dir * 17, 0, navMax);
             return;
@@ -830,7 +836,8 @@ public final class Menu {
     }
 
     @SuppressWarnings("unchecked")
-    void keyTyped(char c, int key) {
+    @Override
+    public void keyTyped(char c, int key) {
         if (capturing != null) {
             Setting<Integer> s = (Setting<Integer>) capturingSetting;
             capturing = null;

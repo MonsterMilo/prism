@@ -13,15 +13,16 @@ final class PrismCommand {
     private PrismCommand() {}
 
     static void register(CommandRegistry registry, PluginManager plugins, Catalog catalog, String version, String mappings,
-                         java.util.function.Consumer<String> openMenu) {
+                         java.util.function.Consumer<String> openMenu, Runnable openHudEditor) {
         registry.owned("prism", "Prism").register(Command.builder("prism")
                 .description("Prism itself")
-                .usage("[menu|help|plugins|browse|install|on|off|settings|set|version]")
+                .usage("[menu|hud|help|plugins|browse|install|on|off|settings|set|version]")
                 .executes(call -> {
                     String sub = call.args().isEmpty() ? "menu" : call.args().get(0).toLowerCase(Locale.ROOT);
                     switch (sub) {
                         case "menu": openMenu.accept(null); break;
                         case "browse": openMenu.accept("catalog"); break;
+                        case "hud": openHudEditor.run(); break;
                         case "install": case "update": install(call, plugins, catalog); break;
                         case "help": registry.help(call); break;
                         case "plugins": list(call, plugins); break;

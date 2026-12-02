@@ -26,6 +26,9 @@ public interface PluginContext {
     /** Saved settings, editable by the player in the desktop app and the in-game menu. */
     prism.api.settings.Settings settings();
 
+    /** Pieces of the HUD the player can move, resize and hide. Removed when the plugin is disabled. */
+    prism.api.hud.Hud hud();
+
     /** A folder for this plugin's own files (created on first call). */
     Path dataFolder();
 }

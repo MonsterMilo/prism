@@ -42,5 +42,17 @@ public class GuiScreen {
         mouseReleased(x, y, 0);
     }
 
+    public void testRightClick(int x, int y) throws java.io.IOException {
+        mouseClicked(x, y, 1);
+        mouseReleased(x, y, 1);
+    }
+
+    /** Press at (x1, y1), move to (x2, y2) in a few steps, let go. */
+    public void testDrag(int x1, int y1, int x2, int y2) throws java.io.IOException {
+        mouseClicked(x1, y1, 0);
+        for (int i = 1; i <= 4; i++) mouseClickMove(x1 + (x2 - x1) * i / 4, y1 + (y2 - y1) * i / 4, 0, 50L * i);
+        mouseReleased(x2, y2, 0);
+    }
+
     public void testKey(char c, int key) throws java.io.IOException { keyTyped(c, key); }
 }
