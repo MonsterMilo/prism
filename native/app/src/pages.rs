@@ -91,7 +91,7 @@ impl App {
                 }
             });
         self.toast(ctx);
-        self.act(clicks);
+        self.act(ctx, clicks);
     }
 
     /// The app uses the theme picked for the in-game menu.
@@ -1286,7 +1286,7 @@ impl App {
     }
 
     /// Does what was clicked.
-    fn act(&mut self, c: Clicks) {
+    fn act(&mut self, ctx: &egui::Context, c: Clicks) {
         if c.check && !self.update_clicked && self.downloading.is_none() {
             self.update_clicked = true;
             self.update_at = Instant::now();
@@ -1294,7 +1294,7 @@ impl App {
             let _ = self.check_now.send(true);
         }
         if c.update && self.downloading.is_none() {
-            self.start_update();
+            self.start_update(ctx);
         }
         if let Some(p) = c.page {
             if !self.search.is_empty() {

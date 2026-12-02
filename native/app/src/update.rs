@@ -343,6 +343,7 @@ pub fn hand_over(exe: &Path, timeout: Duration) -> Result<(), String> {
     let started = std::time::Instant::now();
     loop {
         if marker.exists() {
+            let _ = fs::remove_file(&marker);
             return Ok(());
         }
         if let Ok(Some(status)) = child.try_wait() {
@@ -384,10 +385,13 @@ pub fn clean_up(exe: PathBuf) {
     std::thread::spawn(move || {
         let _ = fs::remove_file(sibling(&exe, ".download"));
         let _ = fs::remove_file(sibling(&exe, ".failed"));
-        let _ = fs::remove_file(sibling(&exe, ".started"));
+        // the old exe takes the ".started" marker as its cue to exit (and removes it): only once
+        // it's gone (its file can be deleted) is a marker left over
         let old = sibling(&exe, ".old");
-        for _ in 0..20 {
+        for _ in 0..60 {
             if !old.exists() || fs::remove_file(&old).is_ok() {
+                std::thread::sleep(Duration::from_millis(500));
+                let _ = fs::remove_file(sibling(&exe, ".started"));
                 return;
             }
             std::thread::sleep(Duration::from_millis(500));
@@ -479,6 +483,8 @@ mod tests {
         // confirms (and gets the argument)
         let ok = script("hand-ok", "[ \"$1\" = --updated ] && touch \"$0.started\"; sleep 5");
         assert_eq!(hand_over(&ok, Duration::from_secs(5)), Ok(()));
+        // the marker is used up, so a later update can't take a stale one for the new window
+        assert!(!sibling(&ok, ".started").exists());
         // crashes at start
         let crash = script("hand-crash", "exit 3");
         assert!(hand_over(&crash, Duration::from_secs(5)).unwrap_err().contains("closed"));

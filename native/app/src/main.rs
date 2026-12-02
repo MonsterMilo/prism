@@ -54,10 +54,12 @@ fn main() -> eframe::Result<()> {
 enum Job {
     Injected(u32, Result<(), String>),
     UpdateChecked(Result<Option<update::Release>, String>),
-    /// the new exe is in place (or why not)
-    Updated(update::Release, Result<(), String>),
-    /// the new exe is up (this one exits), or why it didn't come up
-    HandedOver(Result<(), String>),
+    /// why the new exe couldn't be put in place
+    Updated(update::Release, String),
+    /// a line for the status bar while updating
+    Status(String),
+    /// why the new exe didn't come up (when it did, this one has exited)
+    HandedOver(String),
     Catalog(Result<Vec<catalog::Entry>, String>),
     /// plugin id, and whether its jar is in the plugins folder now
     Installed(String, Result<(), String>),
@@ -440,13 +442,17 @@ impl App {
         }
     }
 
-    /// Downloads the new release and puts it in place of this exe, on a background thread.
-    fn start_update(&mut self) {
+    /// Downloads the new release, puts it in place of this exe and starts it, all on a background
+    /// thread: this window may be minimised or behind others and not repainting, so it can't be left
+    /// to hand over. Once the new window is up this process exits.
+    fn start_update(&mut self, ctx: &egui::Context) {
         let (Some(rel), Some(exe)) = (self.update.clone(), self.exe.clone()) else { return };
         let progress = Arc::new(AtomicU64::new(0));
         self.downloading = Some(progress.clone());
         self.status = None;
         let tx = self.jobs_tx.clone();
+        let home = self.home.clone();
+        let ctx = ctx.clone();
         std::thread::spawn(move || {
             let r = update::download(&rel, &exe, &progress).and_then(|new| {
                 if let Err(e) = update::check_signer(&exe, &new) {
@@ -455,7 +461,22 @@ impl App {
                 }
                 update::swap(&exe, &new)
             });
-            let _ = tx.send(Job::Updated(rel, r));
+            let job = match r {
+                Ok(()) => {
+                    files::app_log(&home, &format!("updated to {}, restarting", rel.version));
+                    update::save_whats_new(&home, &rel.version, &rel.notes);
+                    let _ = tx.send(Job::Status("Starting the new version…".into()));
+                    ctx.request_repaint();
+                    release_instance();
+                    match update::hand_over(&exe, update::START_TIMEOUT) {
+                        Ok(()) => std::process::exit(0),
+                        Err(e) => Job::HandedOver(e),
+                    }
+                }
+                Err(e) => Job::Updated(rel, e),
+            };
+            let _ = tx.send(job);
+            ctx.request_repaint();
         });
     }
 
@@ -575,8 +596,8 @@ impl eframe::App for App {
                         });
                     }
                 }
-                Job::HandedOver(Ok(())) => std::process::exit(0),
-                Job::HandedOver(Err(e)) => {
+                Job::Status(line) => self.status = Some((line, true)),
+                Job::HandedOver(e) => {
                     // the new exe didn't come up: put the old one back and keep running
                     let back = self.exe.as_deref().map(update::roll_back);
                     files::app_log(&self.home, &format!("new version didn't start ({e}); rolled back: {back:?}"));
@@ -584,25 +605,11 @@ impl eframe::App for App {
                     self.downloading = None;
                     self.status = Some((format!("Update failed: the new version didn't start ({e}). Your antivirus may have blocked it."), false));
                 }
-                Job::Updated(rel, r) => match r {
-                    Ok(()) => {
-                        files::app_log(&self.home, &format!("updated to {}, restarting", rel.version));
-                        update::save_whats_new(&self.home, &rel.version, &rel.notes);
-                        if let Some(exe) = self.exe.clone() {
-                            self.status = Some(("Starting the new version…".into(), true));
-                            release_instance();
-                            let tx = self.jobs_tx.clone();
-                            std::thread::spawn(move || {
-                                let _ = tx.send(Job::HandedOver(update::hand_over(&exe, update::START_TIMEOUT)));
-                            });
-                        }
-                    }
-                    Err(e) => {
-                        files::app_log(&self.home, &format!("update to {} failed: {e}", rel.version));
-                        self.downloading = None;
-                        self.status = Some((format!("Update failed: {e}"), false));
-                    }
-                },
+                Job::Updated(rel, e) => {
+                    files::app_log(&self.home, &format!("update to {} failed: {e}", rel.version));
+                    self.downloading = None;
+                    self.status = Some((format!("Update failed: {e}"), false));
+                }
             }
         }
         let mut fresh = false;
