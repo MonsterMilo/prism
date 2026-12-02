@@ -31,6 +31,12 @@ public interface Canvas {
     /** A rounded box filled with a left-to-right gradient. */
     void gradient(float x, float y, float w, float h, float radius, int left, int right);
 
+    /** A line through the points ({@code xs[i]}, {@code ys[i]}), {@code thickness} units wide, with round joins (graphs). */
+    void line(float[] xs, float[] ys, float thickness, int color);
+
+    /** Fills from the line through the points down to {@code bottom}, fading from {@code top} to {@code bottomColor} (under a graph's line). */
+    void area(float[] xs, float[] ys, float bottom, int topColor, int bottomColor);
+
     /** The theme's colours. */
     Palette palette();
 

@@ -113,6 +113,8 @@ Prism patches a few game methods to raise its events:
 - `PacketReceiveEvent` / `PacketSendEvent` can be cancelled or replaced. `Network.send()` writes from
   the handler's own context (straight to the encoder) and `receive()` fires from it (straight to the
   game), so neither raises an event. Events run on the Netty thread.
+- Titles: `S45PacketTitle` is read on the Netty thread (`game.Titles`, through the names table) and
+  posted as `TitleEvent` on the client thread; only TITLE and SUBTITLE, not times or clear.
 - On unload the handler is removed from every pipeline before the core's class loader closes.
 
 ## Chat and commands (`ChatService`, `CommandRegistry`)

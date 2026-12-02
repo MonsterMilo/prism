@@ -303,6 +303,54 @@ final class Paint {
         GL11.glEnd();
     }
 
+    /** A polyline: a quad per segment, a dot at each joint so turns stay round. */
+    static void line(float[] xs, float[] ys, int n, float t, int argb) {
+        if (n < 1) return;
+        float h = t / 2;
+        color(argb, 1);
+        GL11.glBegin(GL11.GL_QUADS);
+        for (int i = 0; i + 1 < n; i++) {
+            float dx = xs[i + 1] - xs[i], dy = ys[i + 1] - ys[i], len = (float) Math.sqrt(dx * dx + dy * dy);
+            if (len == 0) continue;
+            float nx = -dy / len * h, ny = dx / len * h;
+            GL11.glVertex2f(xs[i] + nx, ys[i] + ny);
+            GL11.glVertex2f(xs[i] - nx, ys[i] - ny);
+            GL11.glVertex2f(xs[i + 1] - nx, ys[i + 1] - ny);
+            GL11.glVertex2f(xs[i + 1] + nx, ys[i + 1] + ny);
+        }
+        GL11.glEnd();
+        for (int i = 0; i < n; i++) dot(xs[i], ys[i], h, argb);
+    }
+
+    /** A small filled circle (a fan of 12). */
+    static void dot(float cx, float cy, float r, int argb) {
+        color(argb, 1);
+        GL11.glBegin(GL11.GL_TRIANGLE_FAN);
+        GL11.glVertex2f(cx, cy);
+        for (int i = 0; i <= 12; i++) {
+            double a = i * Math.PI / 6;
+            GL11.glVertex2f(cx + (float) Math.cos(a) * r, cy + (float) Math.sin(a) * r);
+        }
+        GL11.glEnd();
+    }
+
+    /** From a polyline down to {@code bottom}, a vertical fade from {@code top} to {@code under}. */
+    static void area(float[] xs, float[] ys, int n, float bottom, int top, int under) {
+        if (n < 2) return;
+        float minY = bottom;
+        for (int i = 0; i < n; i++) minY = Math.min(minY, ys[i]);
+        float span = Math.max(1e-3f, bottom - minY);
+        GL11.glBegin(GL11.GL_TRIANGLE_STRIP);
+        for (int i = 0; i < n; i++) {
+            int c = mix(top, under, (ys[i] - minY) / span);
+            color(c, 1);
+            GL11.glVertex2f(xs[i], ys[i]);
+            color(under, 1);
+            GL11.glVertex2f(xs[i], bottom);
+        }
+        GL11.glEnd();
+    }
+
     /** Horizontal gradient strip (no rounding). */
     static void hGradient(float x, float y, float w, float h, int... argbs) {
         GL11.glBegin(GL11.GL_QUADS);

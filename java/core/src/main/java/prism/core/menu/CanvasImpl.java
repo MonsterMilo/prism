@@ -93,6 +93,28 @@ final class CanvasImpl implements Canvas {
     public Palette palette() { return palette; }
 
     @Override
+    public void line(float[] xs, float[] ys, float thickness, int color) {
+        int n = Math.min(xs.length, ys.length);
+        float[] px = new float[n], py = new float[n];
+        for (int i = 0; i < n; i++) {
+            px[i] = X(xs[i]);
+            py[i] = Y(ys[i]);
+        }
+        Paint.line(px, py, n, thickness * s, color);
+    }
+
+    @Override
+    public void area(float[] xs, float[] ys, float bottom, int topColor, int bottomColor) {
+        int n = Math.min(xs.length, ys.length);
+        float[] px = new float[n], py = new float[n];
+        for (int i = 0; i < n; i++) {
+            px[i] = X(xs[i]);
+            py[i] = Y(ys[i]);
+        }
+        Paint.area(px, py, n, Y(bottom), topColor, bottomColor);
+    }
+
+    @Override
     public float pixel() { return Paint.pixel / s; }
 
     @Override
