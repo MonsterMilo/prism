@@ -38,19 +38,21 @@ final class PrismCommand {
     }
 
     private static void list(CommandCall call, PluginManager plugins) {
-        List<PluginManager.State> all = plugins.states();
-        if (all.isEmpty()) {
-            call.reply("No plugins. Drop .jar files in the plugins folder.");
-            return;
-        }
-        StringBuilder sb = new StringBuilder("Plugins (" + all.size() + ")");
-        for (int i = 0; i < all.size(); i++) {
-            PluginManager.State s = all.get(i);
+        List<PluginManager.State> builtin = new java.util.ArrayList<>(), own = new java.util.ArrayList<>();
+        for (PluginManager.State s : plugins.states()) (s.builtin ? builtin : own).add(s);
+        if (!builtin.isEmpty()) call.reply(line("Built in", builtin));
+        call.reply(own.isEmpty() ? "No plugins. Drop .jar files in the plugins folder." : line("Plugins (" + own.size() + ")", own));
+    }
+
+    private static String line(String title, List<PluginManager.State> list) {
+        StringBuilder sb = new StringBuilder(title);
+        for (int i = 0; i < list.size(); i++) {
+            PluginManager.State s = list.get(i);
             sb.append(i == 0 ? ": " : "§f, ");
             sb.append(s.enabled ? "§a" : s.error != null ? "§c" : "§7").append(s.name());
-            if (s.info != null) sb.append(" §8").append(s.info.version());
+            if (s.info != null && !s.builtin) sb.append(" §8").append(s.info.version());
         }
-        call.reply(sb.toString());
+        return sb.toString();
     }
 
     /** Installs or updates a plugin from the website's catalog; the reply comes when it's done. */
@@ -68,6 +70,10 @@ final class PrismCommand {
             String have = s == null ? catalog.justInstalled(e.id) : s.info.version();
             if (have != null && Catalog.compare(e.version, have) <= 0) {
                 call.reply(e.name + " " + have + " is already installed");
+                return;
+            }
+            if (s != null && s.builtin) {
+                call.reply(e.name + " is built into Prism");
                 return;
             }
             if (e.needsNewerPrism()) {

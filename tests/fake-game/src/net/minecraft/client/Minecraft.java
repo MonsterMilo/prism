@@ -63,6 +63,12 @@ public class Minecraft {
             String[] v = drag.trim().split(" ");
             currentScreen.testDrag(Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
         }
+        String mouse = readFlag("mouse");  // "x y": where the mouse is (default 200 120)
+        if (mouse != null) {
+            String[] xy = mouse.trim().split(" ");
+            mouseX = Integer.parseInt(xy[0]);
+            mouseY = Integer.parseInt(xy[1]);
+        }
         String wheel = readFlag("wheel");  // wheel steps (120 each in LWJGL), e.g. -360 scrolls down
         if (wheel != null && currentScreen != null) {
             org.lwjgl.input.Mouse.wheel = Integer.parseInt(wheel.trim());
@@ -84,11 +90,16 @@ public class Minecraft {
         }
     }
     public FontRenderer fontRendererObj = new FontRenderer();
+    public final net.minecraft.client.gui.GuiPlayerTabOverlay tabList = new net.minecraft.client.gui.GuiPlayerTabOverlay(this);
+    private final net.minecraft.client.renderer.texture.TextureManager textures = new net.minecraft.client.renderer.texture.TextureManager();
+    public net.minecraft.client.renderer.texture.TextureManager getTextureManager() { return textures; }
+    public boolean isIntegratedServerRunning() { return false; }
     public EntityRenderer entityRenderer = new EntityRenderer();
     public static int ticks;
     private static int frame;
     private net.minecraft.client.network.NetHandlerPlayClient netHandler;
     public net.minecraft.client.entity.EntityPlayerSP thePlayer;
+    int mouseX = 200, mouseY = 120;
     public net.minecraft.world.World theWorld;
     public net.minecraft.client.multiplayer.PlayerControllerMP playerController;
 
@@ -281,8 +292,15 @@ public class Minecraft {
             theMinecraft.network();
             theMinecraft.entityRenderer.renderWorldPass(2, 0.5f, System.nanoTime());
             theMinecraft.ingameGUI.renderGameOverlay(0.5f);
+            if (flag("tab") && theMinecraft.theWorld != null) {   // the tab key held for one frame
+                net.minecraft.client.gui.FontRenderer.logAll = true;
+                System.out.println("GAME TAB start");
+                theMinecraft.tabList.renderPlayerlist(427, theMinecraft.theWorld.getScoreboard(), null);
+                System.out.println("GAME TAB end");
+                net.minecraft.client.gui.FontRenderer.logAll = false;
+            }
             theMinecraft.screenInput();
-            if (theMinecraft.currentScreen != null) theMinecraft.currentScreen.drawScreen(200, 120, 0.5f);
+            if (theMinecraft.currentScreen != null) theMinecraft.currentScreen.drawScreen(theMinecraft.mouseX, theMinecraft.mouseY, 0.5f);
             if (new java.io.File(System.getProperty("fake.keys", "/nonexistent")).exists()) {
                 new java.io.File(System.getProperty("fake.keys")).delete();
                 // like Minecraft.runTick: the held state, then a press for isPressed()

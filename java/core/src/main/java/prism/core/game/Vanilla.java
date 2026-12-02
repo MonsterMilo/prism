@@ -21,6 +21,7 @@ final class Vanilla {
         Map<String, String> m = new HashMap<>();
         m.put("field_146294_l", "l");
         m.put("field_146295_m", "m");
+        m.put("field_175252_a", "a");
         m.put("field_71456_v", "q");
         m.put("field_71462_r", "m");
         m.put("field_71466_p", "k");
@@ -45,6 +46,7 @@ final class Vanilla {
         m.put("func_175063_a", "a");
         m.put("func_175068_a", "a");
         m.put("func_175180_a", "a");
+        m.put("func_175249_a", "a");
         m.put("func_175281_b", "b");
         m.put("func_71165_d", "e");
         m.put("func_71407_l", "s");
@@ -71,6 +73,7 @@ final class Vanilla {
         m.put("net.minecraft.client.gui.Gui", "avp");
         m.put("net.minecraft.client.gui.GuiIngame", "avo");
         m.put("net.minecraft.client.gui.GuiNewChat", "avt");
+        m.put("net.minecraft.client.gui.GuiPlayerTabOverlay", "awh");
         m.put("net.minecraft.client.gui.GuiScreen", "axu");
         m.put("net.minecraft.client.gui.ScaledResolution", "avr");
         m.put("net.minecraft.client.network.NetHandlerPlayClient", "bcy");
@@ -80,7 +83,12 @@ final class Vanilla {
         m.put("net.minecraft.network.EnumPacketDirection", "fg");
         m.put("net.minecraft.network.NetworkManager", "ek");
         m.put("net.minecraft.network.Packet", "ff");
+        m.put("net.minecraft.network.PacketBuffer", "em");
+        m.put("net.minecraft.network.play.client.C17PacketCustomPayload", "im");
         m.put("net.minecraft.network.play.server.S02PacketChat", "fy");
+        m.put("net.minecraft.network.play.server.S3FPacketCustomPayload", "gg");
+        m.put("net.minecraft.scoreboard.ScoreObjective", "auk");
+        m.put("net.minecraft.scoreboard.Scoreboard", "auo");
         m.put("net.minecraft.util.ChatComponentText", "fa");
         m.put("net.minecraft.util.IChatComponent", "eu");
         m.put("net.minecraft.util.ResourceLocation", "jy");

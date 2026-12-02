@@ -174,6 +174,25 @@ public class HookTestPlugin implements Plugin {
             });
             other.start();
         });
+        // tab list: a column with one cell, and a sort that puts Tester before Alice in their team
+        ctx.commands().register("tabcol", "Adds or removes a tab column", call -> {
+            prism.api.tab.TabColumn col = ctx.tab().column("probe", "Probe");
+            if (!call.args().isEmpty()) {
+                col.remove();
+                ctx.tab().sortBy(null);
+                ctx.log().info("tab column removed");
+                return;
+            }
+            java.util.UUID tester = null;
+            for (prism.api.game.TabEntry t : ctx.game().tabList()) {
+                if (t.displayName().contains("Bob")) col.set(t.uuid(), "§a42");
+                if (t.displayName().contains("Tester")) tester = t.uuid();
+            }
+            java.util.UUID first = tester;
+            ctx.tab().sortBy(id -> id.equals(first) ? 10 : Double.NaN);
+            ctx.log().info("tab column set");
+        });
+        ctx.commands().register("loc", "Logs Hypixel's location", call -> ctx.log().info("loc " + ctx.hypixel().connected() + " " + ctx.hypixel().location()));
         ctx.events().on(ChatSendEvent.class, e -> {
             ctx.log().info("chat send " + e.message());
             if (e.message().equals("censor me")) e.setMessage("censored");

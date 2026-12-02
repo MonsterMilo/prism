@@ -221,6 +221,32 @@ On the client thread, each call returns a snapshot:
 - `player.npc()` tells real players from a server's NPCs and bots.
 - `Text.plain(s)` removes `§` colour codes.
 
+### Hypixel
+
+From Hypixel's Mod API (no key needed), on hypixel.net only:
+
+```java
+Location loc = ctx.hypixel().location();   // null until Hypixel says where you are
+if (loc != null && loc.is("BEDWARS") && loc.inGame()) { ... }   // loc.mode() is "BEDWARS_EIGHT_TWO" etc.
+ctx.events().on(LocationEvent.class, e -> ...);   // each time you change server
+ctx.hypixel().party().thenAccept(p -> ...);       // your party's members and roles
+```
+
+### Tab list columns
+
+Add columns to the tab list, between the names and the ping. Prism draws the tab list like the
+game does, and only while a column has something in it.
+
+```java
+TabColumn fkdr = ctx.tab().column("fkdr", "FKDR");
+fkdr.set(uuid, "§a3.21");                        // one cell; null or "" empties it
+ctx.tab().sortBy(id -> score(id));                // higher first within each team; NaN keeps the game's order
+```
+
+- Cells and headings take `§` colours. Clear a column with `clear()` when the game changes.
+- One plugin sorts the tab list at a time (the last to call `sortBy`).
+- `prism.api.json.Json` reads web answers: `Json.parse(body)`, then `Json.at(root, "player.stats.Bedwars")`.
+
 ## 12. The game's own classes
 
 When the API doesn't cover something, use the game directly. Its names differ per client: MCP

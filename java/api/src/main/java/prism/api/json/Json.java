@@ -1,4 +1,4 @@
-package prism.core.config;
+package prism.api.json;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -7,12 +7,49 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Minimal JSON for Prism's config files: objects become {@code LinkedHashMap<String,Object>},
- * arrays {@code List<Object>}, numbers {@code Long} or {@code Double}, plus String, Boolean, null.
- * No dependencies, so nothing clashes with the game's own libraries.
+ * Minimal JSON: objects become {@code LinkedHashMap<String,Object>}, arrays {@code List<Object>},
+ * numbers {@code Long} or {@code Double}, plus String, Boolean, null. No dependencies, so nothing
+ * clashes with the game's own libraries. Plugins use it for web replies:
+ *
+ * <pre>{@code
+ * Object player = Json.parse(reply.body());
+ * long wins = Json.num(player, "player.stats.Bedwars.wins_bedwars", 0).longValue();
+ * }</pre>
  */
 public final class Json {
     private Json() {}
+
+    /**
+     * The value at a dotted path of object keys ({@code "player.stats.Bedwars"}), or null when a
+     * key is missing or something on the way isn't an object.
+     */
+    public static Object at(Object root, String path) {
+        Object cur = root;
+        for (String key : path.split("\\.")) {
+            if (!(cur instanceof Map)) return null;
+            cur = ((Map<?, ?>) cur).get(key);
+        }
+        return cur;
+    }
+
+    /** The number at {@code path}, or {@code otherwise} when there's none there. */
+    public static Number num(Object root, String path, Number otherwise) {
+        Object v = at(root, path);
+        return v instanceof Number ? (Number) v : otherwise;
+    }
+
+    /** The string at {@code path}, or null when there's none there. */
+    public static String str(Object root, String path) {
+        Object v = at(root, path);
+        return v instanceof String ? (String) v : null;
+    }
+
+    /** The object at {@code path}, or an empty map. */
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> obj(Object root, String path) {
+        Object v = at(root, path);
+        return v instanceof Map ? (Map<String, Object>) v : java.util.Collections.<String, Object>emptyMap();
+    }
 
     public static Object parse(String text) {
         Parser p = new Parser(text);

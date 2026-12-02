@@ -31,4 +31,5 @@ public class NetworkManager extends SimpleChannelInboundHandler<Packet> {
     public void sendPacket(Packet p) { channel.writeAndFlush(p); }
 
     public Channel channel() { return channel; }
+    public boolean getIsencrypted() { return true; }
 }

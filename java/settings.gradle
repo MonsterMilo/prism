@@ -1,3 +1,5 @@
 pluginManagement { repositories { gradlePluginPortal(); mavenCentral() } }
 rootProject.name = 'prism'
-include 'api', 'core', 'example-plugin'
+include 'api', 'core', 'example-plugin', 'builtin-stats'
+// Built-in categories: plugins on the public API, shipped inside prism-core.jar as builtin/<name>.jar
+project(':builtin-stats').projectDir = file('builtins/stats')

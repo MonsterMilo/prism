@@ -244,3 +244,28 @@ Prism patches a few game methods to raise its events:
 - Hypixel: `RateLimit-Remaining`/`-Reset` from every answer; requests stop 3 short of the limit and
   after a 429 until the reset; a 403 marks the key refused until it's replaced.
 
+
+## Built-in categories (`builtins/`, `PluginManager.loadBuiltins`)
+
+- Each category (Stats first) is an ordinary plugin built against the public API only, in its own
+  Gradle project. The core jar carries it as `builtin/<name>.plugin` (not `.jar`, so the shadow
+  plugin leaves it packed), copies it to the cache and opens it before the plugins folder.
+- A built-in can be turned off but not removed, updates with Prism, and owns its id: a jar in the
+  plugins folder with the same id is refused. The menu and the app list built-ins under
+  "Built-in", above "Plugins".
+
+## Hypixel Mod API (`HypixelService`)
+
+- On hypixel.net Prism registers the `hypixel:` plugin channels like the official mod, then
+  subscribes to `hyevent:location` (packet v1). Answers are read from `S3FPacketCustomPayload`
+  (on a copy of its buffer, so the game still sees it) and sent with `C17PacketCustomPayload`,
+  both found by their field and constructor types, so no names are needed.
+- `party()` asks `hypixel:party_info` (v2) and waits up to 5 s.
+
+## Tab list (`TabService`, `prism.core.game.TabRenderer`)
+
+- A cancelable hook at the head of `GuiPlayerTabOverlay.renderPlayerlist`. While some plugin
+  column has a cell, Prism draws the whole tab list the way 1.8.9 does (header, faces, the game's
+  own `getPlayerName`, scoreboard values, ping, footer), adding the columns and a heading row
+  between names and ping, and the plugin sort inside each team. Otherwise the game draws it.
+- If drawing ever fails, Prism logs it once and leaves the tab list to the game from then on.

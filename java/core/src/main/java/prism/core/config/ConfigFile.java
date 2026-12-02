@@ -9,6 +9,8 @@ import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import prism.api.json.Json;
+
 /**
  * A JSON object file that other programs (the desktop app) may also write. Writes are atomic
  * (temp file + rename), and {@link #readIfChanged()} notices edits made by someone else.

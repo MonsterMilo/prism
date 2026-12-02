@@ -210,21 +210,43 @@ impl App {
                     "Sources and keys",
                     None,
                 );
-                ui.add_space(14.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(12.0);
-                    ui.label(
-                        semi("PLUGINS", 11.0)
-                            .color(t.faint)
-                            .extra_letter_spacing(0.8),
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let group = |ui: &mut Ui, title: &str, count: usize| {
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
                         ui.add_space(12.0);
-                        if !self.plugins.is_empty() {
-                            ui.label(semi(self.plugins.len().to_string(), 11.0).color(t.faint));
-                        }
+                        ui.label(semi(title, 11.0).color(t.faint).extra_letter_spacing(0.8));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_space(12.0);
+                            if count > 0 {
+                                ui.label(semi(count.to_string(), 11.0).color(t.faint));
+                            }
+                        });
                     });
-                });
+                };
+                let dot_of = |p: &files::PluginFile| {
+                    let id = p.id.clone().unwrap_or_default();
+                    if p.error.is_some() {
+                        t.bad
+                    } else if self.disabled.contains(&id) {
+                        t.faint
+                    } else {
+                        t.good
+                    }
+                };
+                let builtins: Vec<files::PluginFile> = self.plugins.iter().filter(|p| p.builtin).cloned().collect();
+                if !builtins.is_empty() {
+                    group(ui, "BUILT-IN", 0);
+                    ui.add_space(4.0);
+                    for p in &builtins {
+                        let page = Page::Plugin(p.file.clone());
+                        let on = !searching && self.page == page;
+                        if nav_item(ui, &t, on, Lead::Dot(dot_of(p)), &p.name, None).clicked() && !on {
+                            clicks.page = Some(page);
+                        }
+                    }
+                }
+                let own = self.plugins.iter().filter(|p| !p.builtin).count();
+                group(ui, "PLUGINS", own);
                 ui.add_space(4.0);
                 let bottom = ui.ctx().data(|d| d.get_temp::<f32>(egui::Id::new("nav-bottom"))).unwrap_or(36.0) + 12.0;
                 let list_h = (ui.available_height() - bottom - 42.0).max(40.0);
@@ -232,15 +254,9 @@ impl App {
                     .max_height(list_h)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                        for p in &self.plugins {
+                        for p in self.plugins.iter().filter(|p| !p.builtin) {
                             let id = p.id.clone().unwrap_or_default();
-                            let dot = if p.error.is_some() {
-                                t.bad
-                            } else if self.disabled.contains(&id) {
-                                t.faint
-                            } else {
-                                t.good
-                            };
+                            let dot = dot_of(p);
                             let page = Page::Plugin(p.file.clone());
                             let on = !searching && self.page == page;
                             let badge = updates
@@ -253,7 +269,7 @@ impl App {
                                 clicks.page = Some(page);
                             }
                         }
-                        if self.plugins.is_empty() {
+                        if own == 0 {
                             ui.horizontal(|ui| {
                                 ui.add_space(12.0);
                                 ui.label(RichText::new("None yet").size(13.0).color(t.faint));
@@ -937,7 +953,7 @@ impl App {
                 if !p.version.is_empty() {
                     chip(ui, &t, &format!("v{}", p.version.trim_start_matches('v')));
                 }
-                chip(ui, &t, &p.file);
+                chip(ui, &t, if p.builtin { "Built into Prism" } else { &p.file });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if self.installing.contains(&id) {
                         ui.add(egui::Spinner::new().size(18.0).color(t.accent));
@@ -981,6 +997,12 @@ impl App {
                 None => {}
             }
             ui.add_space(4.0);
+            if p.builtin {
+                if self.schemas.contains_key(&id) {
+                    saves_instantly(ui, &t);
+                }
+                return;
+            }
             ui.horizontal(|ui| {
                 let b = if asked {
                     Btn::new("Click again to remove", Look::DangerSolid)

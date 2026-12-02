@@ -1,0 +1,152 @@
+package prism.core;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.ToDoubleFunction;
+
+import prism.api.Logger;
+import prism.api.tab.TabColumn;
+import prism.api.tab.TabList;
+import prism.core.game.TabRenderer;
+
+/**
+ * Plugins' tab list columns and sort, which {@link TabRenderer} draws. Each plugin gets an
+ * {@link Owned} view; closing it (the plugin stops) takes its columns and sort away.
+ */
+final class TabService implements TabRenderer.Model {
+    private final List<Col> columns = new CopyOnWriteArrayList<>();
+    /** Plugins' sorts, latest last; the latest one sorts, and removing it brings back the one before. */
+    private final List<Sorter> sorters = new ArrayList<>();
+    private volatile Sorter sorter;
+
+    private void sortWith(Owned owner, ToDoubleFunction<UUID> score) {
+        synchronized (sorters) {
+            sorters.removeIf(s -> s.owner == owner);
+            if (score != null) sorters.add(new Sorter(owner, score));
+            sorter = sorters.isEmpty() ? null : sorters.get(sorters.size() - 1);
+        }
+    }
+    private final Logger log;
+    /** The columns {@link #headings()} returned this frame, for {@link #cell}. */
+    private List<Col> shown = new ArrayList<>();
+
+    TabService(Logger log) { this.log = log; }
+
+    private static final class Sorter {
+        final Owned owner;
+        final ToDoubleFunction<UUID> score;
+
+        Sorter(Owned owner, ToDoubleFunction<UUID> score) {
+            this.owner = owner;
+            this.score = score;
+        }
+    }
+
+    final class Col implements TabColumn {
+        final Owned owner;
+        final String id, heading;
+        final Map<UUID, String> cells = new ConcurrentHashMap<>();
+        volatile boolean removed;
+
+        Col(Owned owner, String id, String heading) {
+            this.owner = owner;
+            this.id = id;
+            this.heading = heading;
+        }
+
+        @Override public String id() { return id; }
+        @Override public String heading() { return heading; }
+
+        @Override
+        public void set(UUID player, String text) {
+            if (player == null) throw new IllegalArgumentException("player is null");
+            if (removed) return;
+            if (text == null || text.isEmpty()) cells.remove(player);
+            else cells.put(player, text.length() > 64 ? text.substring(0, 64) : text);
+        }
+
+        @Override public String get(UUID player) { return player == null ? null : cells.get(player); }
+        @Override public void clear() { cells.clear(); }
+
+        @Override
+        public void remove() {
+            removed = true;
+            cells.clear();
+            columns.remove(this);
+        }
+    }
+
+    /** One plugin's columns. */
+    final class Owned implements TabList {
+        final String plugin;
+        private volatile boolean closed;
+
+        Owned(String plugin) { this.plugin = plugin; }
+
+        @Override
+        public synchronized TabColumn column(String id, String heading) {
+            if (id == null || id.isEmpty()) throw new IllegalArgumentException("column id is empty");
+            if (heading == null) heading = "";
+            if (closed) throw new IllegalStateException(plugin + " is stopping");
+            for (Col c : columns) if (c.owner == this && c.id.equals(id)) return c;
+            Col c = new Col(this, id, heading.length() > 24 ? heading.substring(0, 24) : heading);
+            columns.add(c);
+            return c;
+        }
+
+        @Override
+        public void sortBy(ToDoubleFunction<UUID> score) {
+            if (!closed) sortWith(this, score);
+        }
+
+        void close() {
+            closed = true;
+            for (Col c : columns) if (c.owner == this) c.remove();
+            sortWith(this, null);
+        }
+    }
+
+    Owned owned(String plugin) { return new Owned(plugin); }
+
+    // ------------------------------------------------------------------ the renderer's model
+
+    @Override
+    public List<String> headings() {
+        List<Col> now = new ArrayList<>();
+        List<String> out = new ArrayList<>();
+        for (Col c : columns) {
+            if (c.cells.isEmpty()) continue;
+            now.add(c);
+            out.add(c.heading);
+        }
+        shown = now;
+        return out;
+    }
+
+    @Override
+    public String cell(int col, UUID player) {
+        List<Col> s = shown;
+        return col < s.size() ? s.get(col).cells.get(player) : null;
+    }
+
+    private boolean sortFailed;
+
+    @Override
+    public double score(UUID player) {
+        Sorter s = sorter;
+        if (s == null) return Double.NaN;
+        try {
+            return s.score.applyAsDouble(player);
+        } catch (Throwable t) {
+            if (!sortFailed) {
+                sortFailed = true;
+                log.error(s.owner.plugin + "'s tab sort failed", t);
+            }
+            return Double.NaN;
+        }
+    }
+}

@@ -67,15 +67,22 @@ class H(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query); key = q.get("key", [""])[0]
         if u.path == "/check": code, body = (200, "ok") if key == "goodkey" else (403, "bad key")
         elif u.path == "/data": code, body = 200, "data x=%s key=%s" % (q.get("x", [""])[0], "good" if key == "goodkey" else "other")
+        elif u.path.startswith("/v2/") and self.headers.get("API-Key") != "hypkey": code, body = 403, '{"success":false}'
+        elif u.path == "/v2/punishmentstats": code, body = 200, '{"success":true}'
+        elif u.path == "/v2/player" and q.get("uuid", [""])[0] == "000000000000400080000000000000fd":   # k3j9x0q2m1
+            code, body = 200, '{"success":true,"player":{"displayname":"k3j9x0q2m1","stats":{"Bedwars":{"Experience":500000,' \
+                '"final_kills_bedwars":300,"final_deaths_bedwars":100,"wins_bedwars":50,"losses_bedwars":25,"winstreak":4}}}}'
+        elif u.path == "/v2/player": code, body = 200, '{"success":true,"player":null}'
+
         else: code, body = 404, "no"
         self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body.encode())
     def log_message(self, *a): pass
 http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 PY
 API=$!
-trap 'kill $SITE $API 2>/dev/null || true; cleanup' EXIT
+trap 's=$?; kill $SITE $API 2>/dev/null || true; (exit $s); cleanup' EXIT
 
-mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.hypixel.host="127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -87,10 +94,13 @@ grep -q "mcp names" "$W/home/logs/prism.log" || fail "mappings not detected as m
 grep -q "class loader from loaded classes" "$W/home/logs/agent.log" || fail "game's class loader not found with JVMTI"
 # each game copies plugins into its own cache folder (two games at once mustn't share a locked copy)
 ls "$W/home/cache/plugins/$GAME/" | grep -q -- "-example.jar" || fail "plugin not copied to cache/plugins/<pid>"
-echo "ok  injected, core started on the game's class loader, plugin loaded, chat on client thread"
+# built-in categories come from inside the core jar, before the plugins folder
+grep -q "enabled Stats " "$W/home/logs/prism.log" || fail "built-in Stats not enabled"
+ls "$W/home/cache/plugins/$GAME/" | grep -q "builtin-stats.jar" || fail "built-in Stats not unpacked to the cache"
+echo "ok  injected, core started on the game's class loader, plugin loaded, built-in Stats, chat on client thread"
 
 # hooks
-grep -q "hooks placed: 10" "$W/home/logs/prism.log" || fail "not all 10 hooks placed"
+grep -q "hooks placed: 11" "$W/home/logs/prism.log" || fail "not all 11 hooks placed"
 wait_for "$W/home/logs/prism.log" "counts tick=[1-9][0-9]* overlay=[1-9][0-9]* world=[1-9]"
 grep -q "overlay size 427x240 pt 0.5" "$W/home/logs/prism.log" || fail "overlay event values wrong"
 wait_for "$W/out.txt" "DRAW text '§dHook"
@@ -193,6 +203,29 @@ grep -q "5991968j5u §7" "$O" && fail "/nearby listed a Hypixel NPC that was in 
 grep -q "§fk3j9x0q2m1 §7" "$O" || fail "/nearby skipped a real player whose name looks random"
 echo "ok  game data: names API, you, inventory, players, entities, blocks, items, tab list order, sidebar, client thread only, example /nearby"
 
+# tab list: the game draws it until a plugin column has a cell; then Prism draws it, with the column and the sort
+tabframe() { awk '/GAME TAB start/{b=""; on=1; next} /GAME TAB end/{last=b; on=0; next} on{b=b $0 "\n"} END{printf "%s", last}' "$O"; }
+tabkey() { local n; n=$(grep -c "GAME TAB end" "$O" || true); flag tab 1; for _ in $(seq 1 50); do [ "$(grep -c "GAME TAB end" "$O")" -gt "$n" ] && return 0; sleep 0.1; done; fail "tab list not drawn"; }
+tabkey   # Stats is on (the sidebar says Bed Wars) but has no Hypixel key: no cells, one hint
+tabframe | grep -q "GAME TAB vanilla" || fail "the game didn't draw its own tab list with no columns"
+wait_for "$O" "§7\[Stats\] Add your Hypixel key"
+say "/tabcol"
+wait_for "$L" "tab column set"
+tabkey
+F=$(tabframe)
+echo "$F" | grep -q "GAME TAB vanilla" && fail "the game drew its own tab list over the columns"
+echo "$F" | grep -q "GAME TEXT §7Probe at" || fail "no column heading"
+echo "$F" | grep -q "GAME TEXT §a42 at" || fail "no column cell"
+echo "$F" | grep -q "GAME TEXT Fake Server at" || fail "no tab list header"
+ORDER=$(echo "$F" | grep "GAME TAB ping" | awk '{printf "%s ", $4}')
+[ "$ORDER" = "5991968j5u k3j9x0q2m1 Bob Tester Alice Watcher " ] || fail "tab list order wrong: $ORDER"
+say "/tabcol off"
+wait_for "$L" "tab column removed"
+tabkey
+tabframe | grep -q "GAME TAB vanilla" || fail "the game's tab list didn't come back"
+grep -q "tab list.*fail\|TabRenderer" "$L" && fail "tab renderer errors in the log"
+echo "ok  tab list: game's own until a column has cells, plugin column, heading, sort within a team, back to the game's"
+
 # settings
 C="$W/home/config"
 wait_for "$C/hooktest.schema.json" '"key": "general.speed"'
@@ -224,6 +257,7 @@ wait_for "$O" "§d\[Prism\] §fEnabled HookTest"
 wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
 say "/prism plugins"
 wait_for "$O" "Plugins (2): §aExample"
+grep -q "Built in: §aStats$" "$O" || fail "/prism list didn't show the built-in Stats on its own line"
 echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"
 
 # in-game menu
@@ -244,6 +278,8 @@ wait_for "$C/prism.settings.json" '"menu.theme": "Classic"'
 click_on "prism/menu.layout#Drawer"   # the drawer layout: pages as rows, settings open under them
 wait_for "$C/prism.settings.json" '"menu.layout": "Drawer"'
 click_on "page:hooktest"
+for _ in $(seq 1 50); do hit "hooktest/general.flag" > /dev/null && break; sleep 0.1; done
+flag mouse "320 150"; sleep 0.3; flag wheel -120; flag mouse "200 120"   # the drawer is short on this small screen: scroll the settings into view
 click_on "hooktest/general.flag"
 wait_for "$L" "setting general.flag = true"
 click_on "drawer:catalog"   # Get plugins in the footer
@@ -358,6 +394,17 @@ screen_is null
 grep -q "badkey\|goodkey" "$L" && fail "a key reached the log"
 echo "ok  sources and keys: app-saved key tested, key added to requests, turned off, key typed in the menu, host fixed"
 
+# built-in Stats with a Hypixel key: looks up the real players in tab (version 4 UUIDs only) and fills its columns
+printf '{"keys": {"hypixel": "plain:%s"}}\n' "$(printf hypkey | base64)" > "$C/prism.sources.json"
+for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §a3.00 at" && break; sleep 0.2; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §7Lvl at" || fail "no Stats heading"
+echo "$F" | grep -q "GAME TEXT §f\[§f1§f0§f5§f✫§f\] at" || fail "no stars cell (105, white)"
+echo "$F" | grep -q "GAME TEXT §a3.00 at" || fail "no FKDR cell"
+echo "$F" | grep -q "GAME TEXT §72.00 at\|GAME TEXT §[0-9a-f]2.00 at" || fail "no WLR cell"
+grep -q "hypkey" "$L" && fail "the Hypixel key reached the log"
+echo "ok  built-in Stats: looks up players in tab with your Hypixel key, stars, FKDR and WLR columns"
+
 # settings search: type in the box, change a setting from the results; Esc clears; typing starts a search
 PM=false; grep -q '"chat.pluginMessages": false' "$C/prism.settings.json" && PM=true
 say "/prism menu"
@@ -451,8 +498,8 @@ cp "$ROOT/java/example-plugin/build/libs/example-plugin.jar" "$W/home/plugins/ex
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
 for _ in $(seq 1 100); do tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" && break; sleep 0.1; done
 tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" || fail "re-inject didn't load"
-for _ in $(seq 1 50); do grep -q "hooks placed: 10" "$W/home/logs/prism.log" && break; sleep 0.1; done
-grep -q "hooks placed: 10" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
+for _ in $(seq 1 50); do grep -q "hooks placed: 11" "$W/home/logs/prism.log" && break; sleep 0.1; done
+grep -q "hooks placed: 11" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
 wait_for "$W/home/logs/prism.log" "enabled, connected=true server=embedded"   # attached to the open connection
 echo "ok  injected again, hooks placed again"
 echo "ALL PASSED"

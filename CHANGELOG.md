@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.22.0
+- Stats: Bed Wars stats in the tab list from your Hypixel key (stars, FKDR, WLR and more)
+- Pick up to six columns and their order, this mode or overall, with Hypixel's prestige colours
+- Teams in the tab list sort by strength (Index, or any stat you pick)
+- Built-in categories: Prism's own features show under Built-in; they can be turned off and update with Prism
+- Prism knows which Hypixel game and mode you're in, through Hypixel's Mod API
+- Plugins can add tab list columns and read Hypixel's location and your party
+
 ## 0.21.0
 - Search settings: a box at the top of the in-game menu and the app finds any setting, page or source
 - Change settings right in the results; in the menu, just start typing to search
