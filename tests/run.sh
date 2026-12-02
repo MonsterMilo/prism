@@ -100,7 +100,7 @@ PY
 API=$!
 trap 's=$?; kill $SITE $API 2>/dev/null || true; (exit $s); cleanup' EXIT
 
-mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Dprism.nicks.blockList=1500 -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -655,9 +655,35 @@ wait_for "$O" "§fNumNick §7is §6NumGuy §8(numbers)"
 flag labels 1
 for _ in $(seq 1 30); do grep -q "GAME LABEL §c(RealGuy)" "$O" && break; sleep 0.2; done
 grep -q "GAME LABEL §c(RealGuy)" "$O" || fail "no label above a nick's name"
+# block list: kept from Blocked/Unblocked lines and a hidden /block list (all pages); a blocked nick's new name names them
+sent() { grep -c "SERVER GOT C01PacketChatMessage $1\$" "$O" || true; }
+wait_sent() { local n; n=$(sent "$1"); flag location "$2"; for _ in $(seq 1 100); do [ "$(sent "$1")" -gt "$n" ] && return 0; sleep 0.1; done; fail "no hidden '$1'"; }
+flag tabadd "$(printf '%s\n' "00000000-0000-1000-8000-0000000000a4 BlockNick -" "00000000-0000-1000-8000-0000000000a5 SevOne -" "00000000-0000-1000-8000-0000000000a6 SevTwo -")"
+for _ in $(seq 1 60); do grep -q "card shown: SevTwo \[Nick is nicked\]" "$L" && break; sleep 0.3; done
+flag system "Blocked BlockNick."
+sleep 2
+wait_sent "/block list" "lobby9 BEDWARS lobby9 LOBBY -"
+N2=$(sent "/block list 2")
+flag system "$(printf '%s\n' "-----------------" "Blocked Players (Page 1 of 2)" "1. Friend" "2. BlockNick")"
+for _ in $(seq 1 50); do [ "$(sent "/block list 2")" -gt "$N2" ] && break; sleep 0.1; done
+[ "$(sent "/block list 2")" -gt "$N2" ] || fail "didn't ask for the block list's page 2"
+flag system "$(printf '%s\n' "Blocked Players (Page 2 of 2)" "3. Pal" "-----------------")"
+sleep 1.5
+grep "GAME CHAT" "$O" | grep -q "Blocked Players\|1\. Friend\|3\. Pal" && fail "the hidden block list showed in chat"
+grep "GAME CHAT" "$O" | grep -q "Blocked BlockNick\." || fail "a Blocked line was hidden"
+flag system "$(printf '%s\n' "Blocked SevOne." "Blocked SevTwo.")"
+sleep 2
+wait_sent "/block list" "lobby10 BEDWARS lobby10 LOBBY -"
+flag system "$(printf '%s\n' "Blocked Players (Page 1 of 1)" "1. Friend" "2. RealBlock" "3. Pal" "4. SevOne" "5. SevTwo")"
+wait_for "$O" "§fBlockNick §7is §6RealBlock §8(block list)"
+sleep 2
+wait_sent "/block list" "lobby11 BEDWARS lobby11 LOBBY -"
+flag system "$(printf '%s\n' "Blocked Players (Page 1 of 1)" "1. Friend" "2. RealBlock" "3. Pal" "4. Ann" "5. Bob")"
+wait_for "$O" "§fSevOne, SevTwo §7are §6Ann§7, §6Bob §8(block list, can't tell which)"
+grep "GAME CHAT" "$O" | grep -q "Blocked Players" && fail "the hidden block list showed in chat"
 grep -q "denkey\|aurkey" "$L" && fail "a key reached the log"
 grep -q '"key": "general.skins"' "$C/nicks.schema.json" || fail "no Nicks settings in the schema"
-echo "ok  nicks: [NICK] and real names in tab and above names, from skins, the Denicker API and kill/bed numbers"
+echo "ok  nicks: [NICK] and real names in tab and above names, from skins, the Denicker API, kill/bed numbers and the block list"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"

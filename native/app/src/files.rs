@@ -170,8 +170,9 @@ pub struct PluginFile {
     pub builtin: bool,
 }
 
-/// Prism's built-in categories, in menu order (the core's PluginManager.BUILTINS).
-const BUILTINS: &[&str] = &["stats"];
+/// Menu order of Prism's built-in categories (the core's PluginManager.BUILTINS). Any other
+/// builtin/<name>.plugin in the core jar is still listed, after these.
+const BUILTINS: &[&str] = &["stats", "nicks"];
 
 /// The built-in categories inside this build's core jar (builtin/<name>.plugin, each a plugin jar).
 pub fn builtins() -> Vec<PluginFile> {
@@ -179,7 +180,9 @@ pub fn builtins() -> Vec<PluginFile> {
     let Ok(mut core) = zip::ZipArchive::new(std::io::Cursor::new(CORE)) else {
         return out;
     };
-    for name in BUILTINS {
+    let mut names = builtin_names(core.file_names());
+    names.sort_by_key(|n| BUILTINS.iter().position(|b| b == n).unwrap_or(BUILTINS.len()));
+    for name in &names {
         let mut bytes = Vec::new();
         let Ok(mut entry) = core.by_name(&format!("builtin/{name}.plugin")) else {
             continue;
@@ -202,6 +205,11 @@ pub fn builtins() -> Vec<PluginFile> {
         });
     }
     out
+}
+
+/// The <name> of every builtin/<name>.plugin entry.
+fn builtin_names<'a>(entries: impl Iterator<Item = &'a str>) -> Vec<String> {
+    entries.filter_map(|n| n.strip_prefix("builtin/")?.strip_suffix(".plugin")).filter(|n| !n.is_empty() && !n.contains('/')).map(str::to_string).collect()
 }
 
 fn read_properties(jar: &Path) -> Result<Vec<(String, String)>, String> {
@@ -685,6 +693,12 @@ fn base64(data: &[u8]) -> String {
 
 #[cfg(test)]
 mod source_tests {
+    #[test]
+    fn builtins_found_in_the_jar() {
+        let names = super::builtin_names(["prism/x.class", "builtin/stats.plugin", "builtin/nicks.plugin", "builtin/a/b.plugin", "builtin/.plugin"].into_iter());
+        assert_eq!(names, ["stats", "nicks"]);
+    }
+
     #[test]
     fn base64_matches_java() {
         assert_eq!(super::base64(b"key"), "a2V5");

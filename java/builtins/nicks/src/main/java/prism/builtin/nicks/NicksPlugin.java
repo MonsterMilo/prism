@@ -12,6 +12,7 @@ import prism.api.PluginContext;
 import prism.api.alert.AlertKind;
 import prism.api.alert.Route;
 import prism.api.event.ChatReceiveEvent;
+import prism.api.event.ConnectEvent;
 import prism.api.event.LocationEvent;
 import prism.api.game.LocalPlayer;
 import prism.api.game.TabEntry;
@@ -25,19 +26,21 @@ import prism.api.source.Source;
 /**
  * Nicks: spots nicked players in the tab list (Hypixel gives nicks a different kind of UUID),
  * labels them, and finds who they are: from their skin (free), the numbers in their kill and bed
- * lines (Aurora) and the Denicker database. Every source needs only the player's own key.
+ * lines (Aurora) and the Denicker database. Every source needs only the player's own key. A nick
+ * you blocked is named when your block list shows their real name.
  */
 public final class NicksPlugin implements Plugin {
     static final String NICK = "§c[NICK]";
     private static final String[] RANGES = {"100", "200", "500", "1000"};
 
     private PluginContext ctx;
-    private Setting<Boolean> skins, labels, tags, numbers, denicker;
+    private Setting<Boolean> skins, blocks, labels, tags, numbers, denicker;
     private Setting<String> range;
     private Source aurora, denickerApi;
     private AlertKind spotted, named;
     private NametagLine tagLine;
     private final Skins skinList = new Skins();
+    private Blocks blockList;
     /** The nicks in this world, by UUID. */
     private final Map<UUID, Nick> nicks = new ConcurrentHashMap<>();
     private volatile boolean stopped;
@@ -63,6 +66,7 @@ public final class NicksPlugin implements Plugin {
         this.ctx = ctx;
         Section gen = ctx.settings().section("general", "Nicks");
         skins = gen.toggle("skins", "Skin check", true).describe("Names nicks who kept their own skin");
+        blocks = gen.toggle("blocks", "Block list", true).describe("Says who a nick you blocked was once they change name");
         labels = gen.toggle("labels", "Labels in tab", true).describe("[NICK], or their real name once found");
         tags = gen.toggle("tags", "Labels above names", true).describe("The same label over their head");
         Section ext = ctx.settings().section("sources", "External sources").describe("Each needs your key in Sources and keys");
@@ -79,9 +83,21 @@ public final class NicksPlugin implements Plugin {
         named = ctx.alerts().kind("named", "Nick named", 0xFFFFAA00, Route.CARD, Route.CHAT, Route.SOUND);
         tagLine = ctx.nametags().line("nick");
 
+        blockList = new Blocks(ctx, new Blocks.Listener() {
+            @Override public void renamed(String old, String now) { fromBlocks(old, now); }
+
+            @Override public void several(List<String> old, List<String> now) {
+                named.alert().player(String.join(", ", old)).text("are §6" + String.join("§7, §6", now) + " §8(block list, can't tell which)")
+                        .party("Blocked nicks " + String.join(", ", old) + " are " + String.join(", ", now)).send();
+            }
+        });
         labels.onChange(v -> relabel());
         tags.onChange(v -> relabel());
-        ctx.events().on(LocationEvent.class, e -> forget());
+        ctx.events().on(LocationEvent.class, e -> {
+            forget();
+            if (blocks.get()) blockList.moved();
+        });
+        ctx.events().on(ConnectEvent.class, e -> ctx.scheduler().runOnClientThread(blockList::connected));
         ctx.events().on(ChatReceiveEvent.class, this::chat);
         ctx.scheduler().every(1000, this::refresh);
     }
@@ -115,6 +131,7 @@ public final class NicksPlugin implements Plugin {
             if (!nicks.containsKey(id)) {
                 Nick n = new Nick(id, e.name());
                 nicks.put(id, n);
+                blockList.seen(n.name);
                 spot(n, e.textures());
             }
         }
@@ -184,15 +201,28 @@ public final class NicksPlugin implements Plugin {
         }
         n.real = real;
         n.source = source;
+        blockList.named(n.name, real);
         n.told = true;
         relabel();
         named.alert().player(n.name).text("is §6" + real + " §8(" + source + ")").party(n.name + " is " + real).send();
     }
 
+    /** A blocked name changed: the nick is that player (or someone you blocked changed name). */
+    private void fromBlocks(String old, String real) {
+        Nick n = byName(old);
+        if (n != null) name(n, real, "block list", false);
+        else named.alert().player(old).text("is §6" + real + " §8(block list)").party(old + " is " + real).send();
+    }
+
     // ------------------------------------------------------------------ numbers
 
     private void chat(ChatReceiveEvent e) {
-        if (!numbers.get() || e.type() == ChatReceiveEvent.Type.ACTION_BAR) return;
+        if (e.type() == ChatReceiveEvent.Type.ACTION_BAR) return;
+        if (blocks.get() && blockList.line(e.message())) {
+            e.cancel();
+            return;
+        }
+        if (!numbers.get()) return;
         Numbers.Seen seen = Numbers.read(e.message());
         if (seen == null) return;
         Nick n = byName(seen.nick);
