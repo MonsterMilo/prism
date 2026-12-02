@@ -14,4 +14,5 @@ public class Entity {
     public boolean isSneaking() { return sneaking; }
     public boolean isSprinting() { return sprinting; }
     public boolean isInvisible() { return invisible; }
+    public net.minecraft.util.IChatComponent getDisplayName() { return new net.minecraft.util.ChatComponentText(customName); }
 }

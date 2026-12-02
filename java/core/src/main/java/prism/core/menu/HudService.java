@@ -343,8 +343,55 @@ public final class HudService {
 
     boolean editorOpen() { return editor != null && MenuBridge.attached() == editor; }
 
-    /** Closes the editor if it's open (Prism is stopping). */
+    /** Closes the editor and any plugin's window if open (Prism is stopping). */
     public void closeEditor(Object minecraft) {
         if (editor != null && editorOpen()) editor.close(minecraft);
+        if (panels != null && panels.showing()) panels.close(minecraft);
+    }
+
+    // ------------------------------------------------------------------ plugins' windows
+
+    private PanelScreen panels;
+    private volatile java.util.function.Consumer<Runnable> later;
+
+    /** How windows get opened and closed on the client thread, a tick later (set by the core). */
+    public void later(java.util.function.Consumer<Runnable> r) { later = r; }
+
+    /** A plugin's window: one at a time per plugin. */
+    public prism.api.screen.Screens screens(String owner) {
+        return new prism.api.screen.Screens() {
+            private volatile prism.api.screen.Panel mine;
+
+            @Override
+            public void open(prism.api.screen.Panel panel) {
+                if (panel == null) throw new IllegalArgumentException("panel is null");
+                mine = panel;
+                run(() -> {
+                    try {
+                        if (panels == null) {
+                            screens.init();
+                            panels = new PanelScreen(screens, theme, log);
+                        }
+                        if (mine == panel) panels.open(minecraft.get(), panel);
+                    } catch (Throwable t) {
+                        log.error(owner + "'s window failed to open", t);
+                    }
+                });
+            }
+
+            @Override
+            public void close() {
+                prism.api.screen.Panel p = mine;
+                mine = null;
+                if (p != null) run(() -> {
+                    if (panels != null && panels.showing() && panels.panel() == p) panels.close(minecraft.get());
+                });
+            }
+        };
+    }
+
+    private void run(Runnable r) {
+        java.util.function.Consumer<Runnable> l = later;
+        if (l != null) l.accept(r);
     }
 }

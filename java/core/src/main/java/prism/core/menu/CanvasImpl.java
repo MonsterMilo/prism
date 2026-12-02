@@ -33,7 +33,22 @@ final class CanvasImpl implements Canvas {
     @Override
     public float text(String text, float x, float y, float size, int color, boolean bold) {
         if (text == null || text.isEmpty() || size <= 0) return 0;
-        return Text.draw(text, X(x), Y(y), size * s, color, bold) / s;
+        return Text.draw(theme.light ? readable(text) : text, X(x), Y(y), size * s, color, bold) / s;
+    }
+
+    /** On a light theme, chat colours that vanish on white get their darker twin (white becomes the text colour). */
+    static String readable(String text) {
+        if (text.indexOf('\u00A7') < 0) return text;
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            out.append(c);
+            if (c != '\u00A7' || i + 1 >= text.length()) continue;
+            char code = Character.toLowerCase(text.charAt(++i));
+            int at = "feab7".indexOf(code);
+            out.append(at < 0 ? code : "r6238".charAt(at));
+        }
+        return out.toString();
     }
 
     @Override

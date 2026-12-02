@@ -247,6 +247,30 @@ ctx.tab().sortBy(id -> score(id));                // higher first within each te
 - One plugin sorts the tab list at a time (the last to call `sortBy`).
 - `prism.api.json.Json` reads web answers: `Json.parse(body)`, then `Json.at(root, "player.stats.Bedwars")`.
 
+### Name tags
+
+Lines above players' names, drawn by the game the way it draws the name (same distance and walls):
+
+```java
+NametagLine line = ctx.nametags().line("stats");
+line.set(uuid, "§6[1234✫] §7FKDR §a3.21");   // null or "" removes it
+```
+
+### Windows
+
+A window in the middle of the screen, in the menu's theme, for lookups and other things to read.
+Prism draws the frame, title and close button and scrolls your content; Esc closes it.
+
+```java
+ctx.screens().open(new Panel() {
+    public String title() { return "Technoblade"; }
+    public float draw(Canvas c, float width, float mouseX, float mouseY) {
+        c.text("§6[3020✪] §fTechnoblade", 0, 0, 10, c.palette().text(), true);
+        return 14;   // the content's height
+    }
+});
+```
+
 ## 12. The game's own classes
 
 When the API doesn't cover something, use the game directly. Its names differ per client: MCP

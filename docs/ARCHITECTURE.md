@@ -269,3 +269,18 @@ Prism patches a few game methods to raise its events:
   own `getPlayerName`, scoreboard values, ping, footer), adding the columns and a heading row
   between names and ping, and the plugin sort inside each team. Otherwise the game draws it.
 - If drawing ever fails, Prism logs it once and leaves the tab list to the game from then on.
+
+## Name tags (`NametagService`, `prism.core.game.NametagRenderer`)
+
+- A hook at the end of `Render.renderLivingLabel`: when the label just drawn is a player's name
+  (their display name), Prism calls `renderLivingLabel` again for each plugin line, one row
+  higher (the font height × 1.15 at the label scale, as `RenderPlayer` steps over the score). The
+  game's own checks (distance, sneaking, invisibility, teams) already ran for the name.
+
+## Windows (`prism.core.menu.PanelScreen`)
+
+- Plugins' `Panel`s show on the menu's generated screen class, one at a time, opened a tick later
+  (after the chat screen closes). Content is drawn through the HUD `Canvas`, clipped and scrolled.
+- On light themes the canvas swaps chat colours that vanish on white (§f, §e, §a, §b, §7) for
+  their darker twins. Symbols past Latin-1 that Hypixel uses (✫ ✪ ⚝ ★ ❤ ✔ ✖ ♔) are drawn into the
+  font atlas's unused slots, from a system font when Inter lacks them.

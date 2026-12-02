@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.22.0";
+    public static final String VERSION = "0.23.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -73,6 +73,13 @@ public final class Prism {
             TabService tabService = new TabService(CoreLog.forSource("tab"));
             prism.core.game.TabRenderer tabRenderer = new prism.core.game.TabRenderer(mappings, minecraft.getClassLoader(),
                     ClientThread::minecraft, CoreLog.forSource("tab"));
+            NametagService nametags = new NametagService();
+            prism.core.game.NametagRenderer nametagRenderer = new prism.core.game.NametagRenderer(mappings, minecraft.getClassLoader(),
+                    CoreLog.forSource("nametags"));
+            prism.core.game.NametagRenderer.Model nametagModel = new prism.core.game.NametagRenderer.Model() {
+                public java.util.List<String> above(java.util.UUID player) { return nametags.above(player); }
+                public boolean any() { return nametags.any(); }
+            };
             GameHooks.register(hooks, new GameHooks.Target() {
                 public <E> E post(E event) { return b.post(event); }
                 public int[] screenSize(float partialTicks) { return game.drawImpl().screenSize(); }
@@ -85,6 +92,9 @@ public final class Prism {
                 }
                 public boolean tabList(Object overlay, int width, Object scoreboard, Object objective) {
                     return tabRenderer.render(overlay, width, scoreboard, objective, tabService);
+                }
+                public void label(Object render, Object entity, String text, double x, double y, double z, int max) {
+                    nametagRenderer.label(render, entity, text, x, y, z, max, nametagModel);
                 }
             });
             log.info("hooks placed: " + hooks.install());
@@ -117,6 +127,7 @@ public final class Prism {
                     CoreLog.forSource("hud").error("can't open the HUD editor", t);
                 }
             }));
+            hudService.later(r -> ClientThread.nextTick(r));
             hudSection.button("edit", "Edit HUD", hudService::openEditorLater).describe("Move, resize and hide pieces");
             prism.api.settings.Section alertSection = coreSettings.section("alerts", "Alert cards")
                     .describe("Each plugin's page picks where its alerts go");
@@ -138,6 +149,7 @@ public final class Prism {
             plugins.alerts(alertService);
             plugins.sources(sourceService);
             plugins.tab(tabService);
+            plugins.nametags(nametags);
             plugins.hypixel(new HypixelService(game, connections, bus, CoreLog.forSource("hypixel")));
             plugins.showMessages(pluginMessages::get);
             Catalog catalog = new Catalog(dir.resolve("plugins"), CoreLog.forSource("catalog"));

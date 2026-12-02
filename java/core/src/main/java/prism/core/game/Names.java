@@ -43,6 +43,7 @@ final class Names {
         {"NetworkManager", "net.minecraft.network.NetworkManager", "ek"},
         {"EnumPlayerModelParts", "net.minecraft.entity.player.EnumPlayerModelParts", "wo"},
         {"GlStateManager", "net.minecraft.client.renderer.GlStateManager", "bfl"},
+        {"Render", "net.minecraft.client.renderer.entity.Render", "biv"},
     };
 
     /** key, MCP, SRG, vanilla */
@@ -80,6 +81,7 @@ final class Names {
         {"PlayerControllerMP#getCurrentGameType", "()Lnet/minecraft/world/WorldSettings$GameType;", "getCurrentGameType", "func_178889_l", "l", "()Ladp$a;"},
         {"Entity#getEntityId", "()I", "getEntityId", "func_145782_y", "F", "()I"},
         {"Entity#getUniqueID", "()Ljava/util/UUID;", "getUniqueID", "func_110124_au", "aK", "()Ljava/util/UUID;"},
+        {"Entity#getDisplayName", "()Lnet/minecraft/util/IChatComponent;", "getDisplayName", "func_145748_c_", "f_", "()Leu;"},
         {"Entity#isSneaking", "()Z", "isSneaking", "func_70093_af", "av", "()Z"},
         {"Entity#isSprinting", "()Z", "isSprinting", "func_70051_ag", "aw", "()Z"},
         {"Entity#isInvisible", "()Z", "isInvisible", "func_82150_aj", "ax", "()Z"},
@@ -151,5 +153,6 @@ final class Names {
         {"GlStateManager#enableAlpha", "()V", "enableAlpha", "func_179141_d", "d", "()V"},
         {"GlStateManager#enableBlend", "()V", "enableBlend", "func_179147_l", "l", "()V"},
         {"GlStateManager#tryBlendFuncSeparate", "(IIII)V", "tryBlendFuncSeparate", "func_179120_a", "a", "(IIII)V"},
+        {"Render#renderLivingLabel", "(Lnet/minecraft/entity/Entity;Ljava/lang/String;DDDI)V", "renderLivingLabel", "func_147906_a", "a", "(Lpk;Ljava/lang/String;DDDI)V"},
     };
 }

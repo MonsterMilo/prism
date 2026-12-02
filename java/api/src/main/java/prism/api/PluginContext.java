@@ -41,6 +41,12 @@ public interface PluginContext {
     /** Columns in the tab list, and how players are sorted there. */
     prism.api.tab.TabList tab();
 
+    /** Lines above players' name tags. */
+    prism.api.nametag.Nametags nametags();
+
+    /** A window in the middle of the screen, for lookups and other things to read. */
+    prism.api.screen.Screens screens();
+
     /** A folder for this plugin's own files (created on first call). */
     Path dataFolder();
 }

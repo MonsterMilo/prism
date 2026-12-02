@@ -17,12 +17,15 @@ import org.lwjgl.opengl.GL11;
 /**
  * Smooth text for the menu: Inter, rasterised by Java2D at the exact screen pixel size into a
  * texture (one per size and weight), so it stays sharp at every GUI scale. Supports {@code §}
- * colour codes. Characters 32-255.
+ * colour codes. Characters 32-255, plus the symbols in {@link #EXTRA} (Hypixel's stars and such).
  */
 final class Text {
     private Text() {}
 
     private static final int FIRST = 32, LAST = 255;
+    /** Symbols past Latin-1, drawn in the atlas's unused slots from 128 (a system font draws them if Inter can't). */
+    private static final String EXTRA = "\u272B\u272A\u269D\u2605\u2764\u2714\u2716\u2654";
+    private static final int EXTRA_SLOT = 128;
     private static final int[] MC_COLORS = {
         0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
         0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
@@ -79,9 +82,14 @@ final class Text {
         a.pad = 2;
         int cellH = fm.getAscent() + fm.getDescent() + a.pad * 2;
         int texW = 512, x = 0, y = 0;
+        Font symbols = symbolFont(font, px);
+        FontMetrics sm = pg.getFontMetrics(symbols);
         for (int c = FIRST; c <= LAST; c++) {
-            if (c >= 127 && c < 160) continue;
-            int w = (int) Math.ceil(fm.getStringBounds(String.valueOf((char) c), pg).getWidth()) + a.pad * 2;
+            boolean extra = c >= EXTRA_SLOT && c < EXTRA_SLOT + EXTRA.length();
+            if (c >= 127 && c < 160 && !extra) continue;
+            String glyph = extra ? String.valueOf(EXTRA.charAt(c - EXTRA_SLOT)) : String.valueOf((char) c);
+            FontMetrics m = extra ? sm : fm;
+            int w = (int) Math.ceil(m.getStringBounds(glyph, pg).getWidth()) + a.pad * 2;
             if (x + w > texW) {
                 x = 0;
                 y += cellH;
@@ -90,7 +98,7 @@ final class Text {
             a.gy[c] = y;
             a.gw[c] = w;
             a.gh[c] = cellH;
-            a.advance[c] = (float) fm.getStringBounds(String.valueOf((char) c), pg).getWidth();
+            a.advance[c] = (float) m.getStringBounds(glyph, pg).getWidth();
             x += w;
         }
         pg.dispose();
@@ -105,7 +113,9 @@ final class Text {
         g.setColor(Color.WHITE);
         for (int c = FIRST; c <= LAST; c++) {
             if (a.gw[c] == 0) continue;
-            g.drawString(String.valueOf((char) c), a.gx[c] + a.pad, a.gy[c] + a.pad + fm.getAscent());
+            boolean extra = c >= EXTRA_SLOT && c < EXTRA_SLOT + EXTRA.length();
+            g.setFont(extra ? symbols : font);
+            g.drawString(extra ? String.valueOf(EXTRA.charAt(c - EXTRA_SLOT)) : String.valueOf((char) c), a.gx[c] + a.pad, a.gy[c] + a.pad + fm.getAscent());
         }
         g.dispose();
         int[] argb = img.getRGB(0, 0, texW, texH, null, 0, texW);
@@ -124,6 +134,16 @@ final class Text {
         GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, texW, texH, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
         GL11.glPopClientAttrib();
         return a;
+    }
+
+    /** Inter if it has all the symbols, else the first system font that does. */
+    private static Font symbolFont(Font inter, int px) {
+        if (inter.canDisplayUpTo(EXTRA) < 0) return inter;
+        for (String name : new String[] {"Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols2", "Dialog"}) {
+            Font f = new Font(name, Font.PLAIN, px);
+            if (f.canDisplayUpTo(EXTRA) < 0) return f;
+        }
+        return inter;
     }
 
     private static void hints(Graphics2D g) {
@@ -147,7 +167,9 @@ final class Text {
                 case '\u201C': case '\u201D': sb.append('"'); break;
                 case '\u2022': sb.append('\u00B7'); break;
                 case '\u2192': sb.append("->"); break;
-                default: sb.append(c);
+                default:
+                    int x = EXTRA.indexOf(c);
+                    sb.append(x >= 0 ? (char) (EXTRA_SLOT + x) : c);
             }
         }
         return sb.toString();
@@ -175,8 +197,8 @@ final class Text {
 
     /** Cuts the text to fit, adding "..." if it had to. Linear in the text's length. */
     static String fit(String s, float maxWidth, float size, boolean bold) {
-        s = plain(s);
         if (width(s, size, bold) <= maxWidth) return s;
+        s = plain(s);
         String dots = "...";
         Atlas a = atlas(size, bold);
         float room = (maxWidth - width(dots, size, bold)) * Paint.scale;
@@ -193,7 +215,7 @@ final class Text {
             w += cw;
             end++;
         }
-        return end == 0 ? dots : s.substring(0, end) + dots;
+        return end == 0 ? dots : symbols(s.substring(0, end)) + dots;
     }
 
     /** The end of the text that fits in maxWidth (a text field scrolled to its end). Linear. */
@@ -209,7 +231,22 @@ final class Text {
             w += cw;
             start--;
         }
-        return s.substring(start);
+        return symbols(s.substring(start));
+    }
+
+    /** {@link #plain}'s slot characters back to the symbols they stand for (text handed back to callers). */
+    private static String symbols(String s) {
+        StringBuilder out = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= EXTRA_SLOT && c < EXTRA_SLOT + EXTRA.length()) {
+                if (out == null) out = new StringBuilder(s.substring(0, i));
+                out.append(EXTRA.charAt(c - EXTRA_SLOT));
+            } else if (out != null) {
+                out.append(c);
+            }
+        }
+        return out == null ? s : out.toString();
     }
 
     private static float advance(Atlas a, char c) {

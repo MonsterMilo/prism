@@ -10,11 +10,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import prism.api.Plugin;
 import prism.api.PluginContext;
+import prism.api.event.ChatReceiveEvent;
 import prism.api.event.LocationEvent;
 import prism.api.game.Sidebar;
 import prism.api.game.TabEntry;
 import prism.api.hypixel.Location;
 import prism.api.json.Json;
+import prism.api.nametag.NametagLine;
 import prism.api.settings.Section;
 import prism.api.settings.Setting;
 import prism.api.source.Reply;
@@ -35,9 +37,12 @@ public final class StatsPlugin implements Plugin {
 
     private PluginContext ctx;
     private Source hypixel;
-    private Setting<Boolean> show, colours;
+    private Setting<Boolean> show, colours, tags, talk;
     private Setting<String> where, mode, sort;
-    private final List<Setting<String>> slots = new ArrayList<>();
+    private final List<Setting<String>> slots = new ArrayList<>(), tagSlots = new ArrayList<>();
+    private NametagLine tagLine;
+    private final Pregame pregame = new Pregame(this);
+    private Accounts accounts;
     private final List<TabColumn> columns = new ArrayList<>();
     private final List<Stat> shown = new ArrayList<>();
     private final Map<UUID, Looked> looked = new ConcurrentHashMap<>();
@@ -47,7 +52,7 @@ public final class StatsPlugin implements Plugin {
     private volatile boolean active, toldNoKey, stopped;
 
     /** A player's reply from Hypixel: their player object, or null when Hypixel has no such player. */
-    private static final class Looked {
+    static final class Looked {
         final Object player;
         final long at;
         final boolean pending, failed;
@@ -64,26 +69,40 @@ public final class StatsPlugin implements Plugin {
     public void onEnable(PluginContext ctx) {
         this.ctx = ctx;
         hypixel = ctx.sources().hypixel();
+        Section gen = ctx.settings().section("general", "General");
+        where = gen.choice("where", "Show in", WHERE[0], WHERE).describe("Lobbies use more of your key");
+        mode = gen.choice("mode", "Stats for", MODES[0], MODES).describe("Your game's mode, or all modes");
+        colours = gen.toggle("colours", "Colours", true).describe("Prestige colours, and colour steps for each stat");
         Section tab = ctx.settings().section("tab", "Tab list").describe("Stat columns in the tab list");
         show = tab.toggle("show", "Stats in tab", true).describe("Adds stat columns to the tab list");
-        where = tab.choice("where", "Show in", WHERE[0], WHERE).describe("Lobbies use more of your key");
-        mode = tab.choice("mode", "Stats for", MODES[0], MODES).describe("Your game's mode, or all modes");
         Stat[] defaults = {Stat.STARS, Stat.FKDR, Stat.WLR, Stat.FINALS, Stat.WINS, Stat.WINSTREAK};
         for (int i = 0; i < COLUMNS; i++) {
             Setting<String> s = tab.choice("col" + (i + 1), "Column " + (i + 1), defaults[i].label, Stat.labels());
             if (i == 0) s.describe("Pick None to leave a column out");
             slots.add(s);
         }
-        colours = tab.toggle("colours", "Colours", true).describe("Prestige colours, and colour steps for each stat");
-        String[] sorts = Stat.labels();
-        sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, sorts).describe("Stronger players first in each team");
+        sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, Stat.labels()).describe("Stronger players first in each team");
+        Section above = ctx.settings().section("nametags", "Name tags").describe("A line of stats above players' names");
+        tags = above.toggle("show", "Stats above names", true);
+        Stat[] tagDefaults = {Stat.STARS, Stat.FKDR, Stat.NONE};
+        for (int i = 0; i < tagDefaults.length; i++) tagSlots.add(above.choice("stat" + (i + 1), "Stat " + (i + 1), tagDefaults[i].label, Stat.labels()));
+        Section pre = ctx.settings().section("pregame", "Pregame").describe("Before the game starts, when names are hidden");
+        talk = pre.toggle("talk", "Stats when players talk", true).describe("A line in chat with their stats, once each");
+        tagLine = ctx.nametags().line("stats");
+        accounts = new Accounts(ctx);
+        new Lookup(this);
 
         for (Setting<String> s : slots) s.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         colours.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         mode.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         show.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
+        tags.onChange(v -> tagLine.clear());
         sort.onChange(v -> applySort());
-        ctx.events().on(LocationEvent.class, e -> clearCells());
+        ctx.events().on(LocationEvent.class, e -> {
+            clearCells();
+            pregame.reset();
+        });
+        ctx.events().on(ChatReceiveEvent.class, pregame::chat);
         ctx.scheduler().runOnClientThread(this::rebuild);   // reads the game, so on its thread
         applySort();
         ctx.scheduler().every(1000, this::refresh);
@@ -119,7 +138,7 @@ public final class StatsPlugin implements Plugin {
             return;
         }
         ctx.tab().sortBy(id -> {
-            if (!active) return Double.NaN;
+            if (!active || !show.get()) return Double.NaN;
             Bedwars b = stats(id);
             return b == null ? Double.NaN : by.value(b);
         });
@@ -127,23 +146,22 @@ public final class StatsPlugin implements Plugin {
 
     private void clearCells() {
         for (TabColumn c : columns) c.clear();
+        tagLine.clear();
     }
 
-    /** Once a second on the client thread: who's in tab, what to ask Hypixel, what each cell shows. */
+    /** Once a second on the client thread: who's in tab, what to ask Hypixel, what each cell and name tag shows. */
     private void refresh() {
-        boolean now = show.get() && inBedWars();
+        boolean here = inBedWars(), tab = show.get() && !columns.isEmpty(), above = tags.get();
+        boolean now = here && (tab || above);
         if (now && !hypixel.hasKey()) {   // nothing to show without the player's key
-            if (!toldNoKey) {
-                toldNoKey = true;
-                ctx.game().chat("§7[Stats] Add your Hypixel key in the Prism menu > Sources and keys to see stats in tab.");
-            }
+            noKey();
             now = false;
         }
         if (now != active) {
             active = now;
             if (!now) clearCells();
         }
-        if (!now || columns.isEmpty()) return;
+        if (!now) return;
         long time = System.currentTimeMillis();
         String prefix = prefix();
         boolean colour = colours.get();
@@ -151,17 +169,45 @@ public final class StatsPlugin implements Plugin {
         for (TabEntry e : ctx.game().tabList()) {
             UUID id = e.uuid();
             if (id == null || id.version() != 4) continue;   // Hypixel's NPCs and nicks aren't real accounts
-            Looked l = looked.get(id);
-            if (l == null || (!l.pending && time - l.at > (l.failed ? RETRY_MS : FRESH_MS))) ask(id, time);
-            l = looked.get(id);
+            Looked l = lookUp(id, time);
             Bedwars b = l == null || l.player == null ? null : Bedwars.from(l.player, prefix);
             if (b != null) next.put(id, b);
-            for (int c = 0; c < columns.size(); c++) {
-                String text = b != null ? shown.get(c).cell(b, colour) : l == null || l.pending ? WAIT : NONE;
-                columns.get(c).set(id, text);
+            if (tab) {
+                for (int c = 0; c < columns.size(); c++) {
+                    String text = b != null ? shown.get(c).cell(b, colour) : l == null || l.pending ? WAIT : NONE;
+                    columns.get(c).set(id, text);
+                }
             }
+            tagLine.set(id, above && b != null ? line(b, tagSlots, colour) : null);
         }
         current = next;
+    }
+
+    /** The stats a line shows (name tags, chat), each with its heading except stars. */
+    String line(Bedwars b, List<Setting<String>> picks, boolean colour) {
+        StringBuilder out = new StringBuilder();
+        for (Setting<String> p : picks) {
+            Stat s = Stat.byLabel(p.get());
+            if (s == Stat.NONE) continue;
+            if (out.length() > 0) out.append(' ');
+            if (s != Stat.STARS) out.append("§7").append(s.heading).append(' ');
+            out.append(s.cell(b, colour));
+        }
+        return out.toString();
+    }
+
+    /** One hint per session, in chat. */
+    void noKey() {
+        if (toldNoKey) return;
+        toldNoKey = true;
+        ctx.game().chat("§7[Stats] Add your Hypixel key in the Prism menu > Sources and keys to see stats.");
+    }
+
+    /** What Hypixel said about a player, asking again when it's old (or never asked). */
+    Looked lookUp(UUID id, long time) {
+        Looked l = looked.get(id);
+        if (l == null || (!l.pending && time - l.at > (l.failed ? RETRY_MS : FRESH_MS))) ask(id, time);
+        return looked.get(id);
     }
 
     private Bedwars stats(UUID id) {
@@ -172,6 +218,30 @@ public final class StatsPlugin implements Plugin {
         if (!MODES[0].equals(mode.get())) return "";
         Location loc = ctx.hypixel().location();
         return loc == null ? "" : Bedwars.prefix(loc.mode());
+    }
+
+    PluginContext ctx() { return ctx; }
+
+    Source hypixel() { return hypixel; }
+
+    Accounts accounts() { return accounts; }
+
+    boolean coloured() { return colours.get(); }
+
+    boolean talkOn() { return talk.get(); }
+
+    String modePrefix() { return prefix(); }
+
+    /** A player's stats for chat: the saved answer while fresh, else Hypixel's (not limited like the tab's). */
+    java.util.concurrent.CompletableFuture<Looked> fetch(UUID id) {
+        Looked l = looked.get(id);
+        if (l != null && !l.pending && !l.failed && System.currentTimeMillis() - l.at < FRESH_MS)
+            return java.util.concurrent.CompletableFuture.completedFuture(l);
+        return hypixel.get("/v2/player?uuid=" + id.toString().replace("-", "")).thenApply(r -> {
+            Looked n = read(r, l);
+            looked.put(id, n);
+            return n;
+        });
     }
 
     private void ask(UUID id, long time) {

@@ -48,6 +48,15 @@ final class SourceService {
     private static final List<String> PLAIN_HTTP = java.util.Arrays.asList(System.getProperty("prism.sources.http", "").split(","));
     /** Requests Prism keeps back from Hypixel's limit, so a burst can't run it out. */
     private static final int HYPIXEL_FLOOR = 3;
+    /** Tests only: requests for these hosts go to a stand-in, from -Dprism.sources.stand-in=host=127.0.0.1:port,... */
+    private static final java.util.Map<String, String> STAND_IN = new java.util.HashMap<>();
+
+    static {
+        for (String pair : System.getProperty("prism.sources.stand-in", "").split(",")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0) STAND_IN.put(pair.substring(0, eq), pair.substring(eq + 1));
+        }
+    }
 
     private final ConfigFile store, stateFile;
     private final Logger log;
@@ -74,7 +83,7 @@ final class SourceService {
             return t;
         });
         web.setRemoveOnCancelPolicy(true);
-        Def h = new Def(HYPIXEL, "Hypixel", "Player stats", System.getProperty("prism.hypixel.host", "api.hypixel.net"));   // tests only
+        Def h = new Def(HYPIXEL, "Hypixel", "Player stats", "api.hypixel.net");
         h.where = "API-Key";
         h.testPath = "/v2/punishmentstats";
         defs.put(HYPIXEL, h);
@@ -262,7 +271,8 @@ final class SourceService {
             String why = hypixelBlocked();
             if (why != null) return Answer.refused(why);
         }
-        String url = (PLAIN_HTTP.contains(d.host) ? "http://" : "https://") + d.host + path;
+        String host = STAND_IN.getOrDefault(d.host, d.host);
+        String url = (PLAIN_HTTP.contains(host) ? "http://" : "https://") + host + path;
         String header = null;
         if (key != null) {
             if (d.where.startsWith("?")) {
