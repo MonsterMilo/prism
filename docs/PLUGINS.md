@@ -162,7 +162,30 @@ ctx.hud().add("timer", "Bed timer", Anchor.TOP_RIGHT, 4, 4, new HudPiece() {
   `outline`, `shadow`, `gradient`). `palette()` gives the theme's colours so your piece matches Prism.
 - A piece that throws is logged and skipped for a few seconds. Pieces go away when the plugin is disabled.
 
-## 9. Game data
+## 9. Alerts
+
+For things the player should notice (a nick in the lobby, a cheat flag). Declare each kind once; the
+player picks where each kind goes (card, chat, sound, party chat) in an Alerts table on your page.
+
+```java
+AlertKind nick = ctx.alerts().kind("nick", "Nick", 0xFFFFAA00, Route.CARD, Route.SOUND);   // default routes
+AlertKind cheat = ctx.alerts().kind("cheat", "Cheating", 0xFFFF5555, Route.CARD).priority(5);
+
+nick.send("Kalamari_42", "is nicked");
+cheat.alert().player("Kalamari_42").text("Scaffold (3 flags)")
+        .party("Kalamari_42 is cheating (Scaffold)").send();
+```
+
+- Cards are one HUD piece ("Alert cards") for every plugin, in the player's theme. Alerts about the
+  same player share a card. Only a few show at once (Prism page > Alert cards); the rest wait,
+  highest `priority` first.
+- Chat lines read `[Nick] Kalamari_42 is nicked` in the kind's colour; `chat(...)` sets your own line.
+- Sound plays `note.pling` unless you pick another with `sound(name, pitch)`. A burst plays once.
+- Party chat sends `/pc Kalamari_42 Nick: is nicked`, a little apart; `party(...)` sets your own
+  message, `party(null)` sends none. Leave it off by default.
+- The table is your settings section `"alerts"`, so don't use that key yourself.
+
+## 10. Game data
 
 On the client thread, each call returns a snapshot:
 
@@ -173,7 +196,7 @@ On the client thread, each call returns a snapshot:
 - `player.npc()` tells real players from a server's NPCs and bots.
 - `Text.plain(s)` removes `§` colour codes.
 
-## 10. The game's own classes
+## 11. The game's own classes
 
 When the API doesn't cover something, use the game directly. Its names differ per client: MCP
 names on Lunar, MCP class names with SRG member names on Forge, and obfuscated names on vanilla.
@@ -190,18 +213,18 @@ Look the names up in the 1.8.9 mappings (MCP `stable_22`, and the SRG/notch name
 `joined.srg`). Packets work the same way: build them with `gameClass(...)` and send them with
 `ctx.network().send(packet)`, or hand one to the game with `receive(packet)`.
 
-## 11. Files and logging
+## 12. Files and logging
 
 - `ctx.dataFolder()`: your own folder (`data/<id>/`) for anything you want to keep.
 - `ctx.log()`: writes to `logs/prism.log` with your plugin's name.
 
-## 12. Testing
+## 13. Testing
 
 Drop the jar into the plugins folder (**Open folder** in the app). Prism loads it within a second
 and reloads it every time you rebuild. If it fails to load, chat says so and `logs/prism.log` has
 the reason. [`java/example-plugin`](../java/example-plugin) shows most of the above in one file.
 
-## 13. Publishing
+## 14. Publishing
 
 1. Put the source on GitHub (public) and make a release with **exactly one** `.jar` attached (the
    plugin, with its `plugin.properties`).

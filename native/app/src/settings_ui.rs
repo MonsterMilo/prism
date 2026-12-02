@@ -54,6 +54,10 @@ pub fn show(
                 ui.add_space(2.0);
             }
             ui.spacing_mut().item_spacing.y = 2.0;
+            if !sec.columns.is_empty() {
+                grid(ui, id, sec, values, &mut actions);
+                return;
+            }
             for st in &sec.settings {
                 let current = values.get(&st.key).unwrap_or(&st.default);
                 row(ui, edit, id, st, current, game_running, &mut actions);
@@ -61,6 +65,71 @@ pub fn show(
         });
     }
     actions
+}
+
+/// Width of one column in a table of toggles.
+const GRID_COL: f32 = 74.0;
+
+/// A table of toggles (alert routes): column names on top, then a row per name with a switch per
+/// column. The toggles come row by row, labelled "Row: Column".
+fn grid(
+    ui: &mut egui::Ui,
+    id: &str,
+    sec: &SectionSchema,
+    values: &Map<String, Value>,
+    actions: &mut Vec<Action>,
+) {
+    let t = widgets::t(ui);
+    let n = sec.columns.len();
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(8.0);
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for c in sec.columns.iter().rev() {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(GRID_COL, 16.0),
+                    egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                    |ui| ui.label(RichText::new(c).size(12.0).color(t.muted)),
+                );
+            }
+        });
+    });
+    for row in sec.settings.chunks(n) {
+        let label = row[0]
+            .label
+            .rsplit_once(": ")
+            .map_or(row[0].label.as_str(), |(l, _)| l);
+        let (_, picked) = widgets::row(ui, label, "", GRID_COL * n as f32, |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let mut picked = None;
+            for st in row.iter().rev() {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(GRID_COL, 23.0),
+                    egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                    |ui| {
+                        if st.kind != Kind::Toggle {
+                            return;
+                        }
+                        let current = values.get(&st.key).unwrap_or(&st.default);
+                        let mut on = current.as_bool().or(st.default.as_bool()).unwrap_or(false);
+                        ui.push_id(&st.key, |ui| {
+                            if widgets::switch(ui, &mut on).changed() {
+                                picked = Some(Action::Save {
+                                    id: id.to_string(),
+                                    key: st.key.clone(),
+                                    value: Value::Bool(on),
+                                });
+                            }
+                        });
+                    },
+                );
+            }
+            picked
+        });
+        if let Some(a) = picked {
+            actions.push(a);
+        }
+    }
 }
 
 /// Choices with a few short labels show side by side; longer lists open a dropdown.

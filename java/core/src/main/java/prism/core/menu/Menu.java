@@ -300,14 +300,17 @@ public final class Menu implements View {
             String desc = sec.description();
             float headH = 12 + (desc.isEmpty() ? 0 : 8);
             float cardH = headH + 4;
-            for (Setting<?> s : items) cardH += rowHeight(s);
+            List<String> cols = sec.columns();
+            if (!cols.isEmpty()) cardH += gridHeight(cols, items);
+            else for (Setting<?> s : items) cardH += rowHeight(s);
             if (T.light && T.shadow != 0) Paint.shadow(x, cy, w, cardH, R_CARD, 4, 1, Paint.alpha(T.shadow, 0.35f));
             Paint.round(x, cy, w, cardH, R_CARD, T.card);
             if (T.cardBorder != 0) Paint.ring(x, cy, w, cardH, R_CARD, Math.max(Paint.pixel, 0.5f), T.cardBorder);
             Text.draw(sec.label().toUpperCase(Locale.ROOT), x + 8, cy + 6.5f, SMALL, T.section, true);
             if (!desc.isEmpty()) Text.draw(Text.fit(desc, w - 16, SMALL, false), x + 8, cy + 15, SMALL, T.muted, false);
             float ry = cy + headH + 2;
-            for (Setting<?> s : items) {
+            if (!cols.isEmpty()) drawGrid(page, cols, items, x, ry, w, top, bodyH);
+            else for (Setting<?> s : items) {
                 float rh = rowHeight(s);
                 boolean visible = ry + rh > top && ry < top + bodyH;
                 drawRow(page, s, x, ry, w, rh, visible, top, bodyH);
@@ -483,6 +486,12 @@ public final class Menu implements View {
                 if (draw) Text.draw(Text.fit(desc, w - 16, SMALL, false), x + 8, cy, SMALL, T.muted, false);
                 cy += 8;
             }
+            List<String> cols = sec.columns();
+            if (!cols.isEmpty()) {
+                if (draw) drawGrid(p, cols, items, x, cy, w, clipTop, clipH);
+                cy += gridHeight(cols, items);
+                continue;
+            }
             for (Setting<?> s : items) {
                 float rh = rowHeight(s);
                 if (draw) drawRow(p, s, x, cy, w, rh, cy + rh > clipTop && cy < clipTop + clipH, clipTop, clipH);
@@ -554,6 +563,49 @@ public final class Menu implements View {
     }
 
     private static float rowHeight(Setting<?> s) { return s.description().isEmpty() ? 17 : 24; }
+
+    private static final float GRID_HEAD = 10, GRID_ROW = 15;
+
+    /** A table of toggles (alert routes): a header with the column names, then one row per name. */
+    private static float gridHeight(List<String> cols, List<Setting<?>> items) {
+        return GRID_HEAD + (items.size() + cols.size() - 1) / cols.size() * GRID_ROW;
+    }
+
+    private void drawGrid(MenuModel.Page page, List<String> cols, List<Setting<?>> items, float x, float y, float w,
+                          float clipTop, float clipH) {
+        int n = cols.size();
+        float[] cx = new float[n];
+        float right = x + w - 8;
+        for (int i = n - 1; i >= 0; i--) {   // columns from the right, each as wide as its name
+            float cw = Math.max(24, Text.width(cols.get(i), SMALL, false) + 6);
+            cx[i] = right - cw / 2;
+            right -= cw;
+        }
+        float labelW = right - x - 12;
+        for (int i = 0; i < n; i++) {
+            String c = cols.get(i);
+            Text.draw(c, cx[i] - Text.width(c, SMALL, false) / 2, y + 1, SMALL, T.muted, false);
+        }
+        float ry = y + GRID_HEAD;
+        for (int r = 0; r * n < items.size(); r++, ry += GRID_ROW) {
+            boolean visible = ry + GRID_ROW > clipTop && ry < clipTop + clipH;
+            boolean rowHover = hover(x + 3, ry, w - 6, GRID_ROW) && mouseY >= clipTop && mouseY < clipTop + clipH;
+            if (rowHover) Paint.round(x + 3, ry, w - 6, GRID_ROW, R_CTRL, T.rowHover);
+            String label = items.get(r * n).label();
+            int colon = label.lastIndexOf(": ");
+            if (colon > 0) label = label.substring(0, colon);
+            Text.draw(Text.fit(label, labelW, BODY, false), x + 8, ry + (GRID_ROW - Text.height(BODY)) / 2, BODY, T.text, false);
+            for (int i = 0; i < n && r * n + i < items.size(); i++) {
+                Setting<?> s = items.get(r * n + i);
+                if (s.type() != SettingType.TOGGLE) continue;
+                @SuppressWarnings("unchecked") Setting<Boolean> b = (Setting<Boolean>) s;
+                boolean on = Boolean.TRUE.equals(b.get());
+                float sx = cx[i] - 9, sy = ry + (GRID_ROW - 10) / 2;
+                drawSwitch(sx, sy, on);
+                if (visible) hit(page.id() + "/" + s.key(), sx - 2, sy - 2, 22, 14, () -> b.set(!on));
+            }
+        }
+    }
 
     private void drawRow(MenuModel.Page page, Setting<?> s, float x, float y, float w, float h, boolean visible,
                          float clipTop, float clipH) {

@@ -192,6 +192,22 @@ public class HookTestPlugin implements Plugin {
         Setting<Integer> bind = gen.key("bind", "Bind", 54);
         Setting<Integer> color = gen.color("color", "Colour", 0xFFB37DFF);
         gen.button("ping", "Ping", () -> ctx.log().info("button pressed on " + Thread.currentThread().getName()));
+        // alerts: two kinds; /alert sends a few (two about the same player share a card)
+        prism.api.alert.AlertKind probe = ctx.alerts().kind("probe", "Probe", 0xFFFF5555,
+                prism.api.alert.Route.CARD, prism.api.alert.Route.CHAT, prism.api.alert.Route.SOUND);
+        prism.api.alert.AlertKind loud = ctx.alerts().kind("loud", "Loud", 0xFFFFAA00, prism.api.alert.Route.PARTY, prism.api.alert.Route.CARD)
+                .priority(5).sound("random.orb", 1.5f);
+        try {
+            ctx.settings().section("alerts", "Mine");
+        } catch (IllegalStateException e) {
+            ctx.log().info("alerts section refused");
+        }
+        ctx.commands().register("alert", "Sends test alerts", call -> {
+            probe.send("Steve", "first");
+            loud.alert().player("steve").text("§lparty").send();
+            probe.alert().text("no player").chat("§eown line").send();
+            ctx.log().info("alert routes probe chat=" + probe.on(prism.api.alert.Route.CHAT) + " party=" + probe.on(prism.api.alert.Route.PARTY));
+        });
         for (Setting<?> st : ctx.settings().all()) st.onChange(v -> ctx.log().info("setting " + st.key() + " = " + v));
         ctx.log().info("settings at enable speed=" + speed.get() + " mode=" + mode.get() + " count=" + count.get()
                 + " flag=" + flag.get() + " name=" + name.get() + " bind=" + bind.get() + " color=" + Integer.toHexString(color.get()));

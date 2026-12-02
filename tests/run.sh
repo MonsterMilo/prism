@@ -37,18 +37,18 @@ cp "$ROOT/tests/hook-plugin/plugin.properties" "$W/hooktest/"
 (cd "$W/hooktest" && jar cf "$W/home/plugins/hooktest.jar" .)
 
 # a stand-in website catalog and GitHub releases for "Get plugins" (served from $W/site)
-mkdir -p "$W/site/test/example/releases/download/v1.4.0" "$W/p3"
-(cd "$W/p3" && unzip -q "$ROOT/java/example-plugin/build/libs/example-plugin.jar" && sed -i 's/version=1.3.0/version=1.4.0/' plugin.properties \
-  && jar cf "$W/site/test/example/releases/download/v1.4.0/example.jar" .)
+mkdir -p "$W/site/test/example/releases/download/v1.5.0" "$W/p3"
+(cd "$W/p3" && unzip -q "$ROOT/java/example-plugin/build/libs/example-plugin.jar" && sed -i 's/version=1.4.0/version=1.5.0/' plugin.properties \
+  && jar cf "$W/site/test/example/releases/download/v1.5.0/example.jar" .)
 PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 python3 - "$W/site" "http://127.0.0.1:$PORT/" <<'PY'
 import hashlib, json, os, sys
 site, base = sys.argv[1], sys.argv[2]
-jar = open(os.path.join(site, "test/example/releases/download/v1.4.0/example.jar"), "rb").read()
-url = base + "test/example/releases/download/v1.4.0/example.jar"
+jar = open(os.path.join(site, "test/example/releases/download/v1.5.0/example.jar"), "rb").read()
+url = base + "test/example/releases/download/v1.5.0/example.jar"
 pin = {"url": url, "size": len(jar), "sha256": hashlib.sha256(jar).hexdigest()}
 plugins = [
-    {"id": "example", "name": "Example", "author": "someone", "repo": "test/example", "version": "1.4.0", "prism": "0.12.1", "jar": pin},
+    {"id": "example", "name": "Example", "author": "someone", "repo": "test/example", "version": "1.5.0", "prism": "0.12.1", "jar": pin},
     {"id": "future", "name": "Future", "repo": "test/example", "version": "1.0.0", "prism": "99.0.0", "jar": pin},
     {"id": "tampered", "name": "Tampered", "repo": "test/example", "version": "1.0.0", "jar": dict(pin, sha256="0" * 64)},
     {"id": "elsewhere", "name": "Elsewhere", "repo": "test/other", "version": "1.0.0", "jar": pin},
@@ -286,6 +286,33 @@ flag key 1
 screen_is null
 echo "ok  HUD editor: pieces, hide, drag to a new anchor, Done, Edit HUD button"
 
+# alerts: card (shared per player), chat, one sound per burst, party chat; the Alerts table in the menu
+grep -q "alerts section refused" "$L" || fail "a plugin could take the alerts section"
+grep -q '"columns": \["Card", "Chat", "Sound", "Party chat"\]' "$C/hooktest.schema.json" || fail "no alert table in the schema"
+say "/alert"
+wait_for "$L" "card shown: Steve \[Probe first\]"
+wait_for "$O" "CHAT\[Client thread\]: §c\[Probe\] §fSteve §7first"
+wait_for "$O" "GAME SOUND minecraft:note.pling 1.0 on Client thread"
+wait_for "$O" "SERVER GOT C01PacketChatMessage /pc steve Loud: party$"
+wait_for "$L" "card shown: - \[Probe no player\]"
+wait_for "$O" "CHAT\[Client thread\]: §eown line"
+grep -q "card shown: steve" "$L" && fail "alerts about the same player didn't share a card"
+[ "$(grep -c 'GAME SOUND' "$O")" = 1 ] || fail "a burst of alerts played more than one sound"
+say "/prism menu"
+screen_is prism.core.menu.PrismScreen
+click_on "page:hooktest"
+for _ in 1 2 3 4 5 6; do flag wheel -120; done   # down to the Alerts table
+click_on "hooktest/alerts.probe-chat"
+wait_for "$C/hooktest.json" '"alerts.probe-chat": false'
+flag key 1
+screen_is null
+say "/alert"
+wait_for "$L" "alert routes probe chat=false party=false"
+sleep 0.3
+[ "$(grep -c '§c\[Probe\] §fSteve' "$O")" = 1 ] || fail "Probe's chat line still sent after it was turned off"
+grep -q "alert.*failed\|sounds not available\|can.t play sound" "$L" && fail "alert errors in the log"
+echo "ok  alerts: cards shared per player, chat, sound, party chat, the Alerts table in the menu"
+
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"
 echo "ok  disconnect event"
@@ -293,20 +320,20 @@ touch "$W/net/connect"   # leave a connection open for the re-inject check at th
 wait_for "$W/out.txt" "GAME connected"
 
 # hot reload: replace the jar with a new version (different properties -> different file)
-mkdir -p "$W/p2"; (cd "$W/p2" && unzip -q "$W/home/plugins/example.jar" && sed -i 's/version=1.3.0/version=1.3.1/' plugin.properties && jar cf "$W/example2.jar" .)
+mkdir -p "$W/p2"; (cd "$W/p2" && unzip -q "$W/home/plugins/example.jar" && sed -i 's/version=1.4.0/version=1.4.1/' plugin.properties && jar cf "$W/example2.jar" .)
 cp "$W/example2.jar" "$W/home/plugins/example.jar"
-wait_for "$W/home/logs/prism.log" "enabled Example 1.3.1"
+wait_for "$W/home/logs/prism.log" "enabled Example 1.4.1"
 wait_for "$W/out.txt" "§fReloaded Example"
-grep -q "disabled Example 1.3.0" "$W/home/logs/prism.log" || fail "old version not disabled"
+grep -q "disabled Example 1.4.0" "$W/home/logs/prism.log" || fail "old version not disabled"
 grep -q "is already" "$W/home/logs/prism.log" && fail "a reloaded plugin's old commands were left registered"
 echo "ok  hot reload"
 
 # Get plugins: the website's catalog in the menu and /prism install
 flag type "/prism browse"
 screen_is prism.core.menu.PrismScreen
-click_on "card:example"   # Update to 1.4.0
-wait_for "$W/home/logs/prism.log" "enabled Example 1.4.0"
-wait_for "$W/home/logs/prism.log" "installed example 1.4.0"
+click_on "card:example"   # Update to 1.5.0
+wait_for "$W/home/logs/prism.log" "enabled Example 1.5.0"
+wait_for "$W/home/logs/prism.log" "installed example 1.5.0"
 [ "$(ls "$W/home/plugins" | grep -c example)" = 1 ] || fail "the update didn't replace example.jar"
 hit "card:future" >/dev/null && fail "a plugin needing a newer Prism could be installed"
 grep -q "card:elsewhere" "$W/home/logs/prism.log" && fail "a jar from another repo was listed"
@@ -316,7 +343,7 @@ flag type "/prism install tampered"
 wait_for "$O" "Couldn't install Tampered: the download doesn't match the approved release"
 ls "$W/home/plugins" | grep -q tampered && fail "a jar that doesn't match its pin was written"
 flag type "/prism install example"
-wait_for "$O" "Example 1.4.0 is already installed"
+wait_for "$O" "Example 1.5.0 is already installed"
 echo "ok  get plugins: menu update, pins checked, newer-Prism and other-repo entries refused"
 
 # a broken plugin must not break the others
@@ -326,7 +353,7 @@ echo "ok  broken plugin reported"
 rm "$W/home/plugins/broken.jar"
 
 rm "$W/home/plugins/example.jar" "$W/home/plugins/hooktest.jar"
-wait_for "$W/home/logs/prism.log" "disabled Example 1.4.0"
+wait_for "$W/home/logs/prism.log" "disabled Example 1.5.0"
 echo "ok  plugin removed"
 
 flag bind 157   # leave the menu open: unloading must close it

@@ -18,7 +18,7 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.18.0";
+    public static final String VERSION = "0.19.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -30,6 +30,7 @@ public final class Prism {
     private static Thread shutdownHook;
     private static volatile MenuService menu;
     private static volatile prism.core.menu.HudService hud;
+    private static volatile AlertService alerts;
     private static PluginSettings coreSettings;
 
     private Prism() {}
@@ -110,9 +111,22 @@ public final class Prism {
                 }
             }));
             hudSection.button("edit", "Edit HUD", hudService::openEditorLater).describe("Move, resize and hide pieces");
+            prism.api.settings.Section alertSection = coreSettings.section("alerts", "Alert cards")
+                    .describe("Each plugin's page picks where its alerts go");
+            Setting<String> alertStyle = alertSection.choice("style", "Style", "Normal", "Normal", "Compact")
+                    .describe("Compact puts each card on one line");
+            Setting<Integer> alertMax = alertSection.slider("onScreen", "On screen", 3, 1, 6).describe("Most cards at once");
+            Setting<Integer> alertSeconds = alertSection.slider("seconds", "Seconds", 8, 2, 30).describe("How long a card shows");
+            AlertService alertService = new AlertService(alertStyle::get, alertMax::get, alertSeconds::get, game::chat, game::sendChat,
+                    new Sounds(mappings, minecraft.getClassLoader(), CoreLog.forSource("alerts")), CoreLog.forSource("alerts"));
+            alerts = alertService;
+            alertSection.button("test", "Test", alertService::test).describe("Shows a sample alert");
+            hudService.owned("prism", CoreLog.forSource("alerts"))
+                    .add("cards", "Alert cards", AlertService.ANCHOR, 4, 4, alertService.piece());
             coreSettings.flush();
             plugins.coreSettings(coreSettings);
             plugins.hud(hudService);
+            plugins.alerts(alertService);
             plugins.showMessages(pluginMessages::get);
             Catalog catalog = new Catalog(dir.resolve("plugins"), CoreLog.forSource("catalog"));
             MenuService m = new MenuService(plugins, coreSettings, catalog, menuKey, hudKey, hudService, opacity, theme, layout,
@@ -211,6 +225,8 @@ public final class Prism {
         } catch (Throwable t) {
             log.error("stop failed", t);
         }
+        if (alerts != null) alerts.close();
+        alerts = null;
         // hooks first: after this no new connection can get a packet handler
         try {
             if (hooks != null) hooks.uninstall();

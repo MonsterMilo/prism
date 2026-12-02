@@ -12,6 +12,9 @@ public class Minecraft {
     private static Minecraft theMinecraft;
     public GuiIngame ingameGUI;
     public net.minecraft.client.gui.GuiScreen currentScreen;
+    private final net.minecraft.client.audio.SoundHandler mcSoundHandler = new net.minecraft.client.audio.SoundHandler();
+
+    public net.minecraft.client.audio.SoundHandler getSoundHandler() { return mcSoundHandler; }
 
     public void displayGuiScreen(net.minecraft.client.gui.GuiScreen screen) {
         if (currentScreen != null) currentScreen.onGuiClosed();

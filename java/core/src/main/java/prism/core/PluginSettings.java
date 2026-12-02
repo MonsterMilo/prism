@@ -67,8 +67,26 @@ final class PluginSettings implements Settings {
     public synchronized Section section(String key, String label) {
         check(key, "section key");
         SectionImpl s = sections.get(key);
+        if (s != null && !s.columns.isEmpty()) throw new IllegalStateException("the section '" + key + "' is Prism's alert table");
         if (s == null) {
             s = new SectionImpl(key, label == null ? key : label);
+            sections.put(key, s);
+            schemaDirty = true;
+        }
+        return s;
+    }
+
+    /**
+     * A section shown as a table of toggles with these columns (the alert routes). A section the
+     * plugin made itself under this key is refused.
+     */
+    synchronized Section grid(String key, String label, List<String> columns) {
+        check(key, "section key");
+        SectionImpl s = sections.get(key);
+        if (s != null && s.columns.isEmpty()) throw new IllegalStateException("the section '" + key + "' is used by the plugin itself");
+        if (s == null) {
+            s = new SectionImpl(key, label == null ? key : label);
+            s.columns = Collections.unmodifiableList(new ArrayList<>(columns));
             sections.put(key, s);
             schemaDirty = true;
         }
@@ -177,6 +195,7 @@ final class PluginSettings implements Settings {
                 s.put("key", sec.key);
                 s.put("label", sec.label);
                 s.put("description", sec.description);
+                if (!sec.columns.isEmpty()) s.put("columns", new ArrayList<Object>(sec.columns));
                 List<Object> items = new ArrayList<>();
                 for (SettingImpl<?> st : sec.items) items.add(st.schema());
                 s.put("settings", items);
@@ -198,6 +217,8 @@ final class PluginSettings implements Settings {
     private final class SectionImpl implements Section {
         final String key, label;
         volatile String description = "";
+        /** Set before the section is published (under the settings lock); empty unless it's a table. */
+        volatile List<String> columns = Collections.emptyList();
         final List<SettingImpl<?>> items = new CopyOnWriteArrayList<>();
 
         SectionImpl(String key, String label) {
@@ -208,6 +229,7 @@ final class PluginSettings implements Settings {
         @Override public String key() { return key; }
         @Override public String label() { return label; }
         @Override public String description() { return description; }
+        @Override public List<String> columns() { return columns; }
 
         @Override
         public Section describe(String text) {

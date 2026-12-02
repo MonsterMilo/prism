@@ -1,0 +1,25 @@
+package prism.api.alert;
+
+/**
+ * One alert being built. Every part is optional. Text may use {@code §} colour codes (party chat
+ * gets them stripped). Alerts about the same player share one card while it's showing.
+ */
+public interface Alert {
+    /** Who it's about: the card's title, and alerts about the same player join one card. */
+    Alert player(String name);
+
+    /** The line shown on the card and in chat. */
+    Alert text(String text);
+
+    /** The chat line instead of the usual "[Label] player text". */
+    Alert chat(String line);
+
+    /** The party chat message instead of the usual "player Label: text". Null sends none. */
+    Alert party(String message);
+
+    /** How long the card shows, in milliseconds (the player's setting by default). */
+    Alert duration(int millis);
+
+    /** Shows it on every route the player has on for this kind. */
+    void send();
+}

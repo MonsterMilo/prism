@@ -121,6 +121,10 @@ final class PluginManager {
     /** The HUD pieces service, before {@link #start}. */
     void hud(prism.core.menu.HudService h) { hud = h; }
 
+    private volatile AlertService alerts;
+
+    void alerts(AlertService a) { alerts = a; }
+
     /** Whether "Loaded X" and similar lines go to chat (a Prism setting). Errors always do. */
     void showMessages(java.util.function.BooleanSupplier s) { showMessages = s; }
 
@@ -709,6 +713,7 @@ final class PluginManager {
         private final CommandRegistry.Owned cmds;
         final PluginSettings settings;
         private final prism.core.menu.HudService.Owned hudPieces;
+        private final AlertService.Owned alertKinds;
 
         Context(PluginInfo info) {
             this.info = info;
@@ -719,6 +724,8 @@ final class PluginManager {
             this.settings = new PluginSettings(info, configDir, log);
             prism.core.menu.HudService h = hud;
             this.hudPieces = h == null ? null : h.owned(info.id(), log);
+            AlertService a = alerts;
+            this.alertKinds = a == null ? null : a.owned(info.id(), info.name(), settings);
         }
 
         @Override public PluginInfo info() { return info; }
@@ -737,6 +744,12 @@ final class PluginManager {
         }
 
         @Override
+        public prism.api.alert.Alerts alerts() {
+            if (alertKinds == null) throw new IllegalStateException("no alerts in this game");
+            return alertKinds;
+        }
+
+        @Override
         public Path dataFolder() {
             Path p = dataDir.resolve(info.id());
             try {
@@ -752,6 +765,7 @@ final class PluginManager {
             tasks.close();
             cmds.close();
             if (hudPieces != null) hudPieces.close();
+            if (alertKinds != null) alertKinds.close();
             settings.close();
         }
     }

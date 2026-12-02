@@ -365,6 +365,8 @@ pub struct SettingSchema {
 pub struct SectionSchema {
     pub label: String,
     pub description: String,
+    /// A table of toggles (alert routes): the column names, row by row; empty for a normal section.
+    pub columns: Vec<String>,
     pub settings: Vec<SettingSchema>,
 }
 
@@ -413,6 +415,7 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
         out.push(SectionSchema {
             label: str_of(sec, "label"),
             description: str_of(sec, "description"),
+            columns: strings(sec, "columns"),
             settings,
         });
     }

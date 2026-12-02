@@ -12,6 +12,13 @@ public interface Section {
     /** The line shown under the section title, "" if none. */
     default String description() { return ""; }
 
+    /**
+     * Column names when the section is shown as a table of toggles (alert routes), empty for a
+     * normal section. A table's toggles come row by row, one per column, each labelled
+     * "Row: Column".
+     */
+    default java.util.List<String> columns() { return java.util.Collections.emptyList(); }
+
     /** Sets the line shown under the section title. Returns this section. */
     Section describe(String description);
 
