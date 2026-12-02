@@ -21,7 +21,8 @@ public interface Sources {
      * @param id    letters, digits, {@code -} or {@code _}
      * @param label its name on the page, e.g. "Urchin"
      * @param what  what it's used for, one short line
-     * @param host  e.g. {@code "api.example.com"}
+     * @param host  e.g. {@code "api.example.com"}, with {@code :port} if needed; {@code "http://"} in
+     *              front for an API without https (its key then travels unencrypted)
      */
     Source source(String id, String label, String what, String host);
 

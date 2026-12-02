@@ -24,5 +24,9 @@ processResources {
         into 'builtin'
         rename { 'stats.plugin' }
     }
+    from(project(':builtin-nicks').tasks.named('jar')) {
+        into 'builtin'
+        rename { 'nicks.plugin' }
+    }
 }
 assemble.dependsOn shadowJar

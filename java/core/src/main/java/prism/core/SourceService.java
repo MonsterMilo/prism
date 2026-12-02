@@ -131,7 +131,8 @@ final class SourceService {
         public Source source(String id, String label, String what, String host) {
             if (closed) throw new IllegalStateException("plugin is disabled");
             if (id == null || !id.matches(KEY)) throw new IllegalArgumentException("bad source id '" + id + "': use letters, digits, - or _");
-            if (host == null || !host.matches(HOST)) throw new IllegalArgumentException("bad host '" + host + "'");
+            String bare = host != null && host.toLowerCase(Locale.ROOT).startsWith("http://") ? host.substring(7) : host;
+            if (bare == null || !bare.matches(HOST)) throw new IllegalArgumentException("bad host '" + host + "'");
             synchronized (SourceService.this) {
                 Def d = defs.get(id);
                 if (d == null) {
@@ -271,8 +272,10 @@ final class SourceService {
             String why = hypixelBlocked();
             if (why != null) return Answer.refused(why);
         }
-        String host = STAND_IN.getOrDefault(d.host, d.host);
-        String url = (PLAIN_HTTP.contains(host) ? "http://" : "https://") + host + path;
+        boolean plain = d.host.startsWith("http://");   // an API with no https: the key goes unencrypted
+        String bare = plain ? d.host.substring(7) : d.host;
+        String host = STAND_IN.getOrDefault(bare, bare);
+        String url = (plain || PLAIN_HTTP.contains(host) ? "http://" : "https://") + host + path;
         String header = null;
         if (key != null) {
             if (d.where.startsWith("?")) {

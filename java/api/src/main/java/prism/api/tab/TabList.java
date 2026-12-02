@@ -18,6 +18,13 @@ public interface TabList {
     TabColumn column(String id, String heading);
 
     /**
+     * Text shown right after a player's name in the tab list ({@code §} colours, e.g.
+     * {@code " §c[NICK]"}); null or "" takes it away. Labels from several plugins show in the
+     * order they were first set.
+     */
+    void label(UUID player, String text);
+
+    /**
      * Sorts players within each team, highest score first; NaN keeps a player in the server's
      * order, below the scored ones. {@code null} goes back to the server's order. When two
      * plugins sort, the last one to call this wins; when it stops, the one before sorts again.

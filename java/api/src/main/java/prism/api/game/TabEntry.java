@@ -18,4 +18,10 @@ public interface TabEntry {
 
     /** Their scoreboard team, or null. */
     Team team();
+
+    /**
+     * Their skin as the server sent it: the base64 {@code textures} property of their profile
+     * (JSON with {@code profileName} and {@code textures.SKIN.url}), or null if none.
+     */
+    default String textures() { return null; }
 }

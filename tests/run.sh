@@ -15,6 +15,8 @@ flag() { printf '%s\n' "$2" > "$W/net/$1.tmp"; mv "$W/net/$1.tmp" "$W/net/$1"; f
 hit() { awk '/menu layout$/{b=""; on=1; next} /^menu layout end/{last=b; on=0; next} on{b=b $0 "\n"} END{printf "%s", last}' "$W/home/logs/prism.log" \
     | awk -v id="$1" '{k=$1; for (i=2; i<=NF-4; i++) k=k " " $i} k==id{printf "%d %d\n", $(NF-3)+$(NF-1)/2, $(NF-2)+$NF/2; f=1; exit} END{exit !f}'; }
 click_on() { local xy=""; sleep 0.3; for _ in $(seq 1 50); do xy=$(hit "$1") && break; sleep 0.1; done; [ -n "$xy" ] || fail "no '$1' in the menu"; flag click "$xy"; }
+# scrolls the menu body until an id is in view
+seek() { local y; sleep 0.3; for _ in $(seq 1 20); do y=$(hit "$1" | awk '{print $2}' || true); [ -n "$y" ] && [ "$y" -le 185 ] && return 0; flag mouse "200 120"; flag wheel -120; sleep 0.3; done; fail "can't scroll to '$1'"; }
 screen_is() { for _ in $(seq 1 50); do grep "GAME SCREEN" "$W/out.txt" | tail -1 | grep -q "GAME SCREEN $1$" && return 0; sleep 0.1; done; fail "screen should be $1"; }
 wait_for() { for _ in $(seq 1 100); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 0.1; done; fail "timed out waiting for '$2' in $(basename "$1")"; }
 
@@ -80,6 +82,15 @@ class H(http.server.BaseHTTPRequestHandler):
                 '{"uuid":"000000000000400080000000000000fd","expHistory":{"a":1200,"b":300}},{"uuid":"000000000000400080000000000000fc","expHistory":{"a":50}}]}}'
         elif u.path == "/users/profiles/minecraft/k3j9x0q2m1": code, body = 200, '{"id":"000000000000400080000000000000fd","name":"k3j9x0q2m1"}'
         elif u.path.startswith("/users/profiles/minecraft/"): code, body = 204, ""
+        elif u.path == "/nick" and key != "denkey": code, body = 401, '{"error":"Invalid API key"}'
+        elif u.path == "/nick" and q.get("nick", [""])[0] == "DbNick":
+            code, body = 200, '{"success":true,"count":1,"nicks":[{"id":1,"nick":"DbNick","username":"DbGuy","updated":1735689600000}]}'
+        elif u.path == "/nick": code, body = 200, '{"success":true,"count":0,"nicks":[]}'
+        elif u.path.startswith("/api/v2/resources/lookup/") and key != "aurkey": code, body = 200, '{"success":false,"cause":"Invalid key"}'
+        elif u.path == "/api/v2/resources/lookup/finals" and q.get("value", [""])[0] == "4210":
+            code, body = 200, '{"success":true,"data":[{"name":"NumGuy","distance":0},{"name":"Other","distance":-3},{"name":"Far","distance":5}]}'
+        elif u.path == "/api/v2/resources/lookup/beds" and q.get("value", [""])[0] == "812":
+            code, body = 200, '{"success":true,"data":[{"name":"NumGuy","distance":0},{"name":"Third","distance":0}]}'
 
         else: code, body = 404, "no"
         self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body.encode())
@@ -89,7 +100,7 @@ PY
 API=$!
 trap 's=$?; kill $SITE $API 2>/dev/null || true; (exit $s); cleanup' EXIT
 
-mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -267,7 +278,7 @@ wait_for "$O" "§d\[Prism\] §fEnabled HookTest"
 wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
 say "/prism plugins"
 wait_for "$O" "Plugins (2): §aExample"
-grep -q "Built in: §aStats$" "$O" || fail "/prism list didn't show the built-in Stats on its own line"
+grep -q "Built in: §aStats§f, §aNicks$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks) on their own line"
 echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"
 
 # in-game menu
@@ -294,7 +305,9 @@ click_on "prism/menu.layout#Drawer"   # the drawer layout: pages as rows, settin
 wait_for "$C/prism.settings.json" '"menu.layout": "Drawer"'
 click_on "page:hooktest"
 for _ in $(seq 1 50); do hit "hooktest/general.flag" > /dev/null && break; sleep 0.1; done
-flag mouse "320 150"; sleep 0.3; flag wheel -120; flag mouse "200 120"   # the drawer is short on this small screen: scroll the settings into view
+flag mouse "320 150"; sleep 0.3   # the drawer is short on this small screen: scroll the settings into view
+for _ in $(seq 1 8); do FY=$(hit "hooktest/general.flag" | awk '{print $2}' || true); [ -n "$FY" ] && [ "$FY" -le 205 ] && break; flag wheel -120; sleep 0.3; done
+flag mouse "200 120"
 click_on "hooktest/general.flag"
 wait_for "$L" "setting general.flag = true"
 click_on "drawer:catalog"   # Get plugins in the footer
@@ -305,8 +318,11 @@ click_on "page:prism"   # opens Prism's settings (and closes HookTest's)
 click_on "prism/chat.pluginMessages"
 wait_for "$C/prism.settings.json" '"chat.pluginMessages": false'
 sed -i 's/"menu.layout": "Drawer"/"menu.layout": "Sidebar"/' "$C/prism.settings.json"   # the app switches it back
+for _ in $(seq 1 50); do hit "page:prism" >/dev/null && break; sleep 0.1; done
+flag mouse "90 150"; flag wheel -120; flag mouse "200 120"   # the page list scrolls on this small screen
 for _ in $(seq 1 50); do hit "page:catalog" >/dev/null && break; sleep 0.1; done   # only the sidebar lists it
 hit "page:catalog" >/dev/null || fail "the layout didn't switch back to the sidebar"
+flag mouse "90 150"; flag wheel 360; flag mouse "200 120"   # and back to the top
 flag key 1   # Esc
 screen_is null
 flag bind 157   # the menu key (right ctrl) while playing
@@ -393,6 +409,7 @@ wait_for "$L" "src 200 data x=1 key=good  on "
 say "/prism menu"
 screen_is prism.core.menu.PrismScreen
 click_on "page:prism.sources"
+seek "prism.sources/local.key"
 click_on "prism.sources/local.on"
 wait_for "$C/prism.sources.json" '"off": \["local"\]'
 say "/src"
@@ -486,6 +503,7 @@ hit "search:clear" >/dev/null && fail "Esc didn't clear the search"
 screen_is prism.core.menu.PrismScreen
 flag chars "local"   # typing with nothing focused starts a search; sources are found too
 click_on "result:prism.sources:local"
+seek "prism.sources/local.key"
 click_on "prism.sources/local.on"   # opened Sources and keys
 wait_for "$C/prism.sources.json" '"off": \["local"\]'
 click_on "prism.sources/local.on"
@@ -608,6 +626,38 @@ flag location "lobby6 SKYWARS lobby6 LOBBY -"
 wait_for "$L" "location .*lobby6"
 grep -q "menu drawing failed" "$L" && fail "menu errors in the log"
 echo "ok  tab editor: drag, take out, add (Guild asks first), folded Duels/SkyWars; guild and level cells; SkyWars columns"
+
+# built-in Nicks: nicks (version 1 UUIDs) labelled in tab and above names; named by skin, the Denicker API and numbers (Aurora)
+grep -q "enabled Nicks " "$L" || fail "built-in Nicks not enabled"
+printf '{"keys": {"hypixel": "plain:%s", "denicker": "plain:%s", "aurora": "plain:%s"}}\n' "$(printf hypkey | base64)" "$(printf denkey | base64)" "$(printf aurkey | base64)" > "$C/prism.sources.json"
+sleep 1
+skin() { printf '{"profileName":"%s","textures":{"SKIN":{"url":"http://textures.minecraft.net/texture/%s"}}}' "$1" "$2" | base64 -w0; }
+NICKSKIN=$(head -1 "$ROOT/java/builtins/nicks/src/main/resources/nick-skins.txt")
+flag tabadd "$(printf '%s\n' "00000000-0000-1000-8000-0000000000a1 SkinNick $(skin RealGuy 0a1b2c3d4e5f)" \
+    "00000000-0000-1000-8000-0000000000a2 DbNick $(skin SomeoneElse "$NICKSKIN")" "00000000-0000-1000-8000-0000000000a3 NumNick -")"
+wait_for "$O" "§fSkinNick §7is §6RealGuy §8(skin)"
+wait_for "$O" "§fDbNick §7is §6DbGuy §8(Denicker)"
+for _ in $(seq 1 30); do tabkey; tabframe | grep -q "§c(DbGuy)" && break; sleep 0.2; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT SkinNick§r §c(RealGuy) at" || fail "no skin name in tab: $F"
+echo "$F" | grep -q "GAME TEXT DbNick§r §c(DbGuy) at" || fail "no Denicker name in tab: $F"
+echo "$F" | grep -q "GAME TEXT NumNick§r §c\[NICK\] at" || fail "no [NICK] in tab: $F"
+for _ in $(seq 1 60); do grep -q "card shown: NumNick \[Nick is nicked\]" "$L" && break; sleep 0.3; done
+grep -q "card shown: NumNick \[Nick is nicked\]" "$L" || fail "no alert for a nick nobody named"
+# numbers: a final and a bed line; only NumGuy is in both (Far is too far off)
+flag system "Tester was NumNick's final #4,210. FINAL KILL!"
+sleep 1
+grep -q "NumGuy" "$O" && fail "named from one number"
+flag system "BED DESTRUCTION > Red Bed was bed #812 destroyed by NumNick!"
+for _ in $(seq 1 30); do tabkey; tabframe | grep -q "§c(NumGuy)" && break; sleep 0.2; done
+tabframe | grep -q "GAME TEXT NumNick§r §c(NumGuy) at" || fail "numbers didn't name NumNick"
+wait_for "$O" "§fNumNick §7is §6NumGuy §8(numbers)"
+flag labels 1
+for _ in $(seq 1 30); do grep -q "GAME LABEL §c(RealGuy)" "$O" && break; sleep 0.2; done
+grep -q "GAME LABEL §c(RealGuy)" "$O" || fail "no label above a nick's name"
+grep -q "denkey\|aurkey" "$L" && fail "a key reached the log"
+grep -q '"key": "general.skins"' "$C/nicks.schema.json" || fail "no Nicks settings in the schema"
+echo "ok  nicks: [NICK] and real names in tab and above names, from skins, the Denicker API and kill/bed numbers"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"

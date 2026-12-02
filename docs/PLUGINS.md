@@ -225,6 +225,8 @@ ctx.sources().hypixel().get("/v2/player?uuid=" + uuid);   // Prism's Hypixel sou
 - Callbacks run on a Prism web thread (or yours): hop to the client thread (`scheduler().runOnClientThread`) before touching the game.
 - A source that's off, has no key, or is rate limited answers at once with status 0 and `error()`.
 - Every plugin naming the same id shares one source and one key; the host can't change.
+- The host can carry a port (`"api.example.com:8080"`). An API without https takes `"http://"` in front;
+  its key then travels unencrypted, so use it only when the API offers nothing else.
 - Hypixel: Prism tracks its rate limit for all plugins together. Cache answers, ask only about players in
   your game, and never ship a key in your plugin (Hypixel's rules).
 
@@ -234,7 +236,7 @@ On the client thread, each call returns a snapshot:
 
 - `ctx.game().player()`: you (position, health, food, inventory, armour, held item, team, game mode), or null outside a world.
 - `ctx.game().world()`: players and other entities nearby, and `blockAt(x, y, z)`.
-- `ctx.game().tabList()`: in the order it's shown, with teams and ping.
+- `ctx.game().tabList()`: in the order it's shown, with teams, ping and skin (`textures()`, the base64 skin data).
 - `ctx.game().sidebar()`: the scoreboard's title and lines.
 - `player.npc()` tells real players from a server's NPCs and bots.
 - `Text.plain(s)` removes `§` colour codes.
@@ -259,6 +261,7 @@ game does, and only while a column has something in it.
 TabColumn fkdr = ctx.tab().column("fkdr", "FKDR");
 fkdr.set(uuid, "§a3.21");                        // one cell; null or "" empties it
 ctx.tab().sortBy(id -> score(id));                // higher first within each team; NaN keeps the game's order
+ctx.tab().label(uuid, " §c[NICK]");               // text right after their name; null takes it away
 ```
 
 - Cells and headings take `§` colours. Clear a column with `clear()` when the game changes.

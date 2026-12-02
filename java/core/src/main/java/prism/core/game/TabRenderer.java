@@ -28,6 +28,12 @@ public final class TabRenderer {
 
         /** Sort score within a team, higher first; NaN keeps the server's order. */
         double score(UUID player);
+
+        /** Text after a player's name, or null. */
+        String label(UUID player);
+
+        /** Whether any player has a label. */
+        boolean labelled();
     }
 
     private static final int GAP = 6, ROW = 9;
@@ -50,7 +56,7 @@ public final class TabRenderer {
     public boolean render(Object overlay, int width, Object scoreboard, Object objective, Model model) {
         if (failed) return false;
         List<String> heads = model.headings();
-        if (heads.isEmpty()) return false;
+        if (heads.isEmpty() && !model.labelled()) return false;
         try {
             draw(overlay, width, scoreboard, objective, model, heads);
             return true;
@@ -96,6 +102,8 @@ public final class TabRenderer {
             String name = (String) profileName.invoke(profile);
             UUID id = (UUID) profileId.invoke(profile);
             String shown = (String) m.call("GuiPlayerTabOverlay#getPlayerName", overlay, info);
+            String label = id == null ? null : model.label(id);
+            if (label != null) shown = shown + "§r" + label;
             Object team = m.call("NetworkPlayerInfo#getPlayerTeam", info);
             String teamName = team == null ? "" : (String) m.call("ScorePlayerTeam#getRegisteredName", team);
             boolean spectator = gameTypeId(info) == 3;
@@ -151,8 +159,9 @@ public final class TabRenderer {
             }
             y++;
         }
-        // one more row on top for the headings
-        rect(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + (perCol + 1) * ROW, Integer.MIN_VALUE);
+        // one more row on top for the headings (none when only labels changed the tab)
+        int headRows = cols > 0 ? 1 : 0;
+        rect(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + (perCol + headRows) * ROW, Integer.MIN_VALUE);
         for (int g = 0; g < gridCols; g++) {
             int x = left + g * (cellW + 5) + (faces ? 9 : 0) + nameW + GAP;
             for (int c = 0; c < cols; c++) {
@@ -161,7 +170,7 @@ public final class TabRenderer {
                 x += colW[c] + GAP;
             }
         }
-        int top = y + ROW;
+        int top = y + headRows * ROW;
         for (int i = 0; i < perCol * gridCols; i++) {
             int g = i / perCol, inCol = i % perCol;
             int x = left + g * cellW + g * 5;
