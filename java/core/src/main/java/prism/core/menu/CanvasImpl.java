@@ -30,9 +30,13 @@ final class CanvasImpl implements Canvas {
 
     private float Y(float y) { return oy + y * s; }
 
+    /** Tests: when set, every text drawn is added here. */
+    StringBuilder record;
+
     @Override
     public float text(String text, float x, float y, float size, int color, boolean bold) {
         if (text == null || text.isEmpty() || size <= 0) return 0;
+        if (record != null) record.append(record.length() == 0 ? "" : " | ").append(text);
         return Text.draw(theme.light ? readable(text) : text, X(x), Y(y), size * s, color, bold) / s;
     }
 

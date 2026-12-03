@@ -352,7 +352,11 @@ public class Minecraft {
 
     public static Minecraft getMinecraft() { return theMinecraft; }
 
-    public void runTick() { ticks++; }
+    public void runTick() {
+        ticks++;
+        if (thePlayer != null) for (net.minecraft.potion.PotionEffect e : thePlayer.effects.values())   // effects run out
+            if (--e.duration <= 0) thePlayer.effects.remove(e.getPotionID());
+    }
 
     /** Like the real game: runs right away when called on the client thread, else queues it. */
     public Object addScheduledTask(Runnable r) {
@@ -384,6 +388,48 @@ public class Minecraft {
             if (labels != 0) System.out.println("GAME LABELS end");
             labels = 0;
             theMinecraft.ingameGUI.renderGameOverlay(0.5f);
+            String eff = readFlag("effect");   // a potion effect on you: "id ticks amplifier"
+            if (eff != null && theMinecraft.thePlayer != null) {
+                String[] f = eff.trim().split(" ");
+                theMinecraft.thePlayer.effects.put(Integer.parseInt(f[0]), new net.minecraft.potion.PotionEffect(Integer.parseInt(f[0]),
+                        Integer.parseInt(f[1]), Integer.parseInt(f[2])));
+            }
+            String stand = readFlag("stand");   // hologram lines: "x y z text" per line (an invisible armour stand each)
+            if (stand != null && theMinecraft.theWorld != null) {
+                for (String line : stand.split("\n")) {
+                    String[] f = line.trim().split(" ", 4);
+                    if (f.length < 4) continue;
+                    net.minecraft.entity.item.EntityArmorStand h = new net.minecraft.entity.item.EntityArmorStand(f[3]);
+                    h.posX = Double.parseDouble(f[0]); h.posY = Double.parseDouble(f[1]); h.posZ = Double.parseDouble(f[2]);
+                    theMinecraft.theWorld.loadedEntityList.add(h);
+                }
+            }
+            if (flag("shop") && theMinecraft.thePlayer != null) {   // Bed Wars' Item Shop: a chest menu with priced items
+                final net.minecraft.entity.player.InventoryPlayer pi = theMinecraft.thePlayer.inventory;
+                net.minecraft.inventory.IInventory mine = new net.minecraft.inventory.IInventory() {
+                    public net.minecraft.item.ItemStack getStackInSlot(int i) { return pi.mainInventory[i]; }
+                    public net.minecraft.util.IChatComponent getDisplayName() { return new net.minecraft.util.ChatComponentText("Inventory"); }
+                };
+                net.minecraft.inventory.InventoryBasic shop = new net.minecraft.inventory.InventoryBasic("Item Shop", 27);
+                String[][] items = {{"wool", "§7Cost: §f4 Iron", "§eClick to purchase!"}, {"diamond_sword", "§7Cost: §26 Emeralds", "§cYou don't have enough Emeralds!"},
+                        {"iron_boots", "§aUNLOCKED"}, {"golden_apple", "§7Cost: §63 Gold"}, {"stone_sword", "§7Cost: §f10 Iron"}};
+                for (int i = 0; i < items.length; i++) {
+                    net.minecraft.nbt.NBTTagList lore = new net.minecraft.nbt.NBTTagList();
+                    for (int j = 1; j < items[i].length; j++) lore.add(items[i][j]);
+                    shop.items[10 + i] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item(items[i][0]), 1, 0)
+                            .withTag(new net.minecraft.nbt.NBTTagCompound().set("display", new net.minecraft.nbt.NBTTagCompound().set("Lore", lore)));
+                }
+                theMinecraft.displayGuiScreen(new net.minecraft.client.gui.inventory.GuiChest(mine, shop, 3));
+            }
+            String click = readFlag("menuclick");   // a left click on a menu slot
+            if (click != null && theMinecraft.currentScreen instanceof net.minecraft.client.gui.inventory.GuiContainer)
+                ((net.minecraft.client.gui.inventory.GuiContainer) theMinecraft.currentScreen).testSlotClick(Integer.parseInt(click.trim()), 0, 0);
+            String mode = readFlag("gamemode");   // a tab entry's game mode: "name SPECTATOR|SURVIVAL"
+            if (mode != null && theMinecraft.netHandler != null) {
+                String[] f = mode.trim().split(" ");
+                for (net.minecraft.client.network.NetworkPlayerInfo i : theMinecraft.netHandler.playerInfoMap.values())
+                    if (i.getGameProfile().getName().equals(f[0])) i.type = net.minecraft.world.WorldSettings.GameType.valueOf(f[1]);
+            }
             String add = readFlag("tabadd");   // players joining: "uuid name textures" per line ("-" for no skin), in the world too
             if (add != null && theMinecraft.theWorld != null) {
                 for (String line : add.split("\n")) {

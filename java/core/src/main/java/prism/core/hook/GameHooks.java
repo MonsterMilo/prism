@@ -43,6 +43,12 @@ public final class GameHooks {
 
         /** The world (entities, labels) is drawn; the hand is next. */
         void worldDrawn(float partialTicks);
+
+        /** A menu's slots are drawn (inside the menu's own coordinates); its labels and tooltip come next. */
+        default void menuDrawn(Object screen) {}
+
+        /** A menu slot was clicked: args are {screen, slot, button, mode}; button and mode may be replaced. True cancels. */
+        default boolean menuClicked(Object[] args) { return false; }
     }
 
     public static void register(Hooks hooks, Target t) {
@@ -131,6 +137,16 @@ public final class GameHooks {
                     t.label(args[0], args[1], (String) args[2], (Double) args[3], (Double) args[4], (Double) args[5], (Integer) args[6]);
                     return false;
                 }));
+
+        // chest menus: marks over their slots (before the menu's labels and tooltip), and their clicks
+        hooks.add(Hook.beforeCall("menu-draw", "net/minecraft/client/gui/inventory/GuiContainer", "drawScreen", "func_73863_a", "(IIF)V",
+                "net/minecraft/client/gui/inventory/GuiContainer", "drawGuiContainerForegroundLayer", "func_146979_b", "(II)V",
+                new int[] {0}, args -> {
+                    t.menuDrawn(args[0]);
+                    return false;
+                }).optional());
+        hooks.add(Hook.head("menu-click", "net/minecraft/client/gui/inventory/GuiContainer", "handleMouseClick", "func_146984_a",
+                "(Lnet/minecraft/inventory/Slot;III)V", new int[] {0, 2, 3, 4}, true, t::menuClicked).writeBack(2, 3).optional());
 
         // everything the player sends as chat or a server command (after Forge's client commands)
         hooks.add(Hook.head("chat-send", "net/minecraft/client/entity/EntityPlayerSP", "sendChatMessage", "func_71165_d",

@@ -36,6 +36,8 @@ final class Vanilla {
         m.put("func_146274_d", "k");
         m.put("func_146281_b", "m");
         m.put("func_146286_b", "b");
+        m.put("func_146979_b", "b");
+        m.put("func_146984_a", "a");
         m.put("func_147108_a", "a");
         m.put("func_147118_V", "W");
         m.put("func_147251_a", "a");
@@ -49,6 +51,8 @@ final class Vanilla {
         m.put("func_175180_a", "a");
         m.put("func_175249_a", "a");
         m.put("func_175281_b", "b");
+        m.put("func_179097_i", "i");
+        m.put("func_179126_j", "j");
         m.put("func_71165_d", "e");
         m.put("func_71407_l", "s");
         m.put("func_73734_a", "a");
@@ -61,6 +65,7 @@ final class Vanilla {
         m.put("func_78256_a", "a");
         m.put("func_78326_a", "a");
         m.put("func_78328_b", "b");
+        m.put("func_78474_d", "c");
         m.put("func_78476_b", "b");
         return m;
     }
@@ -77,11 +82,15 @@ final class Vanilla {
         m.put("net.minecraft.client.gui.GuiPlayerTabOverlay", "awh");
         m.put("net.minecraft.client.gui.GuiScreen", "axu");
         m.put("net.minecraft.client.gui.ScaledResolution", "avr");
+        m.put("net.minecraft.client.gui.inventory.GuiContainer", "ayl");
         m.put("net.minecraft.client.network.NetHandlerPlayClient", "bcy");
         m.put("net.minecraft.client.renderer.EntityRenderer", "bfk");
+        m.put("net.minecraft.client.renderer.GlStateManager", "bfl");
         m.put("net.minecraft.client.renderer.entity.Render", "biv");
         m.put("net.minecraft.client.settings.KeyBinding", "avb");
         m.put("net.minecraft.entity.Entity", "pk");
+        m.put("net.minecraft.event.HoverEvent", "ew");
+        m.put("net.minecraft.inventory.Slot", "yg");
         m.put("net.minecraft.network.EnumConnectionState", "el");
         m.put("net.minecraft.network.EnumPacketDirection", "fg");
         m.put("net.minecraft.network.NetworkManager", "ek");
@@ -93,6 +102,7 @@ final class Vanilla {
         m.put("net.minecraft.scoreboard.ScoreObjective", "auk");
         m.put("net.minecraft.scoreboard.Scoreboard", "auo");
         m.put("net.minecraft.util.ChatComponentText", "fa");
+        m.put("net.minecraft.util.ChatStyle", "ez");
         m.put("net.minecraft.util.IChatComponent", "eu");
         m.put("net.minecraft.util.ResourceLocation", "jy");
         return m;

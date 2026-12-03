@@ -70,7 +70,8 @@ final class Patcher {
             int slot = h.argLocals[i];
             if (!isStatic && slot == 0) return "can't write back 'this'";
             int sort = typeOfSlot(Type.getArgumentTypes(m.desc), isStatic, slot).getSort();
-            if (sort != Type.OBJECT && sort != Type.ARRAY) return "write back only works for object parameters";
+            if (sort != Type.OBJECT && sort != Type.ARRAY && sort != Type.INT && sort != Type.BOOLEAN)
+                return "write back only works for object, int and boolean parameters";
         }
         return null;
     }
@@ -156,8 +157,19 @@ final class Patcher {
             l.add(new VarInsnNode(Opcodes.ALOAD, arrayLocal));
             l.add(new IntInsnNode(Opcodes.BIPUSH, i));
             l.add(new InsnNode(Opcodes.AALOAD));
-            l.add(new TypeInsnNode(Opcodes.CHECKCAST, typeOfSlot(params, isStatic, slot).getInternalName()));
-            l.add(new VarInsnNode(Opcodes.ASTORE, slot));
+            Type t = typeOfSlot(params, isStatic, slot);
+            if (t.getSort() == Type.INT) {
+                l.add(new TypeInsnNode(Opcodes.CHECKCAST, "java/lang/Integer"));
+                l.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/Integer", "intValue", "()I", false));
+                l.add(new VarInsnNode(Opcodes.ISTORE, slot));
+            } else if (t.getSort() == Type.BOOLEAN) {
+                l.add(new TypeInsnNode(Opcodes.CHECKCAST, "java/lang/Boolean"));
+                l.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/Boolean", "booleanValue", "()Z", false));
+                l.add(new VarInsnNode(Opcodes.ISTORE, slot));
+            } else {
+                l.add(new TypeInsnNode(Opcodes.CHECKCAST, t.getInternalName()));
+                l.add(new VarInsnNode(Opcodes.ASTORE, slot));
+            }
         }
         if (!h.cancelable) {
             l.add(new InsnNode(Opcodes.POP));

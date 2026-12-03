@@ -140,6 +140,8 @@ public final class HudService {
 
     // ------------------------------------------------------------------ pieces
 
+    private static final boolean DEBUG_TEXT = Boolean.getBoolean("prism.menu.debug");
+
     final class Element implements HudElement {
         final String key, owner, id, label;
         final Place defaults;
@@ -196,15 +198,27 @@ public final class HudService {
             }
         }
 
+        /** Tests: the piece's text, logged when it changes ({@code -Dprism.menu.debug=true}). */
+        private String shownText = "";
+
         /** Draws it with its top left at (x, y). */
         void draw(float x, float y, float fade, boolean example) {
             canvas.place(x, y, place(this).scale, fade, Theme.named(theme.get()));
+            if (DEBUG_TEXT) canvas.record = new StringBuilder();
             try {
                 piece.draw(canvas, example);
             } catch (Throwable t) {
                 failed("drawing", t);
             } finally {
                 canvas.done();
+                if (DEBUG_TEXT && canvas.record != null) {
+                    String text = canvas.record.toString();
+                    canvas.record = null;
+                    if (!text.equals(shownText) && !example) {
+                        shownText = text;
+                        pieceLog.info("hud " + label + ": " + text);
+                    }
+                }
             }
         }
     }

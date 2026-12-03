@@ -92,6 +92,8 @@ The game is single-threaded: its state may only be touched on the **client threa
 | `PacketReceiveEvent`, `PacketSendEvent` | any packet | network thread; cancel or `replace(...)`; `name()` is the MCP name (`S02PacketChat`) |
 | `ConnectEvent`, `DisconnectEvent` | joining or leaving a server | network thread |
 | `TitleEvent` | a title or subtitle in the middle of the screen ("VICTORY!") | `kind()`, `text()` without colours, `formatted()` |
+| `ContainerDrawEvent` | a chest-like menu (a server's shop) is drawn, its items on screen | `container()`, `tint(slot, color)` to mark a slot |
+| `ContainerClickEvent` | you click a slot of a chest-like menu (cancellable) | `container()`, `slot()`, `button()`, `mode()`, `middleClick()` |
 | `prism.api.nicks.NickNamedEvent` | the built-in Nicks plugin finds who a nick is | `nick()` (their tab UUID), `account()`, `nickName()`, `realName()` |
 | `PluginEnableEvent`, `PluginDisableEvent` | another plugin loads or unloads | |
 | `ShutdownEvent` | Prism is stopping | |
@@ -245,6 +247,8 @@ On the client thread, each call returns a snapshot:
 - `ctx.game().world()`: players and other entities nearby, and `blockAt(x, y, z)`.
 - `ctx.game().tabList()`: in the order it's shown, with teams, ping and skin (`textures()`, the base64 skin data).
 - `ctx.game().sidebar()`: the scoreboard's title and lines.
+- `ctx.game().player().effects()`: your potion effects (`id()` like `"speed"`, `amplifier()`, `seconds()` left).
+- `ctx.game().container()`: the chest-like menu that's open (`title()`, `size()`, `item(slot)` with name and lore), or null.
 - `player.npc()` tells real players from a server's NPCs and bots.
 - `Text.plain(s)` removes `§` colour codes.
 

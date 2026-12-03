@@ -3,6 +3,15 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.32.0
+- New built-in category, Helpers, for your Bed Wars games (all read from what the server shows)
+- Game timers piece: next diamond and emerald with their tier, when beds go, Sudden Death and the game end
+- Status strip above your hotbar: your team's traps in order, team upgrades, effect timers (Speed, Jump Boost, Invisibility, Mining Fatigue, Magic Milk) and teammates respawning, out or disconnected
+- Alerts when a teammate gets a final kill or breaks a bed, and a sound 5s before an effect runs out
+- Shop helper: dims what you can't afford, marks what you have, and left clicks become middle clicks so items never land on your cursor
+- Blacklist Tags: the sniper score only counts disconnects above 3% of a player's final deaths, so normal lag no longer adds points
+- Plugin API: `LocalPlayer.effects()`, `game().container()`, ContainerDrawEvent (tint slots) and ContainerClickEvent (cancel or change clicks)
+
 ## 0.31.0
 - Stats: monthly tab columns (FKDR, WLR, finals, wins, beds, games over the last 28 days), from your Aurora key (10 players per lookup) or Urchin key
 - Stats: add the keys in Stats > Monthly stats; the columns ask before they're added
