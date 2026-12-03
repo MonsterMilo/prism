@@ -50,6 +50,8 @@ final class AlertService {
     private final Supplier<String> style;
     private final Supplier<Integer> onScreen, seconds;
     private final BiConsumer<String, String> chat;
+    /** A player's name in their colour (Game.name). */
+    private volatile java.util.function.Function<String, String> name = n -> "§f" + n;
     private final Consumer<String> sendChat;
     private final Sounds sounds;
     private final Logger log;
@@ -195,7 +197,7 @@ final class AlertService {
         if (k.on(Route.CARD)) card(k.owner.owner, k, a.player, a.text, a.duration);
         if (k.on(Route.CHAT)) {
             String line = a.chatLine != null ? a.chatLine
-                    : chatCode(k.color) + "§l\u2726 §r" + (a.player != null ? "§f§l" + a.player + "§r " : "") + "§7" + a.text;
+                    : prism.api.chat.Style.TAG + (a.player != null ? names(a.player) + " " : "") + "§7" + a.text;
             chat.accept(line, a.hover);
         }
         if (k.on(Route.SOUND)) sound(k.sound, k.pitch);
@@ -254,10 +256,19 @@ final class AlertService {
         }
     }
 
+    void names(java.util.function.Function<String, String> name) { this.name = name; }
+
+    /** Each name of "Bob" or "Bob, Alice" in their colour. */
+    private String names(String players) {
+        StringBuilder sb = new StringBuilder();
+        for (String p : players.split(", ")) sb.append(sb.length() == 0 ? "" : "§7, ").append(name.apply(p));
+        return sb.toString();
+    }
+
     /** Shows a sample alert on every route but party chat (the Test button). */
     void test() {
         card("prism", null, "Technoblade", "Test alert", 0);
-        chat.accept("§d§l\u2726 §r§f§lTechnoblade§r §7Test alert", null);
+        chat.accept(prism.api.chat.Style.TAG + names("Technoblade") + " §7Test alert", null);
         sound("note.pling", 1f);
     }
 
@@ -510,26 +521,6 @@ final class AlertService {
     }
 
     // ------------------------------------------------------------------ text
-
-    private static final int[] CODES = {
-        0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
-        0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
-    };
-
-    /** The chat colour code nearest to {@code argb} (chat has only 16 colours). */
-    static String chatCode(int argb) {
-        int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255, best = 15;
-        long bestD = Long.MAX_VALUE;
-        for (int i = 1; i < CODES.length; i++) {   // never black: it can't be read on chat's dark background
-            int cr = CODES[i] >> 16 & 255, cg = CODES[i] >> 8 & 255, cb = CODES[i] & 255;
-            long d = (long) (r - cr) * (r - cr) * 3 + (long) (g - cg) * (g - cg) * 4 + (long) (b - cb) * (b - cb) * 2;
-            if (d < bestD) {
-                bestD = d;
-                best = i;
-            }
-        }
-        return "§" + "0123456789abcdef".charAt(best);
-    }
 
     static String strip(String s) { return s.replaceAll("§.", ""); }
 

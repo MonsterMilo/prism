@@ -29,7 +29,7 @@ final class Lookup {
         this.ctx = stats.ctx();
         ctx.commands().register(prism.api.command.Command.builder("player").description("A player's, your party's or a guild's stats")
                 .usage("<name> | party | guild [name]").executes(call -> {
-                    if (call.args().isEmpty()) throw new CommandException("Usage: /player <name>, /player party or /player guild [name]");
+                    if (call.args().isEmpty()) throw new CommandException("Usage: §e/player <name>§c, §e/player party §cor §e/player guild [name]");
                     if (!stats.hypixel().hasKey()) throw new CommandException("Add your Hypixel key in the Prism menu > Sources and keys first");
                     String first = call.arg(0);
                     if (first.equalsIgnoreCase("party")) party();

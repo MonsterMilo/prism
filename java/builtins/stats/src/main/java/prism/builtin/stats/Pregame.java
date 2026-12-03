@@ -8,6 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import prism.api.PluginContext;
+import prism.api.chat.Style;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.game.LocalPlayer;
 import prism.api.game.Sidebar;
@@ -47,17 +48,22 @@ final class Pregame {
                 .whenComplete((l, t) -> {
                     if (l == null && t == null) return;   // not an account: a nick, which Nicks says
                     String text = text(name, l, t != null);
-                    ctx.scheduler().runOnClientThread(() -> ctx.game().chat(text));
+                    ctx.scheduler().runOnClientThread(() -> ctx.game().say(text));
                 });
     }
 
     private String text(String name, StatsPlugin.Looked l, boolean broke) {
-        if (broke || (l != null && l.failed && l.player == null)) return "§d§l\u2726 §r§7" + name + " §8- couldn't get stats";
-        if (l.player == null) return "§d§l\u2726 §r§7" + name + " §8- never played";
+        String shown = stats.ctx().game().name(name);
+        if (broke || (l != null && l.failed && l.player == null)) return shown + Style.DASH + "couldn't get stats";
+        if (l.player == null) return shown + Style.DASH + "never played";
         boolean colour = stats.coloured();
         Bedwars b = Bedwars.from(l.player, stats.modePrefix());
-        StringBuilder out = new StringBuilder("§d§l\u2726 §r").append(Stat.STARS.cell(b, colour)).append(" §f").append(name);
-        for (Stat s : SHOWN) out.append(" §7").append(s.heading).append(' ').append(s.cell(b, colour));
+        StringBuilder out = new StringBuilder().append(Stat.STARS.cell(b, colour)).append(' ').append(shown).append(" §8-");
+        for (Stat s : SHOWN) {   // each label in its value's colour
+            String cell = s.cell(b, colour);
+            String code = cell.length() > 1 && cell.charAt(0) == '\u00a7' ? cell.substring(0, 2) : "§f";
+            out.append(' ').append(code).append(s.heading).append(": ").append(cell);
+        }
         return out.toString();
     }
 

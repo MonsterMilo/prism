@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.35.0
+- One chat style for all of Prism: every line starts with [Prism], with "Prism" in a smooth aqua-blue-pink gradient
+- Grey sentences with colour only on names and values; player names always in their team colour
+- Lists (/check, /prism settings, help) get a title, a rule and rows
+- Plugins: `game().say(...)`, `game().name(player)` and `prism.api.chat.Style` give the same look
+
 ## 0.34.2
 - Disconnects at game start also lists anyone who left 5% or more of their games, even if they aren't otherwise risky
 

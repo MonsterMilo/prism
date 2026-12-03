@@ -207,3 +207,7 @@ M net/minecraft/client/renderer/GlStateManager pushMatrix
 M net/minecraft/client/renderer/GlStateManager popMatrix
 M net/minecraft/client/renderer/GlStateManager translate (FFF)V
 M net/minecraft/client/renderer/GlStateManager scale (FFF)V
+F net/minecraft/client/gui/FontRenderer locationFontTexture
+M net/minecraft/client/gui/FontRenderer getCharWidth
+M net/minecraft/client/gui/FontRenderer getUnicodeFlag
+M net/minecraft/client/renderer/GlStateManager enableTexture2D

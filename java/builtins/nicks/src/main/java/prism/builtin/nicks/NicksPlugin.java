@@ -14,6 +14,7 @@ import prism.api.Plugin;
 import prism.api.PluginContext;
 import prism.api.alert.AlertKind;
 import prism.api.alert.Route;
+import prism.api.chat.Style;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.ConnectEvent;
 import prism.api.event.LocationEvent;
@@ -103,7 +104,7 @@ public final class NicksPlugin implements Plugin {
             @Override public void renamed(String old, String now) { fromBlocks(old, now); }
 
             @Override public void several(List<String> old, List<String> now) {
-                named.alert().player(String.join(", ", old)).text("are §6" + String.join("§7, §6", now) + " §8(block list, can't tell which)")
+                named.alert().player(String.join(", ", old)).text("are §f" + String.join("§7, §f", now) + " §8(block list, can't tell which)")
                         .party("Blocked nicks " + String.join(", ", old) + " are " + String.join(", ", now)).send();
             }
         });
@@ -237,7 +238,7 @@ public final class NicksPlugin implements Plugin {
 
     private void name(Nick n, String real, String source, boolean guess) {
         if (guess) {
-            spotted.alert().player(n.name).text("is likely §6" + real + " §8(numbers)").party(null).send();
+            spotted.alert().player(n.name).text("is likely §f" + real + " §8(numbers)").party(null).send();
             return;
         }
         n.real = real;
@@ -246,7 +247,7 @@ public final class NicksPlugin implements Plugin {
         blockList.named(n.name, real);
         n.told = true;
         relabel();
-        named.alert().player(n.name).text("is §6" + real + " §8(" + source + ")").party(n.name + " is " + real).send();
+        named.alert().player(n.name).text("is §f" + real + Style.source(source)).party(n.name + " is " + real).send();
         announce(n);
         if (source.equals("skin") || source.equals("numbers")) submit(n.name, real, source);
     }
@@ -316,7 +317,7 @@ public final class NicksPlugin implements Plugin {
     private void fromBlocks(String old, String real) {
         Nick n = byName(old);
         if (n != null) name(n, real, "block list", false);
-        else named.alert().player(old).text("is §6" + real + " §8(block list)").party(old + " is " + real).send();
+        else named.alert().player(old).text("is §f" + real + Style.source("block list")).party(old + " is " + real).send();
     }
 
     // ------------------------------------------------------------------ numbers

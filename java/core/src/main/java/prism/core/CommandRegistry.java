@@ -10,6 +10,7 @@ import prism.api.Commands;
 import prism.api.Game;
 import prism.api.Logger;
 import prism.api.Subscription;
+import prism.api.chat.Style;
 import prism.api.command.Command;
 import prism.api.command.CommandCall;
 import prism.api.command.CommandException;
@@ -46,14 +47,17 @@ final class CommandRegistry {
 
     /** Lists every command in chat. */
     void help(CommandCall call) {
-        call.reply("Commands:");
-        for (Entry e : entries) {
+        call.reply("Commands");
+        game.say(Style.RULE);
+        List<Entry> list = new ArrayList<>(entries);
+        for (int i = 0; i < list.size(); i++) {
+            Entry e = list.get(i);
             Command c = e.command;
-            StringBuilder sb = new StringBuilder("§d").append(PREFIX).append(label(e));
-            if (!c.usage().isEmpty()) sb.append(" §8").append(c.usage());
-            if (!c.description().isEmpty()) sb.append(" §7- ").append(c.description());
-            if (!e.ownerId.equals("prism")) sb.append(" §8(").append(e.ownerName).append(")");
-            game.chat(sb.toString());
+            StringBuilder sb = new StringBuilder("§e").append(PREFIX).append(label(e));
+            if (!c.usage().isEmpty()) sb.append(" §6").append(c.usage());
+            if (!c.description().isEmpty()) sb.append(Style.DASH).append(c.description());
+            if (!e.ownerId.equals("prism")) sb.append(Style.source(e.ownerName));
+            game.say(Style.row(sb.toString(), i == list.size() - 1));
         }
     }
 
@@ -97,7 +101,7 @@ final class CommandRegistry {
         try {
             e.command.handler().run(call);
         } catch (CommandException ex) {
-            if (ex.isUsage()) call.error("Usage: " + PREFIX + label + (e.command.usage().isEmpty() ? "" : " " + e.command.usage()));
+            if (ex.isUsage()) call.error("Usage: §e" + PREFIX + label + (e.command.usage().isEmpty() ? "" : " " + e.command.usage()));
             else call.error(ex.getMessage());
         } catch (Throwable t) {
             log.error(PREFIX + label + " (" + e.ownerName + ") failed", t);
@@ -202,9 +206,9 @@ final class CommandRegistry {
         }
 
         @Override
-        public void reply(String message) { game.chat(Prism.LINE + "§f" + message); }
+        public void reply(String message) { game.say(message); }
 
         @Override
-        public void error(String message) { game.chat(Prism.LINE + "§c" + message); }
+        public void error(String message) { game.say("§c" + message); }
     }
 }

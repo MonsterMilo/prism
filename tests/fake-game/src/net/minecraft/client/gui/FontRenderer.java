@@ -12,6 +12,9 @@ public class FontRenderer {
         return text.length() * 6;
     }
     public int getStringWidth(String text) { return text.replaceAll("\u00a7.", "").length() * 6; }
+    public int getCharWidth(char c) { return 6; }
+    public boolean getUnicodeFlag() { return false; }
+    private net.minecraft.util.ResourceLocation locationFontTexture = new net.minecraft.util.ResourceLocation("textures/font/ascii.png");
     /** While true, every string drawn is printed (the tab list test). */
     public static boolean logAll;
     public java.util.List<String> listFormattedStringToWidth(String text, int width) {

@@ -3,6 +3,7 @@ package prism.core;
 import java.util.List;
 import java.util.Locale;
 
+import prism.api.chat.Style;
 import prism.api.command.Command;
 import prism.api.command.CommandCall;
 import prism.api.command.CommandException;
@@ -30,7 +31,7 @@ final class PrismCommand {
                         case "off": case "disable": toggle(call, plugins, false); break;
                         case "settings": settings(call, plugins); break;
                         case "set": set(call, plugins); break;
-                        case "version": call.reply("Prism " + version + " §7(" + mappings + " names)"); break;
+                        case "version": call.reply("Prism §f" + version + Style.source(mappings + " names")); break;
                         default: throw CommandException.usage();
                     }
                 })
@@ -41,14 +42,14 @@ final class PrismCommand {
         List<PluginManager.State> builtin = new java.util.ArrayList<>(), own = new java.util.ArrayList<>();
         for (PluginManager.State s : plugins.states()) (s.builtin ? builtin : own).add(s);
         if (!builtin.isEmpty()) call.reply(line("Built in", builtin));
-        call.reply(own.isEmpty() ? "No plugins. Drop .jar files in the plugins folder." : line("Plugins (" + own.size() + ")", own));
+        call.reply(own.isEmpty() ? "No plugins. Drop .jar files in the plugins folder." : line("Plugins §8(" + own.size() + ")", own));
     }
 
     private static String line(String title, List<PluginManager.State> list) {
         StringBuilder sb = new StringBuilder(title);
         for (int i = 0; i < list.size(); i++) {
             PluginManager.State s = list.get(i);
-            sb.append(i == 0 ? ": " : "§f, ");
+            sb.append(i == 0 ? Style.SEP : "§7, ");
             sb.append(s.enabled ? "§a" : s.error != null ? "§c" : "§7").append(s.name());
             if (s.info != null && !s.builtin) sb.append(" §8").append(s.info.version());
         }
@@ -57,23 +58,23 @@ final class PrismCommand {
 
     /** Installs or updates a plugin from the website's catalog; the reply comes when it's done. */
     private static void install(CommandCall call, PluginManager plugins, Catalog catalog) throws CommandException {
-        if (call.args().size() < 2) throw new CommandException("Usage: /prism install <plugin> (see /prism browse)");
+        if (call.args().size() < 2) throw new CommandException("Usage: §e/prism install <plugin>");
         String name = join(call, 1);
         catalog.load(false, () -> {
             Catalog.Entry e = catalog.find(name);
             if (e == null) {
                 call.reply(catalog.entries() == null ? "§c" + catalog.error()
-                        : "§cNo plugin called '" + name + "' on the website (see /prism browse)");
+                        : "§cNo plugin called '" + name + "' on the website §8(see /prism browse)");
                 return;
             }
             PluginManager.State s = MenuService.installedState(plugins, e.id);
             String have = s == null ? catalog.justInstalled(e.id) : s.info.version();
             if (have != null && Catalog.compare(e.version, have) <= 0) {
-                call.reply(e.name + " " + have + " is already installed");
+                call.reply("§f" + e.name + " " + have + " §7is already installed");
                 return;
             }
             if (s != null && s.builtin) {
-                call.reply(e.name + " is built into Prism");
+                call.reply("§f" + e.name + " §7is built into Prism");
                 return;
             }
             if (e.needsNewerPrism()) {
@@ -81,18 +82,18 @@ final class PrismCommand {
                 return;
             }
             if (catalog.installing(e.id)) {
-                call.reply(e.name + " is already being installed");
+                call.reply("§f" + e.name + " §7is already being installed");
                 return;
             }
-            call.reply((have == null ? "Installing " : "Updating ") + e.name + " " + e.version + "…");
+            call.reply((have == null ? "Installing §f" : "Updating §f") + e.name + " " + e.version + "§7…");
             catalog.install(e, s == null ? null : s.file, error -> call.reply(error == null
-                    ? "§aInstalled " + e.name + " " + e.version
+                    ? "§aInstalled §f" + e.name + " " + e.version
                     : "§cCouldn't install " + e.name + ": " + error));
         });
     }
 
     private static void toggle(CommandCall call, PluginManager plugins, boolean on) throws CommandException {
-        if (call.args().size() < 2) throw new CommandException("Usage: /prism " + (on ? "on" : "off") + " <plugin>");
+        if (call.args().size() < 2) throw new CommandException("Usage: §e/prism " + (on ? "on" : "off") + " <plugin>");
         String name = join(call, 1);
         PluginManager.State s = plugins.find(name);
         if (s == null || s.info == null) throw new CommandException("No plugin called '" + name + "'");
@@ -108,23 +109,25 @@ final class PrismCommand {
     }
 
     private static void settings(CommandCall call, PluginManager plugins) throws CommandException {
-        if (call.args().size() < 2) throw new CommandException("Usage: /prism settings <plugin>");
+        if (call.args().size() < 2) throw new CommandException("Usage: §e/prism settings <plugin>");
         PluginManager.State s = running(call, plugins, join(call, 1));
         List<prism.api.settings.Setting<?>> all = s.settings.all();
         if (all.isEmpty()) {
-            call.reply(s.name() + " has no settings");
+            call.reply("§f" + s.name() + " §7has no settings");
             return;
         }
-        call.reply(s.name() + " settings:");
-        for (prism.api.settings.Setting<?> st : all) {
+        call.reply("Settings" + Style.SEP + "§f" + s.name());
+        call.reply(Style.RULE);
+        for (int i = 0; i < all.size(); i++) {
+            prism.api.settings.Setting<?> st = all.get(i);
             PluginSettings.SettingImpl<?> impl = s.settings.impl(st.key());
-            String value = st.type().valueless() ? "§8(" + st.type().name().toLowerCase(java.util.Locale.ROOT) + ")" : "§f" + impl.display();
-            call.reply("§d" + st.key() + " §7" + st.label() + " = " + value);
+            String value = st.type().valueless() ? "§8" + st.type().name().toLowerCase(java.util.Locale.ROOT) : "§f" + impl.display();
+            call.reply(Style.row(st.label() + Style.DASH + value + Style.source(st.key()), i == all.size() - 1));
         }
     }
 
     private static void set(CommandCall call, PluginManager plugins) throws CommandException {
-        if (call.args().size() < 4) throw new CommandException("Usage: /prism set <plugin> <setting> <value>");
+        if (call.args().size() < 4) throw new CommandException("Usage: §e/prism set <plugin> <setting> <value>");
         PluginManager.State s = running(call, plugins, call.args().get(1));
         String key = call.args().get(2);
         PluginSettings.SettingImpl<?> impl = s.settings.impl(key);
@@ -132,7 +135,7 @@ final class PrismCommand {
         if (impl.type() == SettingType.SOURCE) throw new CommandException(impl.label() + ": turn it on and set its key on Sources and keys");
         if (impl.type().valueless()) {
             impl.press();
-            call.reply("Pressed " + impl.label());
+            call.reply("Pressed §f" + impl.label());
             return;
         }
         try {
@@ -140,7 +143,7 @@ final class PrismCommand {
         } catch (IllegalArgumentException e) {
             throw new CommandException(impl.label() + ": " + e.getMessage());
         }
-        call.reply(impl.label() + " = " + impl.display());
+        call.reply(impl.label() + Style.SEP + "§f" + impl.display());
     }
 
     private static String join(CommandCall call, int from) {

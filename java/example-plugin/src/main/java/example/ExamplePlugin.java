@@ -4,6 +4,7 @@ import prism.api.Plugin;
 import prism.api.PluginContext;
 import prism.api.alert.AlertKind;
 import prism.api.alert.Route;
+import prism.api.chat.Style;
 import prism.api.command.Command;
 import prism.api.hud.Anchor;
 import prism.api.hud.Canvas;
@@ -17,7 +18,6 @@ import prism.api.settings.Section;
 import prism.api.settings.Setting;
 import prism.api.game.LocalPlayer;
 import prism.api.game.Player;
-import prism.api.game.Team;
 import prism.api.game.World;
 
 import java.util.ArrayList;
@@ -33,7 +33,7 @@ public class ExamplePlugin implements Plugin {
 
     @Override
     public void onEnable(PluginContext ctx) {
-        ctx.game().chat("§d[Example] §fHello!");
+        ctx.game().say("Hello from §fExample");   // say() starts the line with [Prism]; see Style for the colours
         ctx.events().on(TickEvent.class, e -> ticks++);
         Section hud = ctx.settings().section("hud", "HUD label").describe("The timer on screen (move it with Edit HUD)");
         Setting<Boolean> show = hud.toggle("show", "Show", true);
@@ -42,7 +42,7 @@ public class ExamplePlugin implements Plugin {
         chat.button("reset", "Reset counters", () -> {
             ticks = 0;
             messages = 0;
-            ctx.game().chat("§d[Example] §fCounters reset");
+            ctx.game().say("Counters reset");
         });
 
         // A HUD piece: the player moves, resizes and hides it in the HUD editor (/prism hud)
@@ -85,8 +85,8 @@ public class ExamplePlugin implements Plugin {
                 .usage("[name]")
                 .executes(call -> {
                     String name = call.args().isEmpty() ? "you" : call.rawArgs();
-                    call.reply("Hello, " + name + "! " + messages + " chat messages in " + (ticks / 20) + "s. (Example "
-                            + ctx.info().version() + ")");
+                    call.reply("Hello, §f" + name + "§7! §e" + messages + " §7chat messages in §e" + (ticks / 20) + "s"
+                            + Style.source("Example " + ctx.info().version()));
                 })
                 .build());
         ctx.commands().register("nearby", "Lists the players near you", call -> {
@@ -100,10 +100,11 @@ public class ExamplePlugin implements Plugin {
             others.removeIf(p -> p.uuid().equals(me.uuid()) || p.npc());   // not you, not the server's NPCs
             others.sort(Comparator.comparingDouble(p -> p.distanceTo(me)));
             if (others.isEmpty()) call.reply("Nobody nearby.");
-            for (Player p : others) {
-                Team t = p.team();
-                String code = t != null && t.color() != 0 ? "§" + t.color() : "§f";
-                call.reply(String.format("%s%s §7%.0f blocks, %.0f hp", code, p.name(), p.distanceTo(me), p.health()));
+            for (int i = 0; i < others.size(); i++) {
+                Player p = others.get(i);
+                // ctx.game().name() gives the name in its team colour
+                call.reply(Style.row(String.format("%s%s§e%.0f §7blocks, §e%.0f §7hp", ctx.game().name(p.name()), Style.DASH,
+                        p.distanceTo(me), p.health()), i == others.size() - 1));
             }
         });
     }

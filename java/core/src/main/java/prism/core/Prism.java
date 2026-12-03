@@ -20,10 +20,8 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    /** How every line Prism puts in chat starts: a bold ✦ in Prism's colour. */
-    public static final String LINE = "\u00A7d\u00A7l\u2726 \u00A7r";
 
-    public static final String VERSION = "0.34.2";
+    public static final String VERSION = "0.35.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -181,6 +179,7 @@ public final class Prism {
             AlertService alertService = new AlertService(alertStyle::get, alertMax::get, alertSeconds::get, (BiConsumer<String, String>) game::chat, game::sendChat,
                     new Sounds(mappings, minecraft.getClassLoader(), CoreLog.forSource("alerts")), CoreLog.forSource("alerts"));
             alerts = alertService;
+            alertService.names(game::name);
             alertSection.button("test", "Test", alertService::test).describe("Shows a sample alert");
             hudService.owned("prism", CoreLog.forSource("alerts"))
                     .add("cards", "Alert cards", AlertService.ANCHOR, 4, 4, alertService.piece());
@@ -215,7 +214,10 @@ public final class Prism {
             menu = m;
             Bus.Owned own = bus.owned("prism");
             own.on(KeyEvent.class, m::onKey);
-            own.on(prism.api.event.TickEvent.class, e -> m.tick());
+            own.on(prism.api.event.TickEvent.class, e -> {
+                m.tick();
+                game.readColours();
+            });
             own.on(prism.api.event.RenderOverlayEvent.class, e -> hudService.drawOverlay(e.width(), e.height()));
             PrismCommand.register(commands, plugins, catalog, VERSION, mappings, m::open, hudService::openEditorLater);   // before plugins can claim /prism
             plugins.start();

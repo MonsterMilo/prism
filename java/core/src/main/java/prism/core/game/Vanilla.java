@@ -47,6 +47,7 @@ final class Vanilla {
         m.put("func_147674_a", "a");
         m.put("func_147682_a", "a");
         m.put("func_147906_a", "a");
+        m.put("func_150253_a", "a");
         m.put("func_150254_d", "d");
         m.put("func_150260_c", "c");
         m.put("func_175063_a", "a");
@@ -94,6 +95,7 @@ final class Vanilla {
         m.put("net.minecraft.client.gui.ScaledResolution", "avr");
         m.put("net.minecraft.client.gui.inventory.GuiContainer", "ayl");
         m.put("net.minecraft.client.network.NetHandlerPlayClient", "bcy");
+        m.put("net.minecraft.client.network.NetworkPlayerInfo", "bdc");
         m.put("net.minecraft.client.renderer.EntityRenderer", "bfk");
         m.put("net.minecraft.client.renderer.GlStateManager", "bfl");
         m.put("net.minecraft.client.renderer.RenderGlobal", "bfr");
