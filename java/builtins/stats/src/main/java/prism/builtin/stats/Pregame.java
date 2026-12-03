@@ -45,6 +45,7 @@ final class Pregame {
         }
         stats.accounts().find(name).thenCompose(id -> id == null ? CompletableFuture.completedFuture((StatsPlugin.Looked) null) : stats.fetch(id))
                 .whenComplete((l, t) -> {
+                    if (l == null && t == null) return;   // not an account: a nick, which Nicks says
                     String text = text(name, l, t != null);
                     ctx.scheduler().runOnClientThread(() -> ctx.game().chat(text));
                 });
@@ -52,7 +53,6 @@ final class Pregame {
 
     private String text(String name, StatsPlugin.Looked l, boolean broke) {
         if (broke || (l != null && l.failed && l.player == null)) return "§d§l\u2726 §r§7" + name + " §8- couldn't get stats";
-        if (l == null) return "§d§l\u2726 §r§7" + name + " §8- not an account (nicked?)";
         if (l.player == null) return "§d§l\u2726 §r§7" + name + " §8- never played";
         boolean colour = stats.coloured();
         Bedwars b = Bedwars.from(l.player, stats.modePrefix());

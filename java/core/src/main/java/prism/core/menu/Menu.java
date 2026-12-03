@@ -938,8 +938,11 @@ public final class Menu implements View {
         String sid = r.id;
         if (visible) hit(id + ".on", swx - 2, swy - 2, 22, 14, () -> page.setSource(sid, !on));
         ty += Text.height(BODY) + 1;
-        String line = r.what;
-        Text.draw(Text.fit(line, w - 16, SMALL, false), x + 8, ty, SMALL, T.muted, false);
+        float lw = Text.draw(Text.fit(r.what, w - 16, SMALL, false), x + 8, ty, SMALL, T.muted, false);
+        if (!r.users.isEmpty()) {
+            float ux = x + 8 + (r.what.isEmpty() ? 0 : lw + 6);
+            Text.draw(Text.fit("Used by " + r.users, x + w - 8 - ux, SMALL, false), ux, ty, SMALL, T.faint, false);
+        }
         ty += Text.height(SMALL) + 4;
         if (!r.needsKey) return h;
         // the key: never shown, only whether one is set; typing or Ctrl+V replaces it

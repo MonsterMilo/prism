@@ -3,6 +3,10 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.30.2
+- Sources and keys: each card says which plugins use it
+- Nicks: in pregame, someone who talks with a name that isn't an account is called a nick and looked up
+
 ## 0.30.1
 - Sources and keys: shorter cards, with Hypixel and Mojang at the top
 

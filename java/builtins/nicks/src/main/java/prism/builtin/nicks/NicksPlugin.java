@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import prism.api.Plugin;
 import prism.api.PluginContext;
@@ -16,6 +18,8 @@ import prism.api.event.ChatReceiveEvent;
 import prism.api.event.ConnectEvent;
 import prism.api.event.LocationEvent;
 import prism.api.game.LocalPlayer;
+import prism.api.game.Sidebar;
+import prism.api.hypixel.Location;
 import prism.api.game.TabEntry;
 import prism.api.json.Json;
 import prism.api.nametag.NametagLine;
@@ -28,7 +32,9 @@ import prism.api.source.Source;
  * Nicks: spots nicked players in the tab list (Hypixel gives nicks a different kind of UUID),
  * labels them, and finds who they are: from their skin (free), the numbers in their kill and bed
  * lines (Aurora) and the Denicker database. Every source needs only the player's own key. A nick
- * you blocked is named when your block list shows their real name.
+ * you blocked is named when your block list shows their real name. Before a Bed Wars game starts
+ * names are hidden in tab, but chat shows them: someone who talks there with a name that isn't an
+ * account (Mojang) is a nick.
  */
 public final class NicksPlugin implements Plugin {
     static final String NICK = "§c[NICK]";
@@ -44,6 +50,10 @@ public final class NicksPlugin implements Plugin {
     private Blocks blockList;
     /** The nicks in this world, by UUID. */
     private final Map<UUID, Nick> nicks = new ConcurrentHashMap<>();
+    /** Nicks who talked before the game started, by lowercase name (no UUID yet: names are hidden in tab). */
+    private final Map<String, Nick> pregame = new ConcurrentHashMap<>();
+    /** Names already checked in this pregame. */
+    private final java.util.Set<String> talked = ConcurrentHashMap.newKeySet();
     private volatile boolean stopped;
 
     /** One nicked player. */
@@ -120,6 +130,8 @@ public final class NicksPlugin implements Plugin {
             tagLine.set(n.id, null);
         }
         nicks.clear();
+        pregame.clear();
+        talked.clear();
     }
 
     /** Once a second on the client thread: new nicks in tab, and everyone's labels. */
@@ -134,6 +146,13 @@ public final class NicksPlugin implements Plugin {
             if (!nicks.containsKey(id)) {
                 Nick n = new Nick(id, e.name());
                 nicks.put(id, n);
+                Nick before = pregame.remove(n.name.toLowerCase(Locale.ROOT));
+                if (before != null) {   // talked in pregame: already said, now with a UUID (and a skin)
+                    n.real = before.real;
+                    n.source = before.source;
+                    n.told = before.told;
+                    if (n.real != null) continue;
+                }
                 blockList.seen(n.name);
                 spot(n, e.textures());
             }
@@ -185,7 +204,7 @@ public final class NicksPlugin implements Plugin {
 
     private void fromDenicker(Nick n, Reply r) {
         n.asking = false;
-        if (stopped || nicks.get(n.id) != n || n.real != null) return;
+        if (stopped || current(n) != n || n.real != null) return;
         String real = null;
         if (r.ok()) {
             try {
@@ -276,6 +295,7 @@ public final class NicksPlugin implements Plugin {
             e.cancel();
             return;
         }
+        talk(e.message());
         if (!numbers.get()) return;
         Numbers.Seen seen = Numbers.read(e.message());
         if (seen == null) return;
@@ -323,9 +343,58 @@ public final class NicksPlugin implements Plugin {
         name(n, real, "numbers", n.hunt.several());
     }
 
+    // ------------------------------------------------------------------ pregame
+
+    /** "[123✫] [MVP+] Name: hi" (ranks and levels in brackets, then the name). */
+    private static final Pattern TALK = Pattern.compile("^(?:\\[[^\\]]{1,24}\\] )*([A-Za-z0-9_]{1,16}): .+");
+
+    /** Someone talked: before the game starts, a name that isn't an account is a nick. */
+    private void talk(String line) {
+        Matcher m = TALK.matcher(line);
+        if (!m.matches()) return;
+        String name = m.group(1);
+        String lower = name.toLowerCase(Locale.ROOT);
+        LocalPlayer me = ctx.game().player();
+        if (me != null && me.name().equalsIgnoreCase(name)) return;
+        if (!mojang.enabled() || !inPregame() || !talked.add(lower)) return;
+        mojang.get("/users/profiles/minecraft/" + enc(name)).thenAccept(r -> ctx.scheduler().runOnClientThread(() -> {
+            if (stopped || !talked.contains(lower) || pregame.containsKey(lower)) return;
+            if (r.status() != 404 && r.status() != 204) {   // an account, or Mojang didn't answer
+                if (!r.ok()) ctx.log().info("Mojang: " + (r.error().isEmpty() ? "HTTP " + r.status() : r.error()));
+                return;
+            }
+            Nick n = new Nick(UUID.nameUUIDFromBytes(("nick:" + lower).getBytes(StandardCharsets.UTF_8)), name);
+            pregame.put(lower, n);
+            blockList.seen(n.name);
+            spot(n, null);
+        }));
+    }
+
+    /** A Bed Wars game that hasn't started: the sidebar says it's waiting or counting down. */
+    private boolean inPregame() {
+        Location loc = ctx.hypixel().location();
+        if (loc != null && !(loc.is("BEDWARS") && loc.inGame())) return false;
+        Sidebar side = ctx.game().sidebar();
+        if (side == null) return false;
+        if (loc == null && !plain(side.title()).toUpperCase(Locale.ROOT).contains("BED WARS")) return false;
+        for (String l : side.lines()) {
+            String p = plain(l);
+            if (p.contains("Waiting") || p.contains("Starting in")) return true;
+        }
+        return false;
+    }
+
+    private static String plain(String s) { return s.replaceAll("§.", ""); }
+
+    /** The nick this one is filed as now (pregame nicks by name, the rest by UUID). */
+    private Nick current(Nick n) {
+        Nick k = nicks.get(n.id);
+        return k != null ? k : pregame.get(n.name.toLowerCase(Locale.ROOT));
+    }
+
     private Nick byName(String name) {
         for (Nick n : nicks.values()) if (n.name.equalsIgnoreCase(name)) return n;
-        return null;
+        return pregame.get(name.toLowerCase(Locale.ROOT));
     }
 
     private static String enc(String s) {

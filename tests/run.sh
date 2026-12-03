@@ -496,11 +496,14 @@ echo "ok  name tags: stats line above the name (with the game's labels, and afte
 flag sidebar "§fWaiting..."
 hear "[MVP+] k3j9x0q2m1: hi" "Nobody_Here: hey" "[MVP+] k3j9x0q2m1: hello again" "Tester: me"
 wait_for "$O" "✦ §r§f\[§f1§f0§f5§f✫§f\] §fk3j9x0q2m1 §7FKDR §a3.00 §7WLR §22.00 §7WS §74"
-wait_for "$O" "✦ §r§7Nobody_Here §8- not an account"
+for _ in $(seq 1 60); do grep -q "card shown: Nobody_Here \[Nick is nicked\]" "$L" && break; sleep 0.2; done
+grep -q "card shown: Nobody_Here \[Nick is nicked\]" "$L" || fail "a pregame talker who isn't an account wasn't called a nick"
 sleep 0.5
+grep -q "Nobody_Here §8-" "$O" && fail "Stats also wrote a line for a nick"
+grep -q "card shown: k3j9x0q2m1 \[Nick" "$L" && fail "a real account called a nick in pregame"
 [ "$(grep -c '✦ §r§f\[.*k3j9x0q2m1 §7FKDR' "$O")" = 1 ] || fail "pregame stats sent twice for one player"
 grep -q "✦ §r§f\[.*Tester §7FKDR\|✦ §r§7Tester §8-" "$O" && fail "pregame stats for yourself"
-echo "ok  pregame: stats in chat when someone talks, once each, nicks noted, not for yourself"
+echo "ok  pregame: stats in chat when someone talks, once each, not for yourself; talkers who aren't accounts are nicks"
 
 # /player: a window with someone's stats; your party (only on Hypixel); a guild's top members; nicks; Esc closes
 panel_has() { for _ in $(seq 1 50); do grep -q "$1" "$L" && return 0; sleep 0.1; done; fail "the window never showed '$1'"; }
