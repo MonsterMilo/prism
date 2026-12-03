@@ -274,6 +274,8 @@ struct App {
     /// the plugin file whose Remove was clicked once (a second click removes it)
     confirm_remove: Option<String>,
     confirm_reset: Option<String>,
+    /// sources with a key saved (the setup shows "Key saved" before the game has seen them)
+    saved_keys: HashSet<String>,
 }
 
 impl App {
@@ -290,6 +292,8 @@ impl App {
         let check_now = spawn_update_checker(jobs_tx.clone(), check_updates.clone(), cc.egui_ctx.clone());
         let whats_new = update::whats_new(&home).map(|n| update::note_lines(&n));
         files::app_log(&home, &format!("Prism app {} started", env!("CARGO_PKG_VERSION")));
+        let setup_done = settings.setup_done;
+        let saved_keys = files::saved_keys(&home).into_iter().collect();
         let mut app = App {
             home,
             install,
@@ -302,7 +306,7 @@ impl App {
             sources: None,
             key_edits: HashMap::new(),
             search: String::new(),
-            page: pages::Page::Home,
+            page: if setup_done { pages::Page::Home } else { pages::Page::Setup(0) },
             page_at: Instant::now(),
             theme,
             edit: Default::default(),
@@ -337,6 +341,7 @@ impl App {
             installing: HashSet::new(),
             confirm_remove: None,
             confirm_reset: None,
+            saved_keys,
         };
         // so installed plugins can show "Update to …"
         if app.settings.check_updates {
