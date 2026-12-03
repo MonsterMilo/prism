@@ -26,7 +26,7 @@ import prism.api.settings.Section;
 import prism.api.settings.Setting;
 
 /**
- * Lobby: the parties that join your Bed Wars pregame lobby, nicks among them, and Auto Dodge.
+ * Pregame: the parties that join your Bed Wars pregame lobby, nicks among them, and Auto Dodge.
  *
  * <p>How parties are told apart (from Party Counter's recorded lobbies): a party's join lines come
  * a few ms apart, separate parties 50 ms or more. Pregame names are scrambled and every pregame

@@ -40,6 +40,12 @@ public interface Game {
     void chat(String message);
 
     /**
+     * {@link #chat(String)} with {@code hover} shown when the mouse is over the line (null: none).
+     * Both support {@code §} colour codes and {@code \n} in the hover. Safe to call from any thread.
+     */
+    void chat(String message, String hover);
+
+    /**
      * Sends a chat message or a command (starting with {@code /}) to the server, as if the player
      * typed it. Prism commands don't run and {@link prism.api.event.ChatSendEvent} isn't raised.
      * Does nothing outside a world. Safe to call from any thread.

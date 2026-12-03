@@ -119,10 +119,15 @@ final class GameImpl implements Game {
 
     @Override
     public void chat(String message) {
-        ClientThread.run(() -> printNow(message));
+        ClientThread.run(() -> printNow(message, null));
     }
 
-    private void printNow(String message) {
+    @Override
+    public void chat(String message, String hover) {
+        ClientThread.run(() -> printNow(message, hover));
+    }
+
+    private void printNow(String message, String hover) {
         if (!resolve()) {
             log.info("(chat) " + message);
             return;
@@ -134,11 +139,58 @@ final class GameImpl implements Game {
                 log.info("(chat, no HUD yet) " + message);
                 return;
             }
-            printChat.invoke(getChat.invoke(gui), textComponent.newInstance(message));
+            Object line = textComponent.newInstance(message);
+            if (hover != null && !hover.isEmpty()) hover(line, hover);
+            printChat.invoke(getChat.invoke(gui), line);
         } catch (Exception e) {
             log.error("chat failed", e);
         }
     }
+
+    private Method getStyle, setHover;
+    private Constructor<?> hoverNew;
+    private Object showText;
+    private boolean hoverBroken;
+
+    /**
+     * line.getChatStyle().setChatHoverEvent(new HoverEvent(SHOW_TEXT, new ChatComponentText(text))).
+     * Found by their types, so it's the same on every client; without them the line shows plain.
+     */
+    private void hover(Object line, String text) {
+        if (hoverBroken) return;
+        try {
+            if (hoverNew == null) {
+                Class<?> component = printChat.getParameterTypes()[0];
+                for (Method m : component.getMethods()) {
+                    if (m.getParameterTypes().length == 0 && !m.getReturnType().isPrimitive() && m.getReturnType().getName().equals(styleName())) getStyle = m;
+                }
+                if (getStyle == null) throw new NoSuchMethodException("getChatStyle");
+                Class<?> style = getStyle.getReturnType();
+                for (Method m : style.getMethods()) {
+                    Class<?>[] p = m.getParameterTypes();
+                    if (p.length == 1 && m.getReturnType() == style && p[0].getName().equals(hoverName())) setHover = m;
+                }
+                if (setHover == null) throw new NoSuchMethodException("setChatHoverEvent");
+                Class<?> event = setHover.getParameterTypes()[0];
+                for (Constructor<?> c : event.getConstructors()) {
+                    Class<?>[] p = c.getParameterTypes();
+                    if (p.length == 2 && p[0].isEnum() && p[1] == component) {
+                        for (Object k : p[0].getEnumConstants()) if (((Enum<?>) k).name().equals("SHOW_TEXT")) showText = k;
+                        hoverNew = c;
+                    }
+                }
+                if (hoverNew == null || showText == null) throw new NoSuchMethodException("HoverEvent(SHOW_TEXT, component)");
+            }
+            setHover.invoke(getStyle.invoke(line), hoverNew.newInstance(showText, textComponent.newInstance(text)));
+        } catch (Throwable t) {
+            hoverBroken = true;
+            log.error("chat hover text not available", t);
+        }
+    }
+
+    private String styleName() { return "notch".equals(mappings) ? "ez" : "net.minecraft.util.ChatStyle"; }
+
+    private String hoverName() { return "notch".equals(mappings) ? "ew" : "net.minecraft.event.HoverEvent"; }
 
     /** Minecraft.ingameGUI -> GuiIngame.getChatGUI() -> GuiNewChat.printChatMessage(new ChatComponentText(s)) */
     private synchronized boolean resolve() {

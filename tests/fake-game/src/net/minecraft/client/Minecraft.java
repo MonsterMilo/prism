@@ -293,6 +293,21 @@ public class Minecraft {
             net.start();
             try { net.join(); } catch (InterruptedException e) { throw new RuntimeException(e); }
         }
+        String raw = readFlag("packets");   // server packets as wire bytes: "S0BPacketAnimation <hex>" or "wait <ms>" per line
+        if (raw != null) {
+            try {
+                for (String line : raw.split("\n")) {
+                    String[] f = line.trim().split(" ");
+                    if (f.length < 2) continue;
+                    if (f[0].equals("wait")) { Thread.sleep(Long.parseLong(f[1])); continue; }
+                    byte[] b = new byte[f[1].length() / 2];
+                    for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(f[1].substring(i * 2, i * 2 + 2), 16);
+                    channel.writeInbound(Class.forName("net.minecraft.network.play.server." + f[0]).getConstructor(byte[].class).newInstance((Object) b));
+                }
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }
         String loc = readFlag("location");   // the Mod API's location event: "server type lobby mode map", "-" for none
         if (loc != null && channel != null) {
             String[] f = loc.trim().split(" ");

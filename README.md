@@ -11,7 +11,7 @@ one-click plugin installs and updates that install themselves.
 
 > Status: the platform is done (injection, plugins with hot reload, events, packets, chat,
 > commands, settings, game data, the menu, the plugin catalog and self-updates). Built-in
-> features are arriving category by category: Stats (Bed Wars and Duels stats in the tab list, above names and in /player; your session in /session), Nicks, Blacklist Tags and Lobby (parties joining your pregame lobby, Auto Dodge).
+> features are arriving category by category: Stats (Bed Wars and Duels stats in the tab list, above names and in /player; your session in /session), Nicks, Blacklist Tags, Pregame (parties joining your pregame lobby, Auto Dodge) and Anticheat (16 cheat checks on the players in your Bed Wars games and /replay).
 
 ## Using it
 

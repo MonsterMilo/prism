@@ -14,6 +14,8 @@ public interface Alert {
     /** The chat line instead of the usual "[Label] player text". */
     Alert chat(String line);
 
+    /** Text shown when the mouse is over the chat line ({@code §} colours, {@code \n} for lines). */
+    Alert hover(String text);
     /** The party chat message instead of the usual "player Label: text". Null sends none. */
     Alert party(String message);
 

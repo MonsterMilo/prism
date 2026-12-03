@@ -1,0 +1,342 @@
+package prism.builtin.anticheat;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import prism.api.Plugin;
+import prism.api.PluginContext;
+import prism.api.alert.AlertKind;
+import prism.api.alert.Route;
+import prism.api.command.Command;
+import prism.api.event.ChatReceiveEvent;
+import prism.api.event.LocationEvent;
+import prism.api.event.PacketReceiveEvent;
+import prism.api.event.PacketSendEvent;
+import prism.api.game.LocalPlayer;
+import prism.api.game.TabEntry;
+import prism.api.hypixel.Location;
+import prism.api.hypixel.Party;
+import prism.api.settings.Section;
+import prism.api.settings.Setting;
+
+/**
+ * Anticheat: the proxy's cheat checks on the other players in your Bed Wars games and Hypixel
+ * /replay. The checks are a line-for-line port of the proxy's (benched to flag the same players at
+ * the same moments for the same reasons on the same recordings).
+ *
+ * <p>The checks run on the network thread, on each packet as it comes; everything that touches
+ * them holds {@link #lock}. Flags are said only in real Bed Wars games (not Ultimate, Rush, Lucky,
+ * Armed or Swap) and replays, never about a teammate or your party in a game.
+ */
+public final class AnticheatPlugin implements Plugin {
+    private static final Pattern NO_CHECK_MODES = Pattern.compile("ULTIMATE|RUSH|LUCKY|ARMED|SWAP", Pattern.CASE_INSENSITIVE);
+    private static final String GAME_START = "Protect your bed and destroy the enemy beds";
+    /** A player's check is said each time, but after 3 in 5 minutes at most every 5 s. */
+    private static final int REPEAT_N = 3;
+    private static final long REPEAT_WINDOW = 300_000, REPEAT_GAP = 5000;
+    /** Party chat: the same flag on a player at most every 15 s. */
+    private static final long PARTY_SAME = 15_000;
+    /** The replay's bar comes every second while watching. */
+    private static final long BAR_GONE = 3000;
+
+    private PluginContext ctx;
+    private final Object lock = new Object();
+    private Adapter ac;
+    private Packets packets;
+    private AlertKind alert;
+    private final Map<String, Setting<Boolean>> on = new LinkedHashMap<>();
+
+    // guarded by lock
+    private ReplayClock clock;
+    private long barAt;
+    private final Map<String, long[]> said = new HashMap<>();      // "uuid|check" -> {shown, times...}
+    private final Map<String, List<Long>> seen = new HashMap<>();
+    private final Map<String, Long> partySaid = new HashMap<>();
+    private boolean errorSaid;
+
+    private volatile Location where;
+    private volatile Set<String> party = Collections.emptySet();   // your party's uuids, you too
+
+    @Override
+    public void onEnable(PluginContext ctx) {
+        this.ctx = ctx;
+        Section checks = ctx.settings().section("checks", "Checks").describe("What it flags");
+        for (Checks.Check c : Checks.ALL.values()) on.put(c.id, checks.toggle(c.key, c.label, true).describe(c.menu));
+        alert = ctx.alerts().kind("cheat", "Cheat", 0xFFAA00AA, Route.CARD, Route.CHAT, Route.SOUND).priority(1);
+
+        packets = new Packets(ctx.game());
+        ac = new Adapter(new Cfg(), this::flag);
+        ac.onError = (type, e) -> {
+            if (errorSaid) return;
+            errorSaid = true;
+            ctx.log().error("check failed on " + type + " (said once)", e);
+        };
+
+        ctx.events().on(PacketReceiveEvent.class, this::onPacket);
+        ctx.events().on(PacketSendEvent.class, this::onSend);
+        ctx.events().on(ChatReceiveEvent.class, this::onChat);
+        ctx.events().on(LocationEvent.class, e -> onLocation(e.location()));
+        ctx.scheduler().every(1000, this::whoAmI);
+        ctx.commands().register(Command.builder("check")
+                .description("Shows a player's cheat check scores")
+                .usage("<player>")
+                .executes(call -> check(call.arg(0)))
+                .build());
+        onLocation(ctx.hypixel().location());
+    }
+
+    @Override
+    public void onDisable() {
+        synchronized (lock) {
+            ac.world();
+        }
+    }
+
+    // ------------------------------------------------------------------ where you are
+
+    private void onLocation(Location loc) {
+        where = loc;
+        party = Collections.emptySet();
+        if (loc != null && loc.is("BEDWARS") && loc.inGame()) {
+            ctx.hypixel().party().thenAccept(this::partyIs).exceptionally(e -> null);
+        }
+    }
+
+    private void partyIs(Party p) {
+        Set<String> ids = new HashSet<>();
+        for (UUID u : p.members().keySet()) ids.add(u.toString());
+        party = ids;
+    }
+
+    /** Your name as the tab list shows it (your nick while nicked), and your entity id. Client thread. */
+    private void whoAmI() {
+        LocalPlayer me = ctx.game().player();
+        if (me == null) return;
+        String name = me.name();
+        for (TabEntry e : ctx.game().tabList()) if (me.uuid() != null && me.uuid().equals(e.uuid())) name = e.name();
+        ac.myName = name;
+        synchronized (lock) {
+            if (ac.selfEid == null) ac.selfEid = me.entityId();
+        }
+    }
+
+    private boolean replay() {
+        Location loc = where;
+        if (loc != null && (loc.is("REPLAY") || (loc.server() != null && loc.server().toLowerCase(Locale.ROOT).startsWith("replay")))) return true;
+        return barAt != 0 && System.currentTimeMillis() - barAt < BAR_GONE;
+    }
+
+    /** A real Bed Wars game (not a mode with cheat-like items), or a replay. */
+    private boolean showing(boolean replay) {
+        if (replay) return true;
+        Location loc = where;
+        return loc != null && loc.is("BEDWARS") && loc.inGame() && (loc.mode() == null || !NO_CHECK_MODES.matcher(loc.mode()).find());
+    }
+
+    private boolean anyOn() {
+        for (Setting<Boolean> s : on.values()) if (Boolean.TRUE.equals(s.get())) return true;
+        return false;
+    }
+
+    // ------------------------------------------------------------------ packets (network thread)
+
+    private void onPacket(PacketReceiveEvent e) {
+        Integer id = Packets.SERVER.get(e.name());
+        if (id == null) return;
+        Wire.Pk p = read(e.packet(), id);
+        if (p == null) return;
+        synchronized (lock) {
+            ac.track(p);
+            if (!anyOn()) return;
+            double real = System.currentTimeMillis();
+            ac.packet(p, time(real), real);
+        }
+    }
+
+    private void onSend(PacketSendEvent e) {
+        Integer id = Packets.CLIENT.get(e.name());
+        if (id == null) return;
+        Wire.Pk p;
+        try {
+            if (!packets.ready()) return;
+            p = Wire.client(id, packets.bytes(e.packet()));
+        } catch (Exception ex) {
+            failed(e.name(), ex);
+            return;
+        }
+        if (p == null) return;
+        synchronized (lock) {
+            if (!anyOn()) return;
+            double t = time(System.currentTimeMillis());
+            if (p.name.equals("position")) ac.self(p.x, p.y, p.z, t);
+            else if (p.flags != 255) ac.selfPlace(t);
+        }
+    }
+
+    private Wire.Pk read(Object packet, int id) {
+        try {
+            if (!packets.ready()) return null;
+            byte[] b = packets.bytes(packet);
+            return Wire.parse(id, b, 0, b.length, true);
+        } catch (Exception ex) {
+            failed(packet.getClass().getSimpleName(), ex);
+            return null;
+        }
+    }
+
+    private void failed(String what, Exception ex) {
+        synchronized (lock) {
+            if (errorSaid) return;
+            errorSaid = true;
+        }
+        ctx.log().error("can't read " + what + " (said once)", ex);
+    }
+
+    /** Engine time: the wall clock, or the replay's own clock. Holds lock. */
+    private double time(double real) {
+        boolean replay = replay();
+        ac.engine.inferGround = replay;
+        ac.skipTeammates = !replay;
+        if (!replay) {
+            clock = null;
+            return real;
+        }
+        if (clock == null) clock = new ReplayClock(real);
+        return clock.now(real);
+    }
+
+    // ------------------------------------------------------------------ chat (client thread)
+
+    private void onChat(ChatReceiveEvent e) {
+        String m = e.message();
+        if (e.type() == ChatReceiveEvent.Type.ACTION_BAR) {
+            if (!ReplayClock.BAR.matcher(m).find()) return;
+            synchronized (lock) {
+                double real = System.currentTimeMillis();
+                barAt = (long) real;
+                if (clock == null) clock = new ReplayClock(real);
+                ReplayClock.Jump jump = clock.bar(m, real);
+                if (jump != null) {
+                    // Back over a bit already watched: the scores start again (or it flags only the
+                    // second time through), and its flags are said again.
+                    ac.jump(jump.from, jump.to, jump.back);
+                    said.clear();
+                    seen.clear();
+                }
+            }
+            return;
+        }
+        if (m.contains(GAME_START)) {
+            synchronized (lock) {
+                ac.engine.clearScores();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ flags
+
+    /** Holds lock (called from the checks). */
+    private void flag(Engine.Player p, String name, String check, double vl, String reason, double t) {
+        Checks.Check c = Checks.ALL.get(check);
+        if (c == null || !Boolean.TRUE.equals(on.get(check).get())) return;
+        boolean replay = replay();
+        if (!showing(replay)) return;
+        if (!replay && p.uuid != null && party.contains(p.uuid)) return;
+        if (!repeatOk((p.uuid != null ? p.uuid : name) + "|" + check, t)) return;
+
+        Adapter.Team team = ac.teamOf(name);
+        String shown = (team != null ? team.prefix : "") + name + (team != null ? team.suffix : "");
+        String v = Js.num(vl);
+        String at = replay && clock != null ? clock.label() : null;
+        String why = reason == null || reason.isEmpty() ? "" : "\n§7" + Character.toUpperCase(reason.charAt(0)) + reason.substring(1);
+        String hover = "§f" + name + " §7- §5" + c.label + " §8(VL " + v + ")" + why + "\n\n"
+                + (at != null ? "§8Seen at " + at + " in this replay.\n" : "") + "§8" + c.about;
+        String line = "§5§l✦ §r" + (at != null ? "§8[Replay " + at + "] " : "") + shown + " §7flagged §5" + c.label + " §8(VL " + v + ")";
+
+        String partyLine = null;
+        if (!replay) {
+            String key = name.toLowerCase(Locale.ROOT) + "|" + check;
+            Long last = partySaid.get(key);
+            if (last == null || System.currentTimeMillis() - last >= PARTY_SAME) {
+                partySaid.put(key, System.currentTimeMillis());
+                partyLine = (name + " flagged " + c.label + " (VL " + v + ")").replaceAll("§.", "");
+                if (partyLine.length() > 96) partyLine = partyLine.substring(0, 96);
+            }
+        }
+        alert.alert().player(name).text(c.label + " (VL " + v + ")").chat(line).hover(hover).party(partyLine).send();
+    }
+
+    /** Whether this flag is said (see REPEAT_N): the scores still count every one. */
+    private boolean repeatOk(String key, double t) {
+        List<Long> times = seen.get(key);
+        long now = (long) t;
+        if (times == null || (!times.isEmpty() && now < times.get(times.size() - 1))) {
+            times = new ArrayList<>();
+            seen.put(key, times);
+            said.remove(key);
+        }
+        times.add(now);
+        while (now - times.get(0) > REPEAT_WINDOW) times.remove(0);
+        long[] shown = said.get(key);
+        if (times.size() > REPEAT_N && shown != null && shown[0] != 0 && now - shown[0] < REPEAT_GAP) return false;
+        said.put(key, new long[] {now});
+        return true;
+    }
+
+    // ------------------------------------------------------------------ /check
+
+    private void check(String name) {
+        List<String[]> rows = new ArrayList<>();
+        String shown;
+        synchronized (lock) {
+            Engine.Player p = ac.find(name);
+            if (p == null) {
+                ctx.game().chat("§5§l✦ §r§7Nothing seen from §f" + name + " §7yet §8(not in this game, or not near you)");
+                return;
+            }
+            shown = ac.nameOf(p);
+            List<Checks.Check> flagged = new ArrayList<>(), clean = new ArrayList<>(), off = new ArrayList<>();
+            for (Checks.Check c : Checks.ALL.values()) {
+                if (!Boolean.TRUE.equals(on.get(c.id).get())) off.add(c);
+                else if (p.vl(c.id) > 0) flagged.add(c);
+                else clean.add(c);
+            }
+            flagged.sort((a, b) -> {
+                int fa = alerted(p, a) ? 1 : 0, fb = alerted(p, b) ? 1 : 0;
+                return fa != fb ? fb - fa : Double.compare(p.vl(b.id), p.vl(a.id));
+            });
+            for (Checks.Check c : flagged) {
+                String vl = Js.num(Js.round(p.vl(c.id) * 10) / 10);
+                String text = "§7" + c.label + ": " + (alerted(p, c) ? "§cflagged §8(VL " + vl + ")" : "§eVL " + vl + "§8/" + Js.num(c.limit));
+                String why = p.why.get(c.id);
+                rows.add(new String[] {text, "§f" + c.label + "\n" + (why != null ? "§7Last time: §f" + why : "§7" + c.about)});
+            }
+            if (!clean.isEmpty()) rows.add(new String[] {"§7Nothing on: §a" + labels(clean, "§8, §a"), null});
+            if (!off.isEmpty()) rows.add(new String[] {"§8Off: " + labels(off, ", "), null});
+        }
+        ctx.game().chat("§5§l✦ §r§7Cheat checks on §f" + shown);
+        for (int i = 0; i < rows.size(); i++) {
+            ctx.game().chat(" §5" + (i == rows.size() - 1 ? "┗" : "┣") + " " + rows.get(i)[0], rows.get(i)[1]);
+        }
+    }
+
+    private static boolean alerted(Engine.Player p, Checks.Check c) {
+        Double at = p.alertAt.get(c.id);
+        return at != null && at != 0;
+    }
+
+    private static String labels(List<Checks.Check> list, String sep) {
+        StringBuilder b = new StringBuilder();
+        for (Checks.Check c : list) b.append(b.length() == 0 ? "" : sep).append(c.label);
+        return b.toString();
+    }
+}
