@@ -77,10 +77,15 @@ pub fn show(
                 grid(ui, id, sec, values, &mut actions);
                 return;
             }
-            for st in &sec.settings {
+            for (i, st) in sec.settings.iter().enumerate() {
                 let current = values.get(&st.key).unwrap_or(&st.default);
                 if st.kind == Kind::Source {
+                    // a gap above each source, so the settings under it read as its own
+                    if i > 0 {
+                        ui.add_space(10.0);
+                    }
                     source(ui, &st.source);
+                    ui.add_space(4.0);
                 } else if st.kind == Kind::Picks {
                     picks_row(ui, id, st, current, &mut actions);
                 } else if st.kind == Kind::Columns {

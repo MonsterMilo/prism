@@ -75,13 +75,14 @@ public final class NicksPlugin implements Plugin {
         denickerApi = ctx.sources().source("denicker", "Denicker", "Nick lookups", "http://denicker.ignorelist.com:5025")
                 .key("?key").test("/nick?sources=GAME&nick=Technoblade");
         Section ext = ctx.settings().section("sources", "External sources").describe("Each needs your key");
-        numbers = ext.toggle("numbers", "Number denicker", true).describe("Names nicks from the numbers in kill and bed lines (Aurora)");
-        range = ext.choice("range", "Number range", "200", RANGES).describe("How far off a number may be");
+        // each source's key first, then what uses it
         ext.source(aurora);
+        numbers = ext.toggle("numbers", "Number denicker", true).describe("Names nicks from the numbers in kill and bed lines");
+        range = ext.choice("range", "Number range", "200", RANGES).describe("How far off a number may be");
+        ext.source(denickerApi);
         denicker = ext.toggle("denicker", "Denicker API", true).describe("Looks nicks up in the Denicker database");
         submit = ext.toggle("submit", "Submit to Denicker", false).describe("Sends nicks named from skins and numbers, if your key can add nicks");
         mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
-        ext.source(denickerApi);
 
         spotted = ctx.alerts().kind("nick", "Nick", 0xFFFF5555, Route.CARD);
         named = ctx.alerts().kind("named", "Nick named", 0xFFFFAA00, Route.CARD, Route.CHAT, Route.SOUND);
