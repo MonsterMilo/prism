@@ -87,11 +87,12 @@ The game is single-threaded: its state may only be touched on the **client threa
 | `RenderOverlayEvent` | the HUD is drawn | draw with `ctx.game().draw()`, or better, add a HUD piece (8) |
 | `RenderWorldEvent` | the world is drawn | |
 | `KeyEvent`, `MouseButtonEvent` | key or button pressed/released | cancellable |
-| `ChatReceiveEvent` | a chat line arrives | cancel it, or `replace(...)` the text |
+| `ChatReceiveEvent` | a chat line arrives | `message()` without colours, `formatted()`; cancel it, or `replace(...)` the text |
 | `ChatSendEvent` | the player sends chat | cancel it, or `setMessage(...)` |
 | `PacketReceiveEvent`, `PacketSendEvent` | any packet | network thread; cancel or `replace(...)`; `name()` is the MCP name (`S02PacketChat`) |
 | `ConnectEvent`, `DisconnectEvent` | joining or leaving a server | network thread |
 | `TitleEvent` | a title or subtitle in the middle of the screen ("VICTORY!") | `kind()`, `text()` without colours, `formatted()` |
+| `prism.api.nicks.NickNamedEvent` | the built-in Nicks plugin finds who a nick is | `nick()` (their tab UUID), `account()`, `nickName()`, `realName()` |
 | `PluginEnableEvent`, `PluginDisableEvent` | another plugin loads or unloads | |
 | `ShutdownEvent` | Prism is stopping | |
 

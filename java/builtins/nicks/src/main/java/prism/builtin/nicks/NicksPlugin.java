@@ -17,6 +17,7 @@ import prism.api.alert.Route;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.ConnectEvent;
 import prism.api.event.LocationEvent;
+import prism.api.nicks.NickNamedEvent;
 import prism.api.game.LocalPlayer;
 import prism.api.game.Sidebar;
 import prism.api.hypixel.Location;
@@ -151,7 +152,10 @@ public final class NicksPlugin implements Plugin {
                     n.real = before.real;
                     n.source = before.source;
                     n.told = before.told;
-                    if (n.real != null) continue;
+                    if (n.real != null) {
+                        announce(n);
+                        continue;
+                    }
                 }
                 blockList.seen(n.name);
                 spot(n, e.textures());
@@ -243,7 +247,35 @@ public final class NicksPlugin implements Plugin {
         n.told = true;
         relabel();
         named.alert().player(n.name).text("is §6" + real + " §8(" + source + ")").party(n.name + " is " + real).send();
+        announce(n);
         if (source.equals("skin") || source.equals("numbers")) submit(n.name, real, source);
+    }
+
+    /** Real names -> accounts (Mojang), so each is asked once. */
+    private final Map<String, UUID> accounts = new ConcurrentHashMap<>();
+
+    /** Tells other plugins (Stats, Blacklist Tags) who a nick in tab is, once the account is known. */
+    private void announce(Nick n) {
+        if (nicks.get(n.id) != n || n.real == null || !mojang.enabled()) return;   // pregame nicks have no tab row yet
+        String real = n.real, lower = real.toLowerCase(Locale.ROOT);
+        UUID known = accounts.get(lower);
+        if (known != null) {
+            ctx.events().post(new NickNamedEvent(n.id, n.name, known, real));
+            return;
+        }
+        mojang.get("/users/profiles/minecraft/" + enc(real)).thenAccept(r -> ctx.scheduler().runOnClientThread(() -> {
+            if (stopped || !r.ok()) return;
+            UUID id;
+            try {
+                String hex = Json.str(Json.parse(r.body()), "id");
+                if (hex == null || hex.length() != 32) return;
+                id = new UUID(Long.parseUnsignedLong(hex.substring(0, 16), 16), Long.parseUnsignedLong(hex.substring(16), 16));
+            } catch (RuntimeException e) {
+                return;
+            }
+            accounts.put(lower, id);
+            if (nicks.get(n.id) == n) ctx.events().post(new NickNamedEvent(n.id, n.name, id, real));
+        }));
     }
 
     /** Names already sent to Denicker (nick|real), and whether the key turned out not to allow adding. */

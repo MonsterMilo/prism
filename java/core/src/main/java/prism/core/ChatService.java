@@ -59,8 +59,10 @@ final class ChatService {
             byte type = typeField == null ? 0 : typeField.getByte(packet);
             ChatReceiveEvent.Type t = type == 2 ? ChatReceiveEvent.Type.ACTION_BAR
                     : type == 1 ? ChatReceiveEvent.Type.SYSTEM : ChatReceiveEvent.Type.CHAT;
-            ChatReceiveEvent e = bus.post(new ChatReceiveEvent(t,
-                    (String) plainText.invoke(component), (String) formattedText.invoke(component), component));
+            String plain = (String) plainText.invoke(component);
+            // servers often put colour codes inside the text itself ("§a[VIP] Name§f: hi")
+            if (plain.indexOf('\u00A7') >= 0) plain = plain.replaceAll("\u00A7.", "");
+            ChatReceiveEvent e = bus.post(new ChatReceiveEvent(t, plain, (String) formattedText.invoke(component), component));
             if (e.isCancelled()) return true;
             if (e.replacement() != null) componentField.set(packet, textComponent.newInstance(e.replacement()));
         } catch (Throwable t) {

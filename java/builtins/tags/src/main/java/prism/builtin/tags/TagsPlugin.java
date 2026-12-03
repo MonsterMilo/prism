@@ -19,6 +19,7 @@ import prism.api.command.Command;
 import prism.api.command.CommandCall;
 import prism.api.command.CommandException;
 import prism.api.event.LocationEvent;
+import prism.api.nicks.NickNamedEvent;
 import prism.api.game.Sidebar;
 import prism.api.game.TabEntry;
 import prism.api.hypixel.Location;
@@ -62,6 +63,9 @@ public final class TagsPlugin implements Plugin {
     /** Players already alerted about in this game. */
     private final Set<UUID> told = ConcurrentHashMap.newKeySet();
     private final Set<UUID> labelled = new HashSet<>();
+    /** Nicks that Nicks named this server: tab UUID -> real account, and the account's name. */
+    private final Map<UUID, UUID> named = new ConcurrentHashMap<>();
+    private final Map<UUID, String> realNames = new ConcurrentHashMap<>();
     private long trickAt;
 
     @Override
@@ -93,8 +97,13 @@ public final class TagsPlugin implements Plugin {
         score.onChange(v -> show());
         verified.onChange(v -> show());
 
+        ctx.events().on(NickNamedEvent.class, e -> {
+            named.put(e.nick(), e.account());
+            realNames.put(e.account(), e.realName());
+        });
         ctx.events().on(LocationEvent.class, e -> {
             told.clear();
+            named.clear();
             askParty();
         });
         askParty();
@@ -242,7 +251,7 @@ public final class TagsPlugin implements Plugin {
         ctx.hypixel().party().whenComplete((p, err) -> party = p == null ? new HashSet<>() : new HashSet<>(p.members().keySet()));
     }
 
-    /** Real players in the tab list (nicks and NPCs aren't real accounts), without you and your party. */
+    /** Real players in the tab list (nicks and NPCs aren't real accounts, unless Nicks named them), without you and your party. */
     private List<UUID> players() {
         List<UUID> out = new ArrayList<>();
         Set<UUID> mates = party;
@@ -251,7 +260,8 @@ public final class TagsPlugin implements Plugin {
         UUID self = me == null ? null : me.uuid();
         for (TabEntry e : ctx.game().tabList()) {
             UUID id = e.uuid();
-            if (id != null && id.version() == 4 && !id.equals(self) && !mates.contains(id)) out.add(id);
+            if (id != null && id.version() != 4) id = named.get(id);   // a named nick: their real account
+            if (id != null && !id.equals(self) && !mates.contains(id)) out.add(id);
         }
         return out;
     }
@@ -268,20 +278,27 @@ public final class TagsPlugin implements Plugin {
         return out;
     }
 
+    /** The tab row a player shows on: a named nick's row for their real account. */
+    private UUID row(UUID account) {
+        for (Map.Entry<UUID, UUID> e : named.entrySet()) if (e.getValue().equals(account)) return e.getKey();
+        return account;
+    }
+
     private void show(List<UUID> players) {
         Set<UUID> now = new HashSet<>();
-        for (UUID id : players) {
-            List<Tag> tags = tagsOf(id);
+        for (UUID account : players) {
+            UUID id = row(account);
+            List<Tag> tags = tagsOf(account);
             StringBuilder line = new StringBuilder();
             Set<String> seen = new HashSet<>();
             for (Tag t : tags) if (seen.add(t.icon)) line.append(line.length() == 0 ? "" : " ").append(t.color).append(t.icon);
             String text = line.length() == 0 ? null : line.toString();
             ctx.tab().label(id, icons.get() && text != null ? " " + text : null);
             tagLine.set(id, above.get() ? text : null);
-            int points = Score.points(tags) + statPoints.getOrDefault(id, 0);
+            int points = Score.points(tags) + statPoints.getOrDefault(account, 0);
             ctx.tab().rowColor(id, !score.get() ? 0 : points >= DARK ? DARK_ROW : points >= RED ? RED_ROW : 0);
             if (text != null || points >= RED) now.add(id);
-            if (!tags.isEmpty() && told.add(id)) alert(id, tags);
+            if (!tags.isEmpty() && told.add(account)) alert(account, tags);
         }
         for (UUID id : labelled) {
             if (now.contains(id)) continue;
@@ -307,6 +324,8 @@ public final class TagsPlugin implements Plugin {
     }
 
     private String nameOf(UUID id) {
+        String real = realNames.get(id);
+        if (real != null && named.containsValue(id)) return real;
         for (TabEntry e : ctx.game().tabList()) if (id.equals(e.uuid())) return e.name();
         return null;
     }

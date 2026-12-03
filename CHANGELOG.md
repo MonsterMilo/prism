@@ -6,6 +6,12 @@ Keep each line short and about what changes for players or plugin authors.
 ## 0.30.2
 - Sources and keys: each card says which plugins use it
 - Nicks: in pregame, someone who talks with a name that isn't an account is called a nick and looked up
+- Once a nick is named, Stats and Blacklist Tags look up the real player (once) and show it on the nick's row
+- Plugin API: NickNamedEvent, posted when Nicks finds who a nick is
+- Pregame: fixed every player joining being called a nick
+- Pregame: fixed Auto Dodge missing open queues (players already in the lobby when you join)
+- Chat lines with colour codes inside the text (like pregame chat) are now read right, so pregame stats show up
+- Anticheat: Timer no longer flags someone standing still on the very edge of a block
 
 ## 0.30.1
 - Sources and keys: shorter cards, with Hypixel and Mojang at the top
