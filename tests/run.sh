@@ -109,6 +109,9 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b5":   # 30 of 100 final deaths were disconnects (27 over the free 3%)
             code, body = 200, '{"success":true,"player":{"displayname":"CleanGuy","lastLogin":1,"lastLogout":2,"achievements":{"bedwars_level":300},' \
                 '"stats":{"Bedwars":{"final_deaths_bedwars":100,"void_final_deaths_bedwars":60,"entity_attack_final_deaths_bedwars":10}}}}'
+        elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b6":   # 6 of 100 final deaths were disconnects: not risky, still shown at game start
+            code, body = 200, '{"success":true,"player":{"displayname":"DcGuy","lastLogin":1,"lastLogout":2,"achievements":{"bedwars_level":300},' \
+                '"stats":{"Bedwars":{"final_deaths_bedwars":100,"void_final_deaths_bedwars":80,"entity_attack_final_deaths_bedwars":14}}}}'
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "007":   # RealGuy, who SkinNick is
             code, body = 200, '{"success":true,"player":{"displayname":"RealGuy","achievements":{"bedwars_level":77},"stats":{"Bedwars":{"final_kills_bedwars":777,"final_deaths_bedwars":100}}}}'
         elif u.path == "/v2/player": code, body = 200, '{"success":true,"player":null}'
@@ -787,7 +790,7 @@ printf '{"keys": {"hypixel": "plain:%s", "denicker": "plain:%s", "aurora": "plai
     "$(printf hypkey | base64)" "$(printf denkey | base64)" "$(printf aurkey | base64)" "$(printf urkey | base64)" "$(printf trickkey | base64)" "$(printf xadkey | base64)" > "$C/prism.sources.json"
 sleep 1
 TB=00000000-0000-4000-8000-000000000
-flag tabadd "$(printf '%s\n' "${TB}0b1 TagGuy -" "${TB}0b2 RiskGuy -" "${TB}0b3 TrickGuy -" "${TB}0b4 XadGuy -" "${TB}0b5 CleanGuy -")"
+flag tabadd "$(printf '%s\n' "${TB}0b1 TagGuy -" "${TB}0b2 RiskGuy -" "${TB}0b3 TrickGuy -" "${TB}0b4 XadGuy -" "${TB}0b5 CleanGuy -" "${TB}0b6 DcGuy -")"
 flag location "mini6F BEDWARS - BEDWARS_EIGHT_ONE Lighthouse"
 wait_for "$L" "location .*mini6F"
 # a row's shade: the GAME RECT at the same height as the name's text
@@ -815,6 +818,8 @@ grep -q "/v3/player/blacklist" "$W/api-posts" || fail "Aurora not asked"
 flag system "§eProtect your bed and destroy the enemy beds."
 wait_for "$O" "§7Disconnects: .*§fCleanGuy §c30% §8(+141).*HOVER{.*§fCleanGuy §7- §f30§7 of §f100§7 final deaths are disconnects"
 grep "§7Disconnects: " "$O" | grep -q "§fTagGuy §8?" || fail "a risky player without stats was left out of the disconnects line"
+grep "§7Disconnects: " "$O" | grep -q "§fDcGuy §c6% §8(+21)" || fail "a player leaving 6% of games wasn't in the disconnects line"
+grep "§7Disconnects: " "$O" | grep -q "k3j9x0q2m1\|Alice" && fail "a normal player was in the disconnects line"
 say "/prism set tags general.verified true"   # Tricklist's tag isn't confirmed
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "TrickGuy§r §6CC" || break; sleep 0.2; done
 tabframe | grep -q "TrickGuy§r §6CC" && fail "an unconfirmed tag showed with Checked tags only"
