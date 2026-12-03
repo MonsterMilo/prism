@@ -87,13 +87,16 @@ The game is single-threaded: its state may only be touched on the **client threa
 | `RenderOverlayEvent` | the HUD is drawn | draw with `ctx.game().draw()`, or better, add a HUD piece (8) |
 | `RenderWorldEvent` | the world is drawn | |
 | `KeyEvent`, `MouseButtonEvent` | key or button pressed/released | cancellable |
-| `ChatReceiveEvent` | a chat line arrives | `message()` without colours, `formatted()`; cancel it, or `replace(...)` the text |
+| `ChatReceiveEvent` | a chat line arrives | `message()` without colours, `formatted()`; cancel it, `replace(...)` the text, or `edit(...)` each part's text (keeps click and hover) |
 | `ChatSendEvent` | the player sends chat | cancel it, or `setMessage(...)` |
 | `PacketReceiveEvent`, `PacketSendEvent` | any packet | network thread; cancel or `replace(...)`; `name()` is the MCP name (`S02PacketChat`) |
 | `ConnectEvent`, `DisconnectEvent` | joining or leaving a server | network thread |
 | `TitleEvent` | a title or subtitle in the middle of the screen ("VICTORY!") | `kind()`, `text()` without colours, `formatted()` |
 | `ContainerDrawEvent` | a chest-like menu (a server's shop) is drawn, its items on screen | `container()`, `tint(slot, color)` to mark a slot |
 | `ContainerClickEvent` | you click a slot of a chest-like menu (cancellable) | `container()`, `slot()`, `button()`, `mode()`, `middleClick()` |
+| `ChatScreenDrawEvent` | the chat screen is open, every frame | `mouseX()`, `mouseY()`, `width()`, `height()`; draw with `game().draw()` |
+| `ChatScreenClickEvent` | a click on the open chat screen (cancellable) | `x()`, `y()`, `button()` |
+| `ChatScreenKeyEvent` | a key typed on the open chat screen (cancellable) | `character()`, `key()` |
 | `prism.api.nicks.NickNamedEvent` | the built-in Nicks plugin finds who a nick is | `nick()` (their tab UUID), `account()`, `nickName()`, `realName()` |
 | `PluginEnableEvent`, `PluginDisableEvent` | another plugin loads or unloads | |
 | `ShutdownEvent` | Prism is stopping | |
@@ -249,6 +252,8 @@ On the client thread, each call returns a snapshot:
 - `ctx.game().sidebar()`: the scoreboard's title and lines.
 - `ctx.game().player().effects()`: your potion effects (`id()` like `"speed"`, `amplifier()`, `seconds()` left).
 - `ctx.game().container()`: the chest-like menu that's open (`title()`, `size()`, `item(slot)` with name and lore), or null.
+- `ctx.game().chatBox()`: the chat box. `filter(text -> ...)` hides messages (they come back when you cancel it or call `refresh()`), `heads(text -> name)` draws a player's face before their messages, `open()` and `input()` tell what's typed.
+- `ctx.game().visuals()`: `hotbarSlide()` makes the hotbar's selection slide; `hitboxColors(uuid -> 0xRRGGBB)` colours players' hitboxes (F3+B). Cancel the subscription to undo.
 - `player.npc()` tells real players from a server's NPCs and bots.
 - `Text.plain(s)` removes `§` colour codes.
 

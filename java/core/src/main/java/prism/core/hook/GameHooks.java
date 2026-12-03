@@ -49,6 +49,18 @@ public final class GameHooks {
 
         /** A menu slot was clicked: args are {screen, slot, button, mode}; button and mode may be replaced. True cancels. */
         default boolean menuClicked(Object[] args) { return false; }
+
+        /** Where the chat box, hotbar and hitbox hooks go. */
+        default prism.core.game.ChatBoxImpl chatBox() { return null; }
+
+        /** The chat screen was drawn. */
+        default void chatScreenDrawn(int mouseX, int mouseY) {}
+
+        /** A click on the chat screen. True cancels. */
+        default boolean chatScreenClicked(int x, int y, int button) { return false; }
+
+        /** A key typed on the chat screen. True cancels. */
+        default boolean chatScreenKey(char c, int key) { return false; }
     }
 
     public static void register(Hooks hooks, Target t) {
@@ -148,8 +160,101 @@ public final class GameHooks {
         hooks.add(Hook.head("menu-click", "net/minecraft/client/gui/inventory/GuiContainer", "handleMouseClick", "func_146984_a",
                 "(Lnet/minecraft/inventory/Slot;III)V", new int[] {0, 2, 3, 4}, true, t::menuClicked).writeBack(2, 3).optional());
 
+        chatHooks(hooks, t);
+
         // everything the player sends as chat or a server command (after Forge's client commands)
         hooks.add(Hook.head("chat-send", "net/minecraft/client/entity/EntityPlayerSP", "sendChatMessage", "func_71165_d",
                 "(Ljava/lang/String;)V", new int[] {1}, true, t::chatSending).writeBack(0));
+    }
+
+    private static final String CHAT = "net/minecraft/client/gui/GuiNewChat", GUI_CHAT = "net/minecraft/client/gui/GuiChat",
+            INGAME = "net/minecraft/client/gui/GuiIngame";
+
+    /** The chat box (filters, faces), the chat screen, the hotbar's selection and hitbox colours. */
+    private static void chatHooks(Hooks hooks, Target t) {
+        prism.core.game.ChatBoxImpl box = t.chatBox();
+        if (box == null) return;
+        String setLine = "(Lnet/minecraft/util/IChatComponent;IIZ)V";
+        hooks.add(Hook.head("chat-line", CHAT, "setChatLine", "func_146237_a", setLine, new int[] {0}, false, args -> {
+            box.lineStart(args[0]);
+            return false;
+        }).optional());
+        hooks.add(Hook.tail("chat-line-end", CHAT, "setChatLine", "func_146237_a", setLine, new int[] {0, 1}, args -> {
+            box.lineEnd(args[0], args[1]);
+            return false;
+        }).optional());
+        hooks.add(Hook.head("chat-draw", CHAT, "drawChat", "func_146230_a", "(I)V", new int[] {0, 1}, false, args -> {
+            box.drawStart(args[0], (Integer) args[1]);
+            return false;
+        }).optional());
+        // drawRect is Gui's (static): compilers name GuiNewChat or Gui as its owner
+        for (String owner : new String[] {CHAT, "net/minecraft/client/gui/Gui"}) {
+            hooks.add(Hook.beforeCall(owner.equals(CHAT) ? "chat-draw-rect" : "chat-draw-rect-gui", CHAT, "drawChat", "func_146230_a", "(I)V",
+                    owner, "drawRect", "func_73734_a", "(IIIII)V", new int[0], args -> {
+                        box.beforeRect();
+                        return false;
+                    }).optional());
+        }
+        hooks.add(Hook.beforeCall("chat-draw-text", CHAT, "drawChat", "func_146230_a", "(I)V",
+                "net/minecraft/client/gui/FontRenderer", "drawStringWithShadow", "func_175063_a", "(Ljava/lang/String;FFI)I", new int[0], args -> {
+                    box.beforeText();
+                    return false;
+                }).optional());
+        hooks.add(Hook.tail("chat-draw-end", CHAT, "drawChat", "func_146230_a", "(I)V", new int[] {0}, args -> {
+            box.drawEnd(args[0]);
+            return false;
+        }).optional());
+        hooks.add(Hook.head("chat-hover", CHAT, "getChatComponent", "func_146236_a", "(II)Lnet/minecraft/util/IChatComponent;",
+                new int[] {0, 1, 2}, false, args -> {
+                    box.hovering(args);
+                    return false;
+                }).writeBack(1).optional());
+
+        hooks.add(Hook.tail("chat-screen-draw", GUI_CHAT, "drawScreen", "func_73863_a", "(IIF)V", new int[] {1, 2}, args -> {
+            t.chatScreenDrawn((Integer) args[0], (Integer) args[1]);
+            return false;
+        }).optional());
+        hooks.add(Hook.head("chat-screen-click", GUI_CHAT, "mouseClicked", "func_73864_a", "(III)V", new int[] {1, 2, 3}, true,
+                args -> t.chatScreenClicked((Integer) args[0], (Integer) args[1], (Integer) args[2])).optional());
+        hooks.add(Hook.head("chat-screen-key", GUI_CHAT, "keyTyped", "func_73869_a", "(CI)V", new int[] {1, 2}, true,
+                args -> t.chatScreenKey((Character) args[0], (Integer) args[1])).optional());
+
+        String tooltip = "(Lnet/minecraft/client/gui/ScaledResolution;F)V";
+        hooks.add(Hook.head("hotbar", INGAME, "renderTooltip", "func_180479_a", tooltip, new int[0], false, args -> {
+            box.hotbarStart();
+            return false;
+        }).optional());
+        hooks.add(Hook.beforeCall("hotbar-rect", INGAME, "renderTooltip", "func_180479_a", tooltip,
+                INGAME, "drawTexturedModalRect", "func_73729_b", "(IIIIII)V", new int[0], args -> {
+                    box.hotbarDone();
+                    box.hotbarRect();
+                    return false;
+                }).optional());
+        hooks.add(Hook.beforeCall("hotbar-after", INGAME, "renderTooltip", "func_180479_a", tooltip,
+                "net/minecraft/client/renderer/GlStateManager", "enableRescaleNormal", "func_179091_B", "()V", new int[0], args -> {
+                    box.hotbarDone();
+                    return false;
+                }).optional());
+        hooks.add(Hook.tail("hotbar-end", INGAME, "renderTooltip", "func_180479_a", tooltip, new int[0], args -> {
+            box.hotbarDone();
+            return false;
+        }).optional());
+
+        String debugBox = "(Lnet/minecraft/entity/Entity;DDDFF)V";
+        hooks.add(Hook.head("hitbox", "net/minecraft/client/renderer/entity/RenderManager", "renderDebugBoundingBox", "func_85094_b",
+                debugBox, new int[] {1}, false, args -> {
+                    box.boxStart(args[0]);
+                    return false;
+                }).optional());
+        hooks.add(Hook.tail("hitbox-end", "net/minecraft/client/renderer/entity/RenderManager", "renderDebugBoundingBox", "func_85094_b",
+                debugBox, new int[0], args -> {
+                    box.boxEnd();
+                    return false;
+                }).optional());
+        hooks.add(Hook.head("hitbox-outline", "net/minecraft/client/renderer/RenderGlobal", "drawOutlinedBoundingBox", "func_181563_a",
+                "(Lnet/minecraft/util/AxisAlignedBB;IIII)V", new int[] {0, 1, 2, 3, 4}, false, args -> {
+                    box.outline(args);
+                    return false;
+                }).writeBack(1, 2, 3).optional());
     }
 }

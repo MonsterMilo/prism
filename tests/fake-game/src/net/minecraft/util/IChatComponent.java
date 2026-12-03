@@ -1,2 +1,2 @@
 package net.minecraft.util;
-public interface IChatComponent { String getUnformattedText(); String getFormattedText(); ChatStyle getChatStyle(); }
+public interface IChatComponent { String getUnformattedText(); String getFormattedText(); ChatStyle getChatStyle(); java.util.List<IChatComponent> getSiblings(); }

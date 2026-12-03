@@ -53,6 +53,12 @@ final class Names {
         {"Container", "net.minecraft.inventory.Container", "xi"},
         {"Slot", "net.minecraft.inventory.Slot", "yg"},
         {"IWorldNameable", "net.minecraft.world.IWorldNameable", "op"},
+        {"GuiIngame", "net.minecraft.client.gui.GuiIngame", "avo"},
+        {"GuiNewChat", "net.minecraft.client.gui.GuiNewChat", "avt"},
+        {"ChatLine", "net.minecraft.client.gui.ChatLine", "ava"},
+        {"GuiChat", "net.minecraft.client.gui.GuiChat", "awv"},
+        {"GuiTextField", "net.minecraft.client.gui.GuiTextField", "avw"},
+        {"ScaledResolution", "net.minecraft.client.gui.ScaledResolution", "avr"},
     };
 
     /** key, MCP, SRG, vanilla */
@@ -100,6 +106,12 @@ final class Names {
         {"Slot#yDisplayPosition", "yDisplayPosition", "field_75221_f", "g"},
         {"Slot#slotNumber", "slotNumber", "field_75222_d", "e"},
         {"Slot#inventory", "inventory", "field_75224_c", "d"},
+        {"Minecraft#ingameGUI", "ingameGUI", "field_71456_v", "q"},
+        {"GuiIngame#updateCounter", "updateCounter", "field_73837_f", "n"},
+        {"GuiNewChat#drawnChatLines", "drawnChatLines", "field_146253_i", "i"},
+        {"GuiNewChat#scrollPos", "scrollPos", "field_146250_j", "j"},
+        {"GameSettings#chatOpacity", "chatOpacity", "field_74357_r", "q"},
+        {"GuiChat#inputField", "inputField", "field_146415_a", "a"},
     };
 
     /** key, descriptor (MCP and Forge), MCP, SRG, vanilla, vanilla descriptor */
@@ -192,5 +204,19 @@ final class Names {
         {"PotionEffect#getAmplifier", "()I", "getAmplifier", "func_76458_c", "c", "()I"},
         {"Slot#getStack", "()Lnet/minecraft/item/ItemStack;", "getStack", "func_75211_c", "d", "()Lzx;"},
         {"IWorldNameable#getDisplayName", "()Lnet/minecraft/util/IChatComponent;", "getDisplayName", "func_145748_c_", "f_", "()Leu;"},
+        {"GuiIngame#getChatGUI", "()Lnet/minecraft/client/gui/GuiNewChat;", "getChatGUI", "func_146158_b", "d", "()Lavt;"},
+        {"GuiNewChat#refreshChat", "()V", "refreshChat", "func_146245_b", "b", "()V"},
+        {"GuiNewChat#getChatOpen", "()Z", "getChatOpen", "func_146241_e", "e", "()Z"},
+        {"GuiNewChat#getLineCount", "()I", "getLineCount", "func_146232_i", "i", "()I"},
+        {"GuiNewChat#getChatScale", "()F", "getChatScale", "func_146244_h", "h", "()F"},
+        {"ChatLine#getChatComponent", "()Lnet/minecraft/util/IChatComponent;", "getChatComponent", "func_151461_a", "a", "()Leu;"},
+        {"ChatLine#getUpdatedCounter", "()I", "getUpdatedCounter", "func_74540_b", "b", "()I"},
+        {"GuiTextField#getText", "()Ljava/lang/String;", "getText", "func_146179_b", "b", "()Ljava/lang/String;"},
+        {"NetHandlerPlayClient#getPlayerInfo(Ljava/lang/String;)Lnet/minecraft/client/network/NetworkPlayerInfo;", "(Ljava/lang/String;)Lnet/minecraft/client/network/NetworkPlayerInfo;", "getPlayerInfo", "func_175104_a", "a", "(Ljava/lang/String;)Lbdc;"},
+        {"ScaledResolution#getScaleFactor", "()I", "getScaleFactor", "func_78325_e", "e", "()I"},
+        {"GlStateManager#pushMatrix", "()V", "pushMatrix", "func_179094_E", "E", "()V"},
+        {"GlStateManager#popMatrix", "()V", "popMatrix", "func_179121_F", "F", "()V"},
+        {"GlStateManager#translate(FFF)V", "(FFF)V", "translate", "func_179109_b", "b", "(FFF)V"},
+        {"GlStateManager#scale(FFF)V", "(FFF)V", "scale", "func_179152_a", "a", "(FFF)V"},
     };
 }

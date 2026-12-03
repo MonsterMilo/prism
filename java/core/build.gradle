@@ -44,5 +44,9 @@ processResources {
         into 'builtin'
         rename { 'helpers.plugin' }
     }
+    from(project(':builtin-visuals').tasks.named('jar')) {
+        into 'builtin'
+        rename { 'visuals.plugin' }
+    }
 }
 assemble.dependsOn shadowJar

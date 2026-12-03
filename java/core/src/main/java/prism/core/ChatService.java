@@ -65,10 +65,36 @@ final class ChatService {
             ChatReceiveEvent e = bus.post(new ChatReceiveEvent(t, plain, (String) formattedText.invoke(component), component));
             if (e.isCancelled()) return true;
             if (e.replacement() != null) componentField.set(packet, textComponent.newInstance(e.replacement()));
+            else if (!e.edits().isEmpty()) edit(component, e.edits(), 0);
         } catch (Throwable t) {
             log.error("chat event failed", t);
         }
         return false;
+    }
+
+    private Field textField;
+    private Method siblings;
+
+    /** Runs the edits on the text of the component and its parts (their styles stay). */
+    private void edit(Object component, java.util.List<java.util.function.UnaryOperator<String>> edits, int depth) throws Exception {
+        if (component == null || depth > 20) return;
+        if (textField == null) {
+            for (Field f : textComponent.getDeclaringClass().getDeclaredFields()) {
+                if (!java.lang.reflect.Modifier.isStatic(f.getModifiers()) && f.getType() == String.class) {
+                    f.setAccessible(true);
+                    textField = f;
+                    break;
+                }
+            }
+            Class<?> chat = Class.forName(Remap.cls(mappings, "net.minecraft.util.IChatComponent"), false, loader);
+            siblings = chat.getMethod(Remap.member(mappings, "getSiblings", "func_150253_a"));
+        }
+        if (textComponent.getDeclaringClass().isInstance(component) && textField != null) {
+            String text = (String) textField.get(component), was = text;
+            for (java.util.function.UnaryOperator<String> edit : edits) text = edit.apply(text);
+            if (text != null && !text.equals(was)) textField.set(component, text);
+        }
+        for (Object part : (java.util.List<?>) siblings.invoke(component)) edit(part, edits, depth + 1);
     }
 
     private synchronized boolean resolveReceive(Class<?> packetClass) {

@@ -170,7 +170,7 @@ ls "$W/home/cache/plugins/$GAME/" | grep -q "builtin-stats.jar" || fail "built-i
 echo "ok  injected, core started on the game's class loader, plugin loaded, built-in Stats, chat on client thread"
 
 # hooks
-grep -q "hooks placed: 15" "$W/home/logs/prism.log" || fail "not all 15 hooks placed"
+grep -q "hooks placed: 33" "$W/home/logs/prism.log" || fail "not all 33 hooks placed"
 wait_for "$W/home/logs/prism.log" "counts tick=[1-9][0-9]* overlay=[1-9][0-9]* world=[1-9]"
 grep -q "overlay size 427x240 pt 0.5" "$W/home/logs/prism.log" || fail "overlay event values wrong"
 wait_for "$W/out.txt" "DRAW text '§dHook"
@@ -330,7 +330,7 @@ wait_for "$O" "§d§l✦ §r§fEnabled HookTest"
 wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
 say "/prism plugins"
 wait_for "$O" "Plugins (2): §aExample"
-grep -q "Built in: §aStats§f, §aNicks§f, §aBlacklist Tags§f, §aPregame§f, §aAnticheat§f, §aHelpers$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Pregame, Anticheat, Helpers) on their own line"
+grep -q "Built in: §aStats§f, §aNicks§f, §aBlacklist Tags§f, §aPregame§f, §aAnticheat§f, §aHelpers§f, §aVisuals$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Pregame, Anticheat, Helpers, Visuals) on their own line"
 echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"
 
 # in-game menu
@@ -926,6 +926,63 @@ wait_for "$L" "location .*lobby9"
 grep -q "\[helpers\].*\(failed\|error\)\|menu tints failed\|menu drawing not available" "$L" && fail "helpers errors in the log"
 echo "ok  helpers: generator and event timers (holograms, sidebar, upgrades), traps, upgrades, effects, teammates, shop tints, middle clicks"
 
+# built-in Visuals: the chat cleaner, chat tabs, search and faces; the hotbar slide; hitboxes in team colours
+grep -q "enabled Visuals " "$L" || fail "built-in Visuals not enabled"
+chatframe() { awk '/^GAME CHATFRAME$/{prev=cur; cur=""; next} /^GAME (CHATLINE|FACE)/{cur=cur $0 "\n"} END{printf "%s", prev}' "$O"; }
+flag system "$(printf '%s\n' '§9Party §8> §b[MVP§c+§b] Bob§f: party hello' '§b[MVP§c+§b] Steve §6joined the lobby!' '§2Guild > §7Pal§f: guild hi' '§b[MVP§c+§b] Alice§f: hello all')"
+wait_for "$O" "GAME CHAT 1 §b\[MVP§c+§b\] Alice§f: hello all"
+grep -q "GAME CHAT 1 §9P §8> §b\[MVP§c+§b\] Bob§f: party hello" "$O" || fail "Party > not shortened"
+grep -q "GAME CHAT 1 §2G > §7Pal§f: guild hi" "$O" || fail "Guild > not shortened"
+grep "GAME CHAT" "$O" | grep -q "joined the lobby" && fail "a lobby join wasn't hidden"
+flag chatlog 1
+flag openchat 1
+screen_is net.minecraft.client.gui.GuiChat
+sleep 0.5
+F=$(chatframe)
+echo "$F" | grep -q "GAME CHATLINE §b\[MVP§c+§b\] Alice§f: hello all at 11$" || fail "no room for Alice's face: $F"
+echo "$F" | grep -q "GAME FACE at 2," || fail "no face drawn: $F"
+echo "$F" | grep -q "GAME CHATLINE §2G > §7Pal§f: guild hi at 2$" || fail "a line moved for a player not in the tab list: $F"
+ROW=$(echo "$F" | grep "^GAME CHATLINE" | grep -n "Alice§f: hello all" | cut -d: -f1)
+MY=$((208 - (ROW - 1) * 9))   # Alice's line (row 0 is the newest, at y 208)
+flag mouse "30 $MY"
+flag click "30 $MY"   # the word under the mouse is found past the face
+wait_for "$O" "GAME CHAT HOVER x=18 §b\[MVP§c+§b\] Alice"
+flag click "80 218"   # the Party tab
+sleep 0.5
+F=$(chatframe)
+echo "$F" | grep -q "party hello" || fail "the Party tab hid party chat: $F"
+echo "$F" | grep -q "hello all\|guild hi" && fail "the Party tab showed other chat: $F"
+flag click "80 218"   # Party again: back to All
+sleep 0.5
+chatframe | grep -q "hello all" || fail "All didn't come back"
+flag click "190 218"   # Search, then type
+flag chars "guild"
+sleep 0.5
+F=$(chatframe)
+echo "$F" | grep -q "guild hi" || fail "search hid the match: $F"
+echo "$F" | grep -q "hello all\|party hello" && fail "search showed other lines: $F"
+flag key 28   # Enter sends nothing while searching
+sleep 0.3
+screen_is net.minecraft.client.gui.GuiChat
+grep -q "SERVER GOT C01PacketChatMessage guild" "$O" && fail "a search was sent as chat"
+flag key 1
+screen_is null
+sleep 0.3
+flag chatlog 0
+flag hotbarlog 1
+flag slot 0
+wait_for "$O" "GAME HOTBAR at 121$"
+flag slot 8
+wait_for "$O" "GAME HOTBAR at 281$"
+grep "GAME HOTBAR at" "$O" | awk '$4 > 121 && $4 < 281' | grep -q . || fail "the hotbar's selection jumped instead of sliding"
+flag hotbarlog 0
+flag hitboxes 1
+wait_for "$O" "GAME BOX 255 85 85"   # Alice (red team)
+grep -q "GAME BOX 85 85 255" "$O" || fail "Bob's hitbox isn't blue"
+grep -q "GAME BOX 255 0 0" "$O" || fail "the eye line lost its own colour"
+grep -q "\[visuals\].*\(failed\|error\)\|chat faces failed\|chat filter failed\|hotbar slide failed\|hitbox colours failed" "$L" && fail "visuals errors in the log"
+echo "ok  visuals: shorter channels, hidden joins, chat tabs, search, faces (and hover past them), hotbar slide, team hitboxes"
+
 # built-in Anticheat: the game's packets written back to bytes and read like a recording. Cheater
 # blocks right after every hit (Auto Block-Hit, reason on hover, card); Mate does too but is on your team.
 grep -q "enabled Anticheat " "$L" || fail "built-in Anticheat not enabled"
@@ -1015,8 +1072,8 @@ cp "$ROOT/java/example-plugin/build/libs/example-plugin.jar" "$W/home/plugins/ex
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
 for _ in $(seq 1 100); do tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" && break; sleep 0.1; done
 tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" || fail "re-inject didn't load"
-for _ in $(seq 1 50); do grep -q "hooks placed: 15" "$W/home/logs/prism.log" && break; sleep 0.1; done
-grep -q "hooks placed: 15" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
+for _ in $(seq 1 50); do grep -q "hooks placed: 33" "$W/home/logs/prism.log" && break; sleep 0.1; done
+grep -q "hooks placed: 33" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
 wait_for "$W/home/logs/prism.log" "enabled, connected=true server=embedded"   # attached to the open connection
 echo "ok  injected again, hooks placed again"
 echo "ALL PASSED"

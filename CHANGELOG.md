@@ -3,6 +3,16 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.33.0
+- New built-in category, Visuals
+- Chat tabs over the chat box (Game, Party, Guild, DMs; pick several), with a dot when a hidden tab gets a message
+- Chat search: the Search tab shows only lines with what you type
+- Chat heads: player faces before their messages
+- Chat cleaner: shorter channel names (P >, G >, F >; names stay clickable), lobby joins and ads hidden, optional gg hiding and white chat
+- Hotbar slide: the selection box slides between slots
+- Team hitboxes: hitboxes (F3+B) in each player's team colour
+- Plugin API: `game().chatBox()` (filters, faces, typed text), `game().visuals()`, chat screen events, `ChatReceiveEvent.edit(...)`
+
 ## 0.32.1
 - Stats: monthly columns now cover the last 30 days, or this month from the 1st (Stats > Monthly stats > Period)
 
