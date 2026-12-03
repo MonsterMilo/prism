@@ -49,21 +49,30 @@ final class Score {
      * most 50).
      */
     static int disconnects(Map<String, Object> bw) {
-        if (bw == null) return 0;
-        double total = Json.num(bw, "final_deaths_bedwars", 0).doubleValue();
-        if (total < 20) return 0;   // too few to tell
-        double caused = 0;
+        return disconnects(finals(bw));
+    }
+
+    /** The same from {final deaths, disconnects}. */
+    static int disconnects(int[] d) {
+        if (d == null || d[0] < 20) return 0;   // too few to tell
+        double total = d[0], over = d[1] - total * FREE_DC;
+        if (over <= 0) return 0;
+        return (int) (Math.min(140, Math.round(7 * over * 100 / total)) + Math.min(50, Math.round(over / 20)));
+    }
+
+    /** {final deaths, disconnects among them}, or null without the stats split by cause. */
+    static int[] finals(Map<String, Object> bw) {
+        if (bw == null) return null;
+        int total = Json.num(bw, "final_deaths_bedwars", 0).intValue();
+        int caused = 0;
         boolean any = false;
         for (String c : CAUSES) {
             Object v = bw.get(c + "_final_deaths_bedwars");
             if (v instanceof Number) {
-                caused += ((Number) v).doubleValue();
+                caused += ((Number) v).intValue();
                 any = true;
             }
         }
-        if (!any) return 0;   // trimmed stats: can't tell
-        double over = total - caused - total * FREE_DC;
-        if (over <= 0) return 0;
-        return (int) (Math.min(140, Math.round(7 * over * 100 / total)) + Math.min(50, Math.round(over / 20)));
+        return any ? new int[] {total, Math.max(0, total - caused)} : null;   // trimmed stats: can't tell
     }
 }

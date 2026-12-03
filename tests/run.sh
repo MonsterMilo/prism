@@ -811,6 +811,10 @@ tr -d ' \n' < "$W/api-posts" | grep -q "/v3/players{[^}]*00000000000040008000000
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "GAME TEXT §f777 at" && break; sleep 0.3; done
 tabframe | grep -q "GAME TEXT §f777 at" || fail "a named nick's row didn't get the real player's stats: $(tabframe)"
 grep -q "/v3/player/blacklist" "$W/api-posts" || fail "Aurora not asked"
+# the game starts: risky players' disconnect share in one line, the numbers on hover
+flag system "§eProtect your bed and destroy the enemy beds."
+wait_for "$O" "§7Disconnects: .*§fCleanGuy §c30% §8(+141).*HOVER{.*§fCleanGuy §7- §f30§7 of §f100§7 final deaths are disconnects"
+grep "§7Disconnects: " "$O" | grep -q "§fTagGuy §8?" || fail "a risky player without stats was left out of the disconnects line"
 say "/prism set tags general.verified true"   # Tricklist's tag isn't confirmed
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "TrickGuy§r §6CC" || break; sleep 0.2; done
 tabframe | grep -q "TrickGuy§r §6CC" && fail "an unconfirmed tag showed with Checked tags only"
@@ -834,7 +838,7 @@ wait_for "$O" "SkinNick isn't in your game (nicks can't be tagged)"
 grep -q '"key": "sources.source-urchin"' "$C/tags.schema.json" || fail "no Urchin key box in Blacklist Tags"
 grep -q '"source": "aurora"' "$C/nicks.schema.json" || fail "no Aurora key box in Nicks"
 grep -q "urkey\|trickkey\|xadkey" "$L" && fail "a key reached the log"
-echo "ok  blacklist tags: Urchin, Aurora, Tricklist, Xadia icons, red rows from tags and stats, alerts, checked only, /tag, key boxes"
+echo "ok  blacklist tags: Urchin, Aurora, Tricklist, Xadia icons, red rows from tags and stats, alerts, disconnects at game start, checked only, /tag, key boxes"
 
 # built-in Pregame: parties joining a Bed Wars pregame (join lines close together), leaves, Auto Dodge with retries
 grep -q "enabled Pregame " "$L" || fail "built-in Pregame not enabled"
