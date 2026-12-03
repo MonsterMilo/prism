@@ -19,5 +19,10 @@ public enum SettingType {
     /** Several of a fixed list, in the order they were picked (e.g. columns). Value: List of String. */
     PICKS,
     /** Tab list columns: picks shown as an example tab list to drag around. Value: List of String. */
-    COLUMNS
+    COLUMNS,
+    /** A web source's on switch and key box: the same ones as on Sources and keys. Has no value. */
+    SOURCE;
+
+    /** Buttons and sources hold nothing to save. */
+    public boolean valueless() { return this == BUTTON || this == SOURCE; }
 }

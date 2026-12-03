@@ -172,7 +172,7 @@ pub struct PluginFile {
 
 /// Menu order of Prism's built-in categories (the core's PluginManager.BUILTINS). Any other
 /// builtin/<name>.plugin in the core jar is still listed, after these.
-const BUILTINS: &[&str] = &["stats", "nicks"];
+const BUILTINS: &[&str] = &["stats", "nicks", "tags"];
 
 /// The built-in categories inside this build's core jar (builtin/<name>.plugin, each a plugin jar).
 pub fn builtins() -> Vec<PluginFile> {
@@ -394,6 +394,8 @@ pub enum Kind {
     Picks,
     /// tab list columns: picks shown as an example tab list to drag around
     Columns,
+    /// a web source's switch and key box, the same as on Sources and keys
+    Source,
 }
 
 /// One option of a columns setting: its heading, the group it's listed under, its cells for the
@@ -421,6 +423,8 @@ pub struct SettingSchema {
     pub labels: Vec<String>,
     /// columns settings: one per option
     pub columns: Vec<ColumnSchema>,
+    /// source settings: the source's id
+    pub source: String,
 }
 
 #[derive(Clone)]
@@ -458,6 +462,7 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
                 "button" => Kind::Button,
                 "picks" => Kind::Picks,
                 "columns" => Kind::Columns,
+                "source" => Kind::Source,
                 _ => continue, // from a newer Prism: skip what we can't show
             };
             let num = |k: &str| st.get(k).and_then(Value::as_f64).unwrap_or(0.0);
@@ -487,6 +492,7 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
                             .collect()
                     })
                     .unwrap_or_default(),
+                source: str_of(st, "source"),
             });
         }
         if settings.is_empty() {

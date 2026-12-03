@@ -1,0 +1,168 @@
+package prism.builtin.tags;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+import prism.api.json.Json;
+
+/**
+ * One blacklist tag: who put it there, what kind, and how it shows (an icon in its colour) and
+ * counts toward the sniper score. Each source's answer is read into these.
+ */
+final class Tag {
+    final String source, type, icon, color, reason;
+    /** Toward the sniper score (light red from 50, dark red from 150). */
+    final int points;
+    /** Checked by the blacklist's people (not automatic, confirmed, verified). */
+    final boolean checked;
+
+    Tag(String source, String type, String icon, String color, int points, String reason, boolean checked) {
+        this.source = source;
+        this.type = type;
+        this.icon = icon;
+        this.color = color;
+        this.points = points;
+        this.reason = reason == null ? "" : reason;
+        this.checked = checked;
+    }
+
+    /** Kinds of tag the blacklists share (by lowercase name, spaces as _): name, icon, colour, points. */
+    private static final Map<String, Object[]> KINDS = new HashMap<>();
+
+    private static void kind(String key, String name, String icon, String color, int points) {
+        KINDS.put(key, new Object[] {name, icon, color, points});
+    }
+
+    static {
+        kind("sniper", "Sniper", "S", "§c", 150);
+        kind("possible_sniper", "Possible Sniper", "PS", "§e", 100);
+        kind("legit_sniper", "Legit Sniper", "LS", "§e", 100);
+        kind("confirmed_cheater", "Confirmed Cheater", "CCC", "§5", 150);
+        kind("blatant_cheater", "Blatant Cheater", "BC", "§6", 150);
+        kind("closet_cheater", "Closet Cheater", "CC", "§6", 150);
+        kind("cheater", "Cheater", "CH", "§6", 150);
+        kind("risky", "Risky", "R", "§e", 70);
+        kind("replays_needed", "Replays Needed", "RN", "§7", 60);
+        kind("caution", "Caution", "C", "§7", 60);
+        kind("other", "Caution", "C", "§7", 60);
+        kind("annoying", "Annoying", "A", "§7", 50);
+        kind("info", "Info", "I", "§8", 0);
+        kind("account", "Account", "AC", "§8", 0);
+    }
+
+    /** A tag of a known kind (or "?" in grey for one we don't know). Unchecked tags count half. */
+    static Tag of(String source, String kind, String reason, boolean checked) {
+        String key = kind == null ? "" : kind.trim().toLowerCase(Locale.ROOT).replace(' ', '_').replace('-', '_');
+        Object[] k = KINDS.get(key);
+        if (k == null) {   // "Cheater/Risky": the strongest part
+            for (String part : key.split("/")) {
+                Object[] p = KINDS.get(part.trim());
+                if (p != null && (k == null || (Integer) p[3] > (Integer) k[3])) k = p;
+            }
+        }
+        if (k == null) {
+            String name = kind == null || kind.isEmpty() ? "Tagged" : Character.toUpperCase(kind.charAt(0)) + kind.substring(1).replace('_', ' ');
+            return new Tag(source, name, "?", "§7", checked ? 60 : 30, reason, checked);
+        }
+        int points = (Integer) k[3];
+        return new Tag(source, (String) k[0], (String) k[1], (String) k[2], checked ? points : points / 2, reason, checked);
+    }
+
+    // ------------------------------------------------------------------ each source's answer
+
+    static String plain(UUID id) { return id.toString().replace("-", ""); }
+
+    private static UUID parse(String s) {
+        if (s == null) return null;
+        String h = s.replace("-", "");
+        if (!h.matches("[0-9a-fA-F]{32}")) return null;
+        return new UUID(Long.parseUnsignedLong(h.substring(0, 16), 16), Long.parseUnsignedLong(h.substring(16), 16));
+    }
+
+    /** Urchin, POST /v3/players: {"players": {uuid: [{tag_type, reason}]}}. */
+    static Map<UUID, List<Tag>> urchin(Object body, List<UUID> asked) {
+        Map<UUID, List<Tag>> out = empty(asked);
+        Map<String, Object> players = Json.obj(body, "players");
+        if (players == null) return out;
+        for (Map.Entry<String, Object> e : players.entrySet()) {
+            UUID id = parse(e.getKey());
+            if (id == null || !(e.getValue() instanceof List)) continue;
+            List<Tag> tags = new ArrayList<>();
+            for (Object t : (List<?>) e.getValue()) {
+                String type = Json.str(t, "tag_type");
+                if (type == null) type = Json.str(t, "type");
+                if (type != null) tags.add(of("Urchin", type, Json.str(t, "reason"), true));
+            }
+            out.put(id, tags);
+        }
+        return out;
+    }
+
+    /** Aurora, POST /v3/player/blacklist: {uuid: {blacklisted, data: {type, reason, added_by, display}}}. */
+    static Map<UUID, List<Tag>> aurora(Object body, List<UUID> asked) {
+        Map<UUID, List<Tag>> out = empty(asked);
+        if (!(body instanceof Map)) return out;
+        for (Map.Entry<?, ?> e : ((Map<?, ?>) body).entrySet()) {
+            UUID id = parse(String.valueOf(e.getKey()));
+            if (id == null) continue;
+            List<Tag> tags = new ArrayList<>();
+            if (Boolean.TRUE.equals(Json.at(e.getValue(), "blacklisted"))) {
+                Object d = Json.at(e.getValue(), "data");
+                Object list = Json.at(d, "tags");
+                List<?> each = list instanceof List ? (List<?>) list : java.util.Collections.singletonList(d);
+                for (Object t : each) {
+                    String type = Json.str(t, "type");
+                    if (type == null || type.equalsIgnoreCase("SAFELIST")) continue;
+                    String by = Json.str(t, "added_by"), display = Json.str(t, "display");
+                    boolean auto = Boolean.TRUE.equals(Json.at(t, "automatic")) || "system".equalsIgnoreCase(by)
+                            || (display != null && display.toLowerCase(Locale.ROOT).contains("automatic"));
+                    tags.add(of("Aurora", type, Json.str(t, "reason"), !auto));
+                }
+            }
+            out.put(id, tags);
+        }
+        return out;
+    }
+
+    /** TrickAPI's Tricklist, GET /api/tricklist/view-tags?search=: [{mc_uuid, tag_type, reason, confirmed}]. */
+    static Map<UUID, List<Tag>> tricklist(Object body, List<UUID> asked) {
+        Map<UUID, List<Tag>> out = empty(asked);
+        Object list = body instanceof List ? body : Json.at(body, "tags");
+        if (!(list instanceof List)) return out;
+        for (Object t : (List<?>) list) {
+            UUID id = parse(Json.str(t, "mc_uuid"));
+            String type = Json.str(t, "tag_type");
+            if (type == null) type = Json.str(t, "type");
+            if (id == null || type == null || !out.containsKey(id)) continue;
+            Object c = Json.at(t, "confirmed");
+            out.get(id).add(of("Tricklist", type, Json.str(t, "reason"), Boolean.TRUE.equals(c) || Integer.valueOf(1).equals(c)
+                    || (c instanceof Number && ((Number) c).intValue() == 1)));
+        }
+        return out;
+    }
+
+    /** Xadia, GET /v1/player/{uuid}: {tags: [{type, label, reason, verified, staff_added}]}. */
+    static List<Tag> xadia(Object body) {
+        List<Tag> tags = new ArrayList<>();
+        Object list = Json.at(body, "tags");
+        if (!(list instanceof List)) return tags;
+        for (Object t : (List<?>) list) {
+            String type = Json.str(t, "type");
+            if (type == null) type = Json.str(t, "label");
+            if (type == null) continue;
+            boolean checked = Boolean.TRUE.equals(Json.at(t, "verified")) || Boolean.TRUE.equals(Json.at(t, "staff_added"));
+            tags.add(of("Xadia", type, Json.str(t, "reason"), checked));
+        }
+        return tags;
+    }
+
+    private static Map<UUID, List<Tag>> empty(List<UUID> asked) {
+        Map<UUID, List<Tag>> out = new HashMap<>();
+        for (UUID id : asked) out.put(id, new ArrayList<>());
+        return out;
+    }
+}

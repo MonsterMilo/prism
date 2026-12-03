@@ -69,15 +69,16 @@ public final class NicksPlugin implements Plugin {
         blocks = gen.toggle("blocks", "Block list", true).describe("Says who a nick you blocked was once they change name");
         labels = gen.toggle("labels", "Labels in tab", true).describe("[NICK], or their real name once found");
         tags = gen.toggle("tags", "Labels above names", true).describe("The same label over their head");
-        Section ext = ctx.settings().section("sources", "External sources").describe("Each needs your key in Sources and keys");
-        numbers = ext.toggle("numbers", "Number denicker", true).describe("Names nicks from the numbers in kill and bed lines (Aurora)");
-        range = ext.choice("range", "Number range", "200", RANGES).describe("How far off a number may be");
-        denicker = ext.toggle("denicker", "Denicker API", true).describe("Looks nicks up in the Denicker database");
-
         aurora = ctx.sources().source("aurora", "Aurora", "Number denicker", "bordic.xyz")
                 .key("?key").test("/api/v2/resources/lookup/finals?value=1000&range=0&max=1");
         denickerApi = ctx.sources().source("denicker", "Denicker", "Nick lookups", "http://denicker.ignorelist.com:5025")
                 .key("?key").test("/nick?sources=GAME&nick=Technoblade");
+        Section ext = ctx.settings().section("sources", "External sources").describe("Each needs your key");
+        numbers = ext.toggle("numbers", "Number denicker", true).describe("Names nicks from the numbers in kill and bed lines (Aurora)");
+        range = ext.choice("range", "Number range", "200", RANGES).describe("How far off a number may be");
+        ext.source(aurora);
+        denicker = ext.toggle("denicker", "Denicker API", true).describe("Looks nicks up in the Denicker database");
+        ext.source(denickerApi);
 
         spotted = ctx.alerts().kind("nick", "Nick", 0xFFFF5555, Route.CARD);
         named = ctx.alerts().kind("named", "Nick named", 0xFFFFAA00, Route.CARD, Route.CHAT, Route.SOUND);

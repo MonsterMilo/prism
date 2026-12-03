@@ -59,6 +59,12 @@ public interface Section {
     Setting<Void> button(String key, String label, Runnable action);
 
     /**
+     * A source's on switch and key box, linked to the same ones on Sources and keys (a key typed in
+     * either place is the same key). Its key is "source-" plus the source's id.
+     */
+    Setting<Void> source(prism.api.source.Source source);
+
+    /**
      * Up to {@code max} of {@code options}, in the order the player picked them: shown as one row of
      * chips (click to add at the end, click again to take out) instead of a choice per slot.
      */

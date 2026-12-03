@@ -8,6 +8,7 @@ use crate::{
 };
 use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Margin, Rect, RichText, Sense, Ui};
 use serde_json::Map;
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -693,6 +694,7 @@ impl App {
                     sections,
                     values,
                     game_running,
+                    &mut |_: &mut Ui, _: &str| {},
                 ));
                 saves_instantly(ui, &self.theme);
             }
@@ -777,16 +779,17 @@ impl App {
                 });
             }
             let empty = Map::new();
+            let sources = self.sources.clone().unwrap_or_default();
             for (id, secs) in &groups {
                 let values = self.values.get(id).unwrap_or(&empty);
-                clicks.settings.extend(settings_ui::show(
-                    ui,
-                    &mut self.edit,
-                    id,
-                    secs,
-                    values,
-                    game_running,
-                ));
+                let key_edits = &mut self.key_edits;
+                let mut source = |ui: &mut Ui, sid: &str| {
+                    if let Some(src) = sources.iter().find(|s| s.id == sid) {
+                        source_body(ui, &t, src, key_edits, game_running, clicks);
+                    }
+                };
+                let acts = settings_ui::show(ui, &mut self.edit, id, secs, values, game_running, &mut source);
+                clicks.settings.extend(acts);
             }
             if !groups.is_empty() {
                 saves_instantly(ui, &t);
@@ -825,78 +828,7 @@ impl App {
                 return;
             };
             for src in &list {
-                widgets::card(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(semi(&src.label, 15.0).color(if src.enabled { t.text } else { t.muted }));
-                        let (word, color) = if !src.enabled {
-                            ("Off".to_string(), t.faint)
-                        } else if src.needs_key && !src.has_key {
-                            ("No key".to_string(), t.faint)
-                        } else {
-                            let c = match src.ok {
-                                Some(true) => t.good,
-                                Some(false) => t.bad,
-                                None => t.faint,
-                            };
-                            (src.status.clone(), c)
-                        };
-                        if !word.is_empty() {
-                            widgets::status(ui, &word, color);
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let mut on = src.enabled;
-                            if widgets::switch(ui, &mut on).changed() {
-                                clicks.source_toggles.push((src.id.clone(), on));
-                            }
-                        });
-                    });
-                    let mut line = vec![src.what.clone(), src.host.clone()];
-                    if !src.users.is_empty() {
-                        line.push(format!("Used by {}", src.users.join(", ")));
-                    }
-                    line.retain(|l| !l.is_empty());
-                    ui.label(RichText::new(line.join("  ·  ")).size(12.5).color(t.muted));
-                    if !src.needs_key {
-                        return;
-                    }
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        let buf = self.key_edits.entry(src.id.clone()).or_default();
-                        let hint = if src.has_key {
-                            "Key saved · paste a new one to replace it"
-                        } else {
-                            "Paste your key"
-                        };
-                        let buttons = 90.0 + if src.has_key { 120.0 } else { 0.0 };
-                        let resp = ui.add(
-                            egui::TextEdit::singleline(buf)
-                                .password(true)
-                                .hint_text(RichText::new(hint).color(t.faint))
-                                .desired_width((ui.available_width() - buttons).max(120.0))
-                                .margin(egui::vec2(10.0, 7.0)),
-                        );
-                        let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        let typed = !buf.trim().is_empty();
-                        if typed && (Btn::primary("Save").small().show(ui).clicked() || enter) {
-                            clicks.keys.push((src.id.clone(), buf.trim().to_string()));
-                        }
-                        if src.has_key && !typed {
-                            if src.can_test
-                                && Btn::secondary("Test")
-                                    .small()
-                                    .enabled(game_running)
-                                    .show(ui)
-                                    .on_disabled_hover_text("Tests run in the game: open Minecraft with Prism")
-                                    .clicked()
-                            {
-                                clicks.tests.push(Some(src.id.clone()));
-                            }
-                            if Btn::ghost("Remove").small().icon(Icon::Trash).show(ui).clicked() {
-                                clicks.keys.push((src.id.clone(), String::new()));
-                            }
-                        }
-                    });
-                });
+                widgets::card(ui, |ui| source_body(ui, &t, src, &mut self.key_edits, game_running, clicks));
             }
             ui.add_space(4.0);
             ui.label(
@@ -977,14 +909,15 @@ impl App {
                 Some(sections) => {
                     let empty = Map::new();
                     let values = self.values.get(&id).unwrap_or(&empty);
-                    clicks.settings.extend(settings_ui::show(
-                        ui,
-                        &mut self.edit,
-                        &id,
-                        sections,
-                        values,
-                        game_running,
-                    ));
+                    let sources = self.sources.clone().unwrap_or_default();
+                    let key_edits = &mut self.key_edits;
+                    let mut source = |ui: &mut Ui, sid: &str| {
+                        if let Some(src) = sources.iter().find(|s| s.id == sid) {
+                            source_body(ui, &t, src, key_edits, game_running, clicks);
+                        }
+                    };
+                    let acts = settings_ui::show(ui, &mut self.edit, &id, sections, values, game_running, &mut source);
+                    clicks.settings.extend(acts);
                 }
                 None if p.error.is_none() => widgets::card(ui, |ui| {
                     widgets::empty(
@@ -1753,4 +1686,86 @@ fn log_text(log: &str, t: &Theme) -> egui::text::LayoutJob {
         add("\n", body);
     }
     job
+}
+
+/// One source on Sources and keys, or under its switch in a plugin's settings: name, last test,
+/// switch, what it's for, and its key box (the key is never shown, only whether one is saved).
+fn source_body(
+    ui: &mut Ui,
+    t: &Theme,
+    src: &files::SourceState,
+    key_edits: &mut HashMap<String, String>,
+    game_running: bool,
+    clicks: &mut Clicks,
+) {
+    ui.horizontal(|ui| {
+        ui.label(semi(&src.label, 15.0).color(if src.enabled { t.text } else { t.muted }));
+        let (word, color) = if !src.enabled {
+            ("Off".to_string(), t.faint)
+        } else if src.needs_key && !src.has_key {
+            ("No key".to_string(), t.faint)
+        } else {
+            let c = match src.ok {
+                Some(true) => t.good,
+                Some(false) => t.bad,
+                None => t.faint,
+            };
+            (src.status.clone(), c)
+        };
+        if !word.is_empty() {
+            widgets::status(ui, &word, color);
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let mut on = src.enabled;
+            if widgets::switch(ui, &mut on).changed() {
+                clicks.source_toggles.push((src.id.clone(), on));
+            }
+        });
+    });
+    let mut line = vec![src.what.clone(), src.host.clone()];
+    if !src.users.is_empty() {
+        line.push(format!("Used by {}", src.users.join(", ")));
+    }
+    line.retain(|l| !l.is_empty());
+    ui.label(RichText::new(line.join("  ·  ")).size(12.5).color(t.muted));
+    if !src.needs_key {
+        return;
+    }
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        let buf = key_edits.entry(src.id.clone()).or_default();
+        let hint = if src.has_key {
+            "Key saved · paste a new one to replace it"
+        } else {
+            "Paste your key"
+        };
+        let buttons = 90.0 + if src.has_key { 120.0 } else { 0.0 };
+        let resp = ui.add(
+            egui::TextEdit::singleline(buf)
+                .password(true)
+                .hint_text(RichText::new(hint).color(t.faint))
+                .desired_width((ui.available_width() - buttons).max(120.0))
+                .margin(egui::vec2(10.0, 7.0)),
+        );
+        let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let typed = !buf.trim().is_empty();
+        if typed && (Btn::primary("Save").small().show(ui).clicked() || enter) {
+            clicks.keys.push((src.id.clone(), buf.trim().to_string()));
+        }
+        if src.has_key && !typed {
+            if src.can_test
+                && Btn::secondary("Test")
+                    .small()
+                    .enabled(game_running)
+                    .show(ui)
+                    .on_disabled_hover_text("Tests run in the game: open Minecraft with Prism")
+                    .clicked()
+            {
+                clicks.tests.push(Some(src.id.clone()));
+            }
+            if Btn::ghost("Remove").small().icon(Icon::Trash).show(ui).clicked() {
+                clicks.keys.push((src.id.clone(), String::new()));
+            }
+        }
+    });
 }

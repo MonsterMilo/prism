@@ -25,6 +25,12 @@ public interface TabList {
     void label(UUID player, String text);
 
     /**
+     * Colours a player's name in the tab list, e.g. {@code "§c"}; null gives it back its team
+     * colour. When several plugins colour one name, the first plugin's colour shows.
+     */
+    void nameColor(UUID player, String code);
+
+    /**
      * Sorts players within each team, highest score first; NaN keeps a player in the server's
      * order, below the scored ones. {@code null} goes back to the server's order. When two
      * plugins sort, the last one to call this wins; when it stops, the one before sorts again.

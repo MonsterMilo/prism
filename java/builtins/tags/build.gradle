@@ -1,0 +1,9 @@
+// Blacklist Tags: who in your game is on a blacklist, built into Prism (only the public API, like any plugin).
+base { archivesName = 'builtin-tags' }
+jar { archiveVersion = '' }
+dependencies { compileOnly project(':api') }
+// a built-in's version is Prism's
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('plugin.properties') { expand(version: project.version) }
+}

@@ -18,6 +18,12 @@ public interface Source {
     Source test(String path);
 
     /** False while the player has it turned off. */
+    /**
+     * This plugin's requests also work without a key: sent without one until the player pastes one.
+     * Returns this.
+     */
+    default Source optionalKey() { return this; }
+
     boolean enabled();
 
     /** Whether the player has pasted a key (always true for a source without one). */

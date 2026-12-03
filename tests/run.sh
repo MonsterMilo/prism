@@ -14,7 +14,12 @@ flag() { printf '%s\n' "$2" > "$W/net/$1.tmp"; mv "$W/net/$1.tmp" "$W/net/$1"; f
 # centre "x y" of a clickable thing in the menu's latest layout (logged with -Dprism.menu.debug=true)
 hit() { awk '/menu layout$/{b=""; on=1; next} /^menu layout end/{last=b; on=0; next} on{b=b $0 "\n"} END{printf "%s", last}' "$W/home/logs/prism.log" \
     | awk -v id="$1" '{k=$1; for (i=2; i<=NF-4; i++) k=k " " $i} k==id{printf "%d %d\n", $(NF-3)+$(NF-1)/2, $(NF-2)+$NF/2; f=1; exit} END{exit !f}'; }
-click_on() { local xy=""; sleep 0.3; for _ in $(seq 1 50); do xy=$(hit "$1") && break; sleep 0.1; done; [ -n "$xy" ] || fail "no '$1' in the menu"; flag click "$xy"; }
+# a page out of view in the sidebar: scroll the sidebar down, then back up
+click_on() { local xy=""; sleep 0.3; for _ in $(seq 1 50); do xy=$(hit "$1") && break; sleep 0.1; done
+  if [ -z "$xy" ] && [ "${1#page:}" != "$1" ]; then
+    for j in $(seq 1 20); do flag mouse "90 150"; if [ "$j" -le 10 ]; then flag wheel -120; else flag wheel 120; fi; sleep 0.5; hit "$1" >/dev/null && { sleep 0.5; xy=$(hit "$1"); break; }; done; flag mouse "200 120"
+  fi
+  [ -n "$xy" ] || fail "no '$1' in the menu"; flag click "$xy"; }
 # scrolls the menu body until an id is in view
 seek() { local y; sleep 0.3; for _ in $(seq 1 20); do y=$(hit "$1" | awk '{print $2}' || true); [ -n "$y" ] && [ "$y" -le 185 ] && return 0; flag mouse "200 120"; flag wheel -120; sleep 0.3; done; fail "can't scroll to '$1'"; }
 screen_is() { for _ in $(seq 1 50); do grep "GAME SCREEN" "$W/out.txt" | tail -1 | grep -q "GAME SCREEN $1$" && return 0; sleep 0.1; done; fail "screen should be $1"; }
@@ -63,9 +68,24 @@ SITE=$!
 
 # a stand-in web API for Sources and keys: /check answers 200 only for the key "goodkey"
 APIPORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-python3 - "$APIPORT" >/dev/null 2>&1 <<'PY' &
-import http.server, sys, urllib.parse
+python3 - "$APIPORT" "$W" >/dev/null 2>&1 <<'PY' &
+import http.server, json, sys, urllib.parse
+T = "00000000000040008000000000000"   # blacklist test players: T + b1..b5
 class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
+        data = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        with open(sys.argv[2] + "/api-posts", "a") as f: f.write(self.path + " " + data + "\n")
+        ids = json.loads(data).get("uuids", []) if data.startswith("{") else []
+        if u.path == "/v3/players" and self.headers.get("X-API-Key") != "urkey": code, body = 401, '{"detail":"bad key"}'
+        elif u.path == "/v3/players":
+            code, body = 200, json.dumps({"players": {i: [{"tag_type": "sniper", "reason": "queues"}] for i in ids if i == T + "0b1"}})
+        elif u.path == "/v3/tags" and self.headers.get("X-API-Key") == "urkey": code, body = 201, '{}'
+        elif u.path == "/v3/player/blacklist":
+            code, body = 200, json.dumps({i: {"success": True, "blacklisted": i == T + "0b2",
+                "data": {"type": "RISKY", "reason": "x", "added_by": "someone"} if i == T + "0b2" else {}} for i in ids})
+        else: code, body = 404, "no"
+        self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body.encode())
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query); key = q.get("key", [""])[0]
         if u.path == "/check": code, body = (200, "ok") if key == "goodkey" else (403, "bad key")
@@ -76,6 +96,11 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, '{"success":true,"player":{"displayname":"k3j9x0q2m1","stats":{"Bedwars":{"Experience":500000,' \
                 '"final_kills_bedwars":300,"final_deaths_bedwars":100,"wins_bedwars":50,"losses_bedwars":25,"winstreak":4},' \
                 '"Duels":{"wins":130,"losses":50,"classic_duel_wins":120,"classic_duel_losses":40,"current_winstreak_mode_classic_duel":3}}}}'
+        elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b2":   # new, status hidden, low level
+            code, body = 200, '{"success":true,"player":{"displayname":"RiskGuy","firstLogin":%d,"achievements":{"bedwars_level":20}}}' % (int(__import__("time").time() * 1000) - 86400000)
+        elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b5":   # 30 of 100 final deaths were disconnects
+            code, body = 200, '{"success":true,"player":{"displayname":"CleanGuy","lastLogin":1,"lastLogout":2,"achievements":{"bedwars_level":300},' \
+                '"stats":{"Bedwars":{"final_deaths_bedwars":100,"void_final_deaths_bedwars":60,"entity_attack_final_deaths_bedwars":10}}}}'
         elif u.path == "/v2/player": code, body = 200, '{"success":true,"player":null}'
         elif u.path == "/v2/guild" and q.get("player", [""])[0] == "000000000000400080000000000000fd":
             code, body = 200, '{"success":true,"guild":{"name":"Testers","tag":"TST","exp":260000,"members":[' \
@@ -92,6 +117,11 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/api/v2/resources/lookup/beds" and q.get("value", [""])[0] == "812":
             code, body = 200, '{"success":true,"data":[{"name":"NumGuy","distance":0},{"name":"Third","distance":0}]}'
 
+        elif u.path == "/api/tricklist/view-tags" and self.headers.get("API-Key") == "trickkey":
+            code, body = 200, json.dumps([{"mc_uuid": T + "0b3", "tag_type": "closet_cheater", "reason": "x", "confirmed": 0}]
+                                          if T + "0b3" in q.get("search", [""])[0] else [])
+        elif u.path.startswith("/v1/player/") and key == "xadkey":
+            code, body = 200, json.dumps({"tags": [{"type": "caution", "label": "Caution", "verified": True}] if u.path.endswith("0b4") else []})
         else: code, body = 404, "no"
         self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body.encode())
     def log_message(self, *a): pass
@@ -100,7 +130,7 @@ PY
 API=$!
 trap 's=$?; kill $SITE $API 2>/dev/null || true; (exit $s); cleanup' EXIT
 
-mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Dprism.nicks.blockList=1500 -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,api.bordic.xyz=127.0.0.1:$APIPORT,api.urchin.gg=127.0.0.1:$APIPORT,trickapi.duckdns.org=127.0.0.1:$APIPORT,xadia.club=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Dprism.nicks.blockList=1500 -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -278,7 +308,7 @@ wait_for "$O" "§d\[Prism\] §fEnabled HookTest"
 wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
 say "/prism plugins"
 wait_for "$O" "Plugins (2): §aExample"
-grep -q "Built in: §aStats§f, §aNicks$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks) on their own line"
+grep -q "Built in: §aStats§f, §aNicks§f, §aBlacklist Tags$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags) on their own line"
 echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"
 
 # in-game menu
@@ -303,6 +333,7 @@ click_on "prism/menu.theme<"
 wait_for "$C/prism.settings.json" '"menu.theme": "Classic"'
 click_on "prism/menu.layout#Drawer"   # the drawer layout: pages as rows, settings open under them
 wait_for "$C/prism.settings.json" '"menu.layout": "Drawer"'
+flag mouse "320 150"; for _ in 1 2 3; do flag wheel -120; sleep 0.2; done; sleep 0.5   # HookTest's row is at the bottom: bring it fully into view
 click_on "page:hooktest"
 for _ in $(seq 1 50); do hit "hooktest/general.flag" > /dev/null && break; sleep 0.1; done
 flag mouse "320 150"; sleep 0.3   # the drawer is short on this small screen: scroll the settings into view
@@ -319,7 +350,7 @@ click_on "prism/chat.pluginMessages"
 wait_for "$C/prism.settings.json" '"chat.pluginMessages": false'
 sed -i 's/"menu.layout": "Drawer"/"menu.layout": "Sidebar"/' "$C/prism.settings.json"   # the app switches it back
 for _ in $(seq 1 50); do hit "page:prism" >/dev/null && break; sleep 0.1; done
-flag mouse "90 150"; flag wheel -120; flag mouse "200 120"   # the page list scrolls on this small screen
+flag mouse "90 150"; for _ in 1 2 3 4; do flag wheel -120; sleep 0.2; done; flag mouse "200 120"   # the page list scrolls on this small screen
 for _ in $(seq 1 50); do hit "page:catalog" >/dev/null && break; sleep 0.1; done   # only the sidebar lists it
 hit "page:catalog" >/dev/null || fail "the layout didn't switch back to the sidebar"
 flag mouse "90 150"; flag wheel 360; flag mouse "200 120"   # and back to the top
@@ -684,6 +715,41 @@ grep "GAME CHAT" "$O" | grep -q "Blocked Players" && fail "the hidden block list
 grep -q "denkey\|aurkey" "$L" && fail "a key reached the log"
 grep -q '"key": "general.skins"' "$C/nicks.schema.json" || fail "no Nicks settings in the schema"
 echo "ok  nicks: [NICK] and real names in tab and above names, from skins, the Denicker API, kill/bed numbers and the block list"
+
+# built-in Blacklist Tags: real players in a game looked up on each blacklist (Urchin, Aurora, Tricklist, Xadia); icons, red names, alerts, /tag
+grep -q "enabled Blacklist Tags " "$L" || fail "built-in Blacklist Tags not enabled"
+printf '{"keys": {"hypixel": "plain:%s", "denicker": "plain:%s", "aurora": "plain:%s", "urchin": "plain:%s", "tricklist": "plain:%s", "xadia": "plain:%s"}}\n' \
+    "$(printf hypkey | base64)" "$(printf denkey | base64)" "$(printf aurkey | base64)" "$(printf urkey | base64)" "$(printf trickkey | base64)" "$(printf xadkey | base64)" > "$C/prism.sources.json"
+sleep 1
+TB=00000000-0000-4000-8000-000000000
+flag tabadd "$(printf '%s\n' "${TB}0b1 TagGuy -" "${TB}0b2 RiskGuy -" "${TB}0b3 TrickGuy -" "${TB}0b4 XadGuy -" "${TB}0b5 CleanGuy -")"
+flag location "mini6F BEDWARS - BEDWARS_EIGHT_ONE Lighthouse"
+wait_for "$L" "location .*mini6F"
+for _ in $(seq 1 60); do tabkey; F=$(tabframe); echo "$F" | grep -q "XadGuy§r.*§7\[C\]" && echo "$F" | grep -q "§cCleanGuy" && echo "$F" | grep -q "TrickGuy§r.*§6\[CC\]" && break; sleep 0.3; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §4TagGuy§r.*§c\[S\] at" || fail "Urchin's Sniper tag didn't show (dark red name, [S]): $F"
+echo "$F" | grep -q "GAME TEXT §cRiskGuy§r.*§e\[R\] at" || fail "Aurora's tag + stats didn't show (light red, [R]): $F"
+echo "$F" | grep -q "GAME TEXT §cTrickGuy§r.*§6\[CC\] at" || fail "Tricklist's tag didn't show: $F"
+echo "$F" | grep -q "GAME TEXT §cXadGuy§r.*§7\[C\] at" || fail "Xadia's tag didn't show: $F"
+echo "$F" | grep -q "GAME TEXT §cCleanGuy§r" || fail "disconnects didn't make a light red name: $F"
+echo "$F" | grep -q "CleanGuy§r[^ ]* §" && fail "an untagged player got icons: $F"
+wait_for "$O" "§fTagGuy §7is §cSniper §8(Urchin)"
+wait_for "$L" "card shown: TagGuy \[Tagged is"
+grep -q "/v3/players.*0000000000a" "$W/api-posts" && fail "a nick was looked up"
+grep -q "/v3/player/blacklist" "$W/api-posts" || fail "Aurora not asked"
+say "/prism set tags general.verified true"   # Tricklist's tag isn't confirmed
+for _ in $(seq 1 30); do tabkey; tabframe | grep -q "TrickGuy§r.*\[CC\]" || break; sleep 0.2; done
+tabframe | grep -q "TrickGuy§r.*\[CC\]" && fail "an unconfirmed tag showed with Checked tags only"
+say "/prism set tags general.verified false"
+say "/tag TagGuy queue sniping"
+wait_for "$O" "Tagged TagGuy as a sniper on Urchin"
+tr -d ' \n' < "$W/api-posts" | grep -q '/v3/tags?uuid=000000000000400080000000000000b1{"type":"sniper","reason":"queuesniping"}' || fail "/tag sent the wrong thing: $(cat "$W/api-posts")"
+say "/tag SkinNick he snipes"
+wait_for "$O" "SkinNick isn't in your game (nicks can't be tagged)"
+grep -q '"key": "sources.source-urchin"' "$C/tags.schema.json" || fail "no Urchin key box in Blacklist Tags"
+grep -q '"source": "aurora"' "$C/nicks.schema.json" || fail "no Aurora key box in Nicks"
+grep -q "urkey\|trickkey\|xadkey" "$L" && fail "a key reached the log"
+echo "ok  blacklist tags: Urchin, Aurora, Tricklist, Xadia icons, red names from tags and stats, alerts, checked only, /tag, key boxes"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"

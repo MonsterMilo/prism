@@ -138,11 +138,11 @@ final class SourceService {
                 if (d == null) {
                     d = new Def(id, label == null || label.isEmpty() ? id : label, what == null ? "" : what, host.toLowerCase(Locale.ROOT));
                     defs.put(id, d);
-                } else if (!d.host.equalsIgnoreCase(host)) {
+                } else if (!d.host.equalsIgnoreCase(host) && !sameSite(d.host, host)) {
                     throw new IllegalArgumentException("source '" + id + "' is " + d.host + ", not " + host);
                 }
                 use(d);
-                return new Handle(d, id.equals(HYPIXEL));
+                return new Handle(d, id.equals(HYPIXEL), host.toLowerCase(Locale.ROOT));
             }
         }
 
@@ -151,7 +151,7 @@ final class SourceService {
             synchronized (SourceService.this) {
                 Def d = defs.get(HYPIXEL);
                 use(d);
-                return new Handle(d, true);
+                return new Handle(d, true, d.host);
             }
         }
 
@@ -174,10 +174,14 @@ final class SourceService {
     private final class Handle implements Source {
         final Def d;
         final boolean fixed;
+        /** This plugin's host: the source's, or another part of the same site (api.example.com). */
+        final String host;
+        volatile boolean optional;
 
-        Handle(Def d, boolean fixed) {
+        Handle(Def d, boolean fixed, String host) {
             this.d = d;
             this.fixed = fixed;
+            this.host = host;
         }
 
         @Override public String id() { return d.id; }
@@ -203,10 +207,50 @@ final class SourceService {
             return this;
         }
 
+        @Override
+        public Source optionalKey() {
+            optional = true;
+            return this;
+        }
+
         @Override public boolean enabled() { return isEnabled(d.id); }
         @Override public boolean hasKey() { return d.where == null || storedKey(d.id) != null; }
-        @Override public CompletableFuture<Reply> get(String path) { return ask(d, "GET", path, null, false); }
-        @Override public CompletableFuture<Reply> post(String path, String body) { return ask(d, "POST", path, body == null ? "" : body, false); }
+        @Override public CompletableFuture<Reply> get(String path) {
+            if (fixed && path != null && path.startsWith(SHARED_PATH)) return sharedGet(this, path);
+            return ask(d, host, optional, "GET", path, null, false);
+        }
+        @Override public CompletableFuture<Reply> post(String path, String body) {
+            return ask(d, host, optional, "POST", path, body == null ? "" : body, false);
+        }
+    }
+
+    /** Hypixel player lookups are shared by every plugin for a while: asking again costs no request. */
+    private static final String SHARED_PATH = "/v2/player?uuid=";
+    private static final long SHARED_MS = 10 * 60_000L;
+    private final Map<String, Object[]> shared = new LinkedHashMap<String, Object[]>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) { return size() > 300; }
+    };
+
+    private CompletableFuture<Reply> sharedGet(Handle h, String path) {
+        long now = System.currentTimeMillis();
+        CompletableFuture<Reply> f;
+        synchronized (this) {
+            Object[] had = shared.get(path);   // {future, asked at}
+            if (had != null && now - (Long) had[1] < SHARED_MS) {
+                @SuppressWarnings("unchecked") CompletableFuture<Reply> old = (CompletableFuture<Reply>) had[0];
+                return old;
+            }
+            f = ask(h.d, h.host, false, "GET", path, null, false);
+            shared.put(path, new Object[] {f, now});
+        }
+        f.thenAccept(r -> {
+            if (r.status() == 200) return;
+            synchronized (SourceService.this) {   // failures aren't kept: the next ask tries again
+                Object[] had = shared.get(path);
+                if (had != null && had[0] == f) shared.remove(path);
+            }
+        });
+        return f;
     }
 
     private synchronized void markState() { stateDirty = true; }
@@ -244,36 +288,61 @@ final class SourceService {
         }
     }
 
+    /** Two hosts of one site: the same last two parts of the name (bordic.xyz, api.bordic.xyz), same scheme and port. */
+    static boolean sameSite(String a, String b) {
+        String[] x = split(a), y = split(b);
+        return x[0].equals(y[0]) && x[2].equals(y[2]) && site(x[1]).equals(site(y[1])) && site(x[1]).indexOf('.') > 0;
+    }
+
+    /** {scheme, name, port}. */
+    private static String[] split(String host) {
+        String h = host.toLowerCase(Locale.ROOT);
+        String scheme = h.startsWith("http://") ? "http" : "https";
+        if (scheme.equals("http")) h = h.substring(7);
+        int colon = h.indexOf(':');
+        return new String[] {scheme, colon < 0 ? h : h.substring(0, colon), colon < 0 ? "" : h.substring(colon)};
+    }
+
+    private static String site(String name) {
+        int last = name.lastIndexOf('.');
+        int before = last <= 0 ? -1 : name.lastIndexOf('.', last - 1);
+        return before < 0 ? name : name.substring(before + 1);
+    }
+
     private CompletableFuture<Reply> ask(Def d, String method, String path, String body, boolean testing) {
+        return ask(d, d.host, false, method, path, body, testing);
+    }
+
+    private CompletableFuture<Reply> ask(Def d, String hostName, boolean optional, String method, String path, String body, boolean testing) {
         CompletableFuture<Reply> f = new CompletableFuture<>();
         if (path == null || !path.startsWith("/")) {
             f.complete(Answer.refused("bad path"));
             return f;
         }
         try {
-            web.execute(() -> f.complete(request(d, method, path, body, testing)));
+            web.execute(() -> f.complete(request(d, hostName, optional, method, path, body, testing)));
         } catch (RuntimeException stopping) {
             f.complete(Answer.refused("Prism is stopping"));
         }
         return f;
     }
 
-    private Reply request(Def d, String method, String path, String body, boolean testing) {
+    private Reply request(Def d, String hostName, boolean optional, String method, String path, String body, boolean testing) {
         if (!testing && !isEnabled(d.id)) return Answer.refused("turned off");
         String key = null;
         if (d.where != null) {
             String stored = storedKey(d.id);
-            if (stored == null) return Answer.refused("no key");
-            key = reveal(stored);
-            if (key == null) return Answer.refused("can't read the key: paste it again");
+            if (stored == null && !optional) return Answer.refused("no key");
+            key = stored == null ? null : reveal(stored);
+            if (stored != null && key == null) return Answer.refused("can't read the key: paste it again");
         }
         boolean hypixel = d.id.equals(HYPIXEL);
         if (hypixel && !testing) {
             String why = hypixelBlocked();
             if (why != null) return Answer.refused(why);
         }
-        boolean plain = d.host.startsWith("http://");   // an API with no https: the key goes unencrypted
-        String bare = plain ? d.host.substring(7) : d.host;
+        boolean plain = hostName.startsWith("http://");   // an API with no https: the key goes unencrypted
+        String bare = plain ? hostName.substring(7) : hostName;
         String host = STAND_IN.getOrDefault(bare, bare);
         String url = (plain || PLAIN_HTTP.contains(host) ? "http://" : "https://") + host + path;
         String header = null;
