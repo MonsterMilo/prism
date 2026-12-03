@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.29.0
+- New built-in category, Lobby: says when a party joins or leaves your Bed Wars lobby and how big it is, and when a nick joins
+- Auto Dodge, each trigger with its own switch (all off by default): parties (2+, 3+ or 4+), nicks in the lobby, an open queue, or your party getting split; /l or /limbo, retries through Hypixel's cooldown, never in the last 2 seconds
+- /parties shows the parties in your lobby
+- Party chat notices for dodges and "Found a game after 3 dodges" (off by default)
+
 ## 0.28.3
 - Blacklist Tags: disconnects count from 20 final deaths and 3 disconnects, by share and number (7 per %, up to 140, plus 1 per 20, up to 50)
 

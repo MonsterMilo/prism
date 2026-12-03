@@ -32,5 +32,9 @@ processResources {
         into 'builtin'
         rename { 'tags.plugin' }
     }
+    from(project(':builtin-lobby').tasks.named('jar')) {
+        into 'builtin'
+        rename { 'lobby.plugin' }
+    }
 }
 assemble.dependsOn shadowJar
