@@ -541,7 +541,7 @@ public final class Menu implements View {
                 if (draw) Text.draw(Text.fit(NO_SOURCES, w - 16, SMALL, false), x + 8, cy + 1, SMALL, T.muted, false);
                 return Text.height(SMALL) + 7;
             }
-            for (MenuModel.SourceRow r : rows) cy += sourceRow(p, r, x, cy, w, clipTop, clipH, draw, false);
+            for (MenuModel.SourceRow r : rows) cy += sourceRow(p, p.id() + "/" + r.id, r, x, cy, w, clipTop, clipH, draw, 0);
             if (draw) smallButton(p.id() + "/test", "Test all", x + w - 8, cy + 1, cy + 14 > clipTop && cy < clipTop + clipH, () -> p.testKey(null));
             return cy - y + 19;
         }
@@ -855,7 +855,7 @@ public final class Menu implements View {
         Paint.clip(x - 2, top, w + 4, bodyH);
         inBody = true;
         float cy = top - scroll;
-        for (MenuModel.SourceRow r : rows) cy += sourceRow(page, r, x, cy, w, top, bodyH, true, true) + 6;
+        for (MenuModel.SourceRow r : rows) cy += sourceRow(page, page.id() + "/" + r.id, r, x, cy, w, top, bodyH, true, 1) + 6;
         Paint.unclip();
         inBody = false;
         maxScroll = Math.max(0, (cy + scroll) - top - 6 - bodyH);
@@ -875,14 +875,19 @@ public final class Menu implements View {
         return 7 + Text.height(BODY) + 1 + Text.height(SMALL) + (r.needsKey ? 4 + 13 : 0) + 7;
     }
 
-    /** One source: in a card (sidebar) or flat (drawer). Returns its height; draws only if `draw`. */
-    private float sourceRow(MenuModel.Page page, MenuModel.SourceRow r, float x, float y, float w, float clipTop, float clipH,
-                            boolean draw, boolean boxed) {
+    /**
+     * One source: flat with a line above (drawer, style 0), in a card (Sources and keys, 1) or plain
+     * (a plugin's settings, 2). `page` is Sources and keys (it saves keys and switches); `id` starts
+     * the row's hit ids. Returns its height; draws only if `draw`.
+     */
+    private float sourceRow(MenuModel.Page page, String id, MenuModel.SourceRow r, float x, float y, float w, float clipTop, float clipH,
+                            boolean draw, int style) {
         float h = sourceHeight(r);
         if (!draw || y + h < clipTop || y > clipTop + clipH) return h;
         boolean visible = true;
-        String id = page.id() + "/" + r.id;
-        if (boxed) {
+        if (style == 2) {
+            if (hover(x + 3, y, w - 6, h) && mouseY >= clipTop && mouseY < clipTop + clipH) Paint.round(x + 3, y, w - 6, h, R_CTRL, T.rowHover);
+        } else if (style == 1) {
             if (T.light && T.shadow != 0) Paint.shadow(x, y, w, h, R_CARD, 4, 1, Paint.alpha(T.shadow, 0.35f));
             Paint.round(x, y, w, h, R_CARD, T.card);
             if (T.cardBorder != 0) Paint.ring(x, y, w, h, R_CARD, Math.max(Paint.pixel, 0.5f), T.cardBorder);
@@ -981,7 +986,11 @@ public final class Menu implements View {
 
     private static float headHeight(Setting<?> s) { return s.description().isEmpty() ? 17 : 24; }
 
-    private static float rowHeight(Setting<?> s, float w) {
+    private float rowHeight(Setting<?> s, float w) {
+        if (s.type() == SettingType.SOURCE) {
+            MenuModel.SourceRow r = sourceRowFor(s);
+            return r == null ? 0 : sourceHeight(r);
+        }
         float h = headHeight(s);
         if (s.type() == SettingType.PICKS) h += chipRows(s, w) * (CHIP_H + CHIP_GAP) + 3;
         if (s.type() == SettingType.COLUMNS) h += columnsHeight();
@@ -1050,9 +1059,29 @@ public final class Menu implements View {
         }
     }
 
+    /** The Sources and keys page, whose rows source settings show (and whose key and switch they change). */
+    private MenuModel.Page sourcesPage() {
+        for (MenuModel.Page p : model.pages()) if (MenuModel.SOURCES.equals(p.id())) return p;
+        return null;
+    }
+
+    private MenuModel.SourceRow sourceRowFor(Setting<?> s) {
+        MenuModel.Page sp = sourcesPage();
+        List<MenuModel.SourceRow> rows = sp == null ? null : sp.sources();
+        if (rows == null) return null;
+        String id = s.key().substring(s.key().lastIndexOf('.') + 1).replaceFirst("^source-", "");   // its key is "source-" + id
+        for (MenuModel.SourceRow r : rows) if (r.id.equals(id)) return r;
+        return null;
+    }
+
     private void drawRow(MenuModel.Page page, Setting<?> s, float x, float y, float w, float h, boolean visible,
                          float clipTop, float clipH) {
         String id = page.id() + "/" + s.key();
+        if (s.type() == SettingType.SOURCE) {   // the same row as on Sources and keys, its own ids
+            MenuModel.SourceRow r = sourceRowFor(s);
+            if (r != null) sourceRow(sourcesPage(), id, r, x, y, w, clipTop, clipH, true, 2);
+            return;
+        }
         boolean rowHover = hover(x + 3, y, w - 6, h) && mouseY >= clipTop && mouseY < clipTop + clipH;
         if (rowHover) Paint.round(x + 3, y, w - 6, h, R_CTRL, T.rowHover);
         // a switch is small: its label and description may use the rest of the row; picks go under them

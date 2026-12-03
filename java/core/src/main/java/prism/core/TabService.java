@@ -85,7 +85,7 @@ final class TabService implements TabRenderer.Model {
     /** One plugin's columns. */
     final class Owned implements TabList {
         final String plugin;
-        final Map<UUID, String> labels = new ConcurrentHashMap<>();
+        final Map<UUID, String> labels = new ConcurrentHashMap<>(), colors = new ConcurrentHashMap<>();
         private volatile boolean closed;
 
         Owned(String plugin) { this.plugin = plugin; }
@@ -117,9 +117,22 @@ final class TabService implements TabRenderer.Model {
             }
         }
 
+        @Override
+        public void nameColor(UUID player, String code) {
+            if (player == null) throw new IllegalArgumentException("player is null");
+            if (code != null && !code.matches("(\u00A7[0-9a-fk-or])+")) throw new IllegalArgumentException("a colour is \u00A7 codes, like \u00A7c");
+            if (closed) return;
+            if (code == null) colors.remove(player);
+            else {
+                colors.put(player, code);
+                if (!labellers.contains(this)) labellers.add(this);
+            }
+        }
+
         void close() {
             closed = true;
             labels.clear();
+            colors.clear();
             labellers.remove(this);
             for (Col c : columns) if (c.owner == this) c.remove();
             sortWith(this, null);
@@ -154,8 +167,17 @@ final class TabService implements TabRenderer.Model {
     }
 
     @Override
+    public String nameColor(UUID player) {
+        for (Owned o : labellers) {
+            String c = o.colors.get(player);
+            if (c != null) return c;
+        }
+        return null;
+    }
+
+    @Override
     public boolean labelled() {
-        for (Owned o : labellers) if (!o.labels.isEmpty()) return true;
+        for (Owned o : labellers) if (!o.labels.isEmpty() || !o.colors.isEmpty()) return true;
         return false;
     }
 

@@ -3,6 +3,16 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.28.0
+- Blacklist Tags: who in your game is on Urchin, Aurora, Tricklist or Xadia, from your own keys (Aurora works without one)
+- Tag icons in tab and above names, and an alert when a tagged player is in your game
+- Sniper score: names turn light red from 50 and dark red from 150 (tags, new or hidden accounts, leaving games)
+- Checked tags only: leaves out automatic and unconfirmed tags
+- /tag <player> <reason> tags a sniper on Urchin
+- Only real players are looked up: nicks and NPCs are skipped
+- Key boxes in Blacklist Tags and Nicks: the same keys as on Sources and keys
+- Plugins can colour names in tab, show a source's key box in their settings, and share Hypixel player lookups
+
 ## 0.27.1
 - Nicks: block list. Prism keeps track of who you've blocked and checks your block list now and then without showing it in chat. When a nick you blocked shows up under their real name, it tells you who they were. If several change at once, it says so.
 - The app now lists Nicks under Built-in

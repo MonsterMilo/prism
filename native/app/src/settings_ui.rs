@@ -35,7 +35,8 @@ pub struct EditState {
     picking: Option<(String, String, u32)>,
 }
 
-/// Draws every section, each in its own card; returns what to save or press.
+/// Draws every section, each in its own card; returns what to save or press. `source` draws a
+/// source setting's row (its switch and key box, shared with Sources and keys) from its id.
 pub fn show(
     ui: &mut egui::Ui,
     edit: &mut EditState,
@@ -43,6 +44,7 @@ pub fn show(
     sections: &[SectionSchema],
     values: &Map<String, Value>,
     game_running: bool,
+    source: &mut dyn FnMut(&mut egui::Ui, &str),
 ) -> Vec<Action> {
     let mut actions = Vec::new();
     let t = widgets::t(ui);
@@ -77,7 +79,9 @@ pub fn show(
             }
             for st in &sec.settings {
                 let current = values.get(&st.key).unwrap_or(&st.default);
-                if st.kind == Kind::Picks {
+                if st.kind == Kind::Source {
+                    source(ui, &st.source);
+                } else if st.kind == Kind::Picks {
                     picks_row(ui, id, st, current, &mut actions);
                 } else if st.kind == Kind::Columns {
                     columns_row(ui, id, st, current, &mut actions);
@@ -222,7 +226,7 @@ fn control_width(st: &SettingSchema) -> f32 {
         Kind::Key => 200.0,
         Kind::Color => 50.0,
         Kind::Button => st.label.chars().count() as f32 * 8.0 + 30.0,
-        Kind::Picks | Kind::Columns => 0.0,
+        Kind::Picks | Kind::Columns | Kind::Source => 0.0,
     }
 }
 
@@ -806,7 +810,7 @@ fn control(
                 });
             }
         }
-        Kind::Picks | Kind::Columns => {} // drawn by picks_row / columns_row
+        Kind::Picks | Kind::Columns | Kind::Source => {} // drawn by picks_row / columns_row / the page
     }
     None
 }
@@ -859,6 +863,7 @@ mod search_tests {
             options: Vec::new(),
             labels: Vec::new(),
             columns: Vec::new(),
+            source: String::new(),
         }
     }
 

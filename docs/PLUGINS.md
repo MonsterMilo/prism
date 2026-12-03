@@ -137,6 +137,9 @@ Also `text(...)` and decimal sliders. A choice with more than a few options show
 list; picks show as one row of chips, numbered in the order the player clicks them, so use them
 instead of a choice per slot. Keep labels short and descriptions to what the setting does.
 
+`section.source(urchin)` puts a source's on switch and key box among your settings (see 10). It's the
+same switch and key as on Sources and keys, so the player can set the key in either place.
+
 Tab list columns get an editor that looks like the tab list: `columns(...)` takes a `ColumnOption`
 per column (name, heading, group, a sample cell for each of three example players). The player drags
 columns into order, removes them, and adds more from a list grouped by `group`; `.warn("...")` asks
@@ -224,10 +227,13 @@ ctx.sources().hypixel().get("/v2/player?uuid=" + uuid);   // Prism's Hypixel sou
 
 - Callbacks run on a Prism web thread (or yours): hop to the client thread (`scheduler().runOnClientThread`) before touching the game.
 - A source that's off, has no key, or is rate limited answers at once with status 0 and `error()`.
-- Every plugin naming the same id shares one source and one key; the host can't change.
+- Every plugin naming the same id shares one source and one key; the host can't change, except to
+  another host of the same site (`bordic.xyz` and `api.bordic.xyz`). The key stays when a plugin goes.
+- `.optionalKey()`: the API also answers without a key; requests go out either way.
 - The host can carry a port (`"api.example.com:8080"`). An API without https takes `"http://"` in front;
   its key then travels unencrypted, so use it only when the API offers nothing else.
-- Hypixel: Prism tracks its rate limit for all plugins together. Cache answers, ask only about players in
+- Hypixel: Prism tracks its rate limit for all plugins together, and `/v2/player?uuid=` answers are
+  shared by every plugin for 10 minutes, so asking again costs nothing. Cache answers, ask only about players in
   your game, and never ship a key in your plugin (Hypixel's rules).
 
 ## 11. Game data
@@ -262,6 +268,7 @@ TabColumn fkdr = ctx.tab().column("fkdr", "FKDR");
 fkdr.set(uuid, "§a3.21");                        // one cell; null or "" empties it
 ctx.tab().sortBy(id -> score(id));                // higher first within each team; NaN keeps the game's order
 ctx.tab().label(uuid, " §c[NICK]");               // text right after their name; null takes it away
+ctx.tab().nameColor(uuid, "§c");                  // colours their name; null gives back the game's colour
 ```
 
 - Cells and headings take `§` colours. Clear a column with `clear()` when the game changes.

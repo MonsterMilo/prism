@@ -393,6 +393,15 @@ final class PluginSettings implements Settings {
         }
 
         @Override
+        public Setting<Void> source(prism.api.source.Source source) {
+            if (source == null) throw new IllegalArgumentException("source is null");
+            return add("source-" + source.id(), source.label(), SettingType.SOURCE, null, new Codec<Void>() {
+                Void decode(Object o) { return null; }
+                Void normalize(Void v) { return null; }
+            }, s -> s.source = source.id());
+        }
+
+        @Override
         public Setting<List<String>> picks(String key, String label, int max, List<String> defaults, String... options) {
             return list(key, label, SettingType.PICKS, max, defaults, Arrays.asList(options), Collections.emptyList());
         }
@@ -465,6 +474,8 @@ final class PluginSettings implements Settings {
         volatile double min, max, step;
         volatile boolean decimal;
         volatile List<String> options = Collections.emptyList(), labels = Collections.emptyList();
+        /** A source row: the source's id. */
+        volatile String source;
         volatile List<ColumnOption> columns = Collections.emptyList();
         volatile Runnable action;
 
@@ -499,7 +510,7 @@ final class PluginSettings implements Settings {
 
         @Override
         public void set(T newValue) {
-            if (type == SettingType.BUTTON) throw new UnsupportedOperationException("buttons have no value");
+            if (type.valueless()) throw new UnsupportedOperationException(type.name().toLowerCase(Locale.ROOT) + " settings have no value");
             T v = codec.normalize(newValue);
             synchronized (PluginSettings.this) {
                 if (v.equals(value)) return;
@@ -557,7 +568,7 @@ final class PluginSettings implements Settings {
 
         /** Takes the stored value (or the default if missing or invalid). */
         void loadStored(boolean notify) {
-            if (type == SettingType.BUTTON) return;
+            if (type.valueless()) return;
             T v = def, old;
             synchronized (PluginSettings.this) {   // same lock as set(), so neither undoes the other
                 Object raw = stored.get(key);
@@ -584,7 +595,7 @@ final class PluginSettings implements Settings {
 
         @SuppressWarnings("unchecked")
         String display() {
-            if (type == SettingType.BUTTON) return "";
+            if (type.valueless()) return "";
             if (type == SettingType.COLOR) return colorString((Integer) value);
             if (type == SettingType.CHOICE) {
                 int i = options.indexOf(codec.encode(value).toString());
@@ -637,7 +648,8 @@ final class PluginSettings implements Settings {
             m.put("type", type.name().toLowerCase(Locale.ROOT));
             m.put("label", label);
             m.put("description", description);
-            if (type != SettingType.BUTTON) m.put("default", codec.encode(def));
+            if (!type.valueless()) m.put("default", codec.encode(def));
+            if (type == SettingType.SOURCE) m.put("source", source);
             if (type == SettingType.SLIDER) {
                 m.put("min", decimal ? (Object) min : (Object) (long) min);
                 m.put("max", decimal ? (Object) max : (Object) (long) max);

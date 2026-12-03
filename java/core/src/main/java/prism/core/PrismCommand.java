@@ -118,7 +118,7 @@ final class PrismCommand {
         call.reply(s.name() + " settings:");
         for (prism.api.settings.Setting<?> st : all) {
             PluginSettings.SettingImpl<?> impl = s.settings.impl(st.key());
-            String value = st.type() == SettingType.BUTTON ? "§8(button)" : "§f" + impl.display();
+            String value = st.type().valueless() ? "§8(" + st.type().name().toLowerCase(java.util.Locale.ROOT) + ")" : "§f" + impl.display();
             call.reply("§d" + st.key() + " §7" + st.label() + " = " + value);
         }
     }
@@ -129,7 +129,8 @@ final class PrismCommand {
         String key = call.args().get(2);
         PluginSettings.SettingImpl<?> impl = s.settings.impl(key);
         if (impl == null) throw new CommandException(s.name() + " has no setting '" + key + "' (see /prism settings " + s.info.id() + ")");
-        if (impl.type() == SettingType.BUTTON) {
+        if (impl.type() == SettingType.SOURCE) throw new CommandException(impl.label() + ": turn it on and set its key on Sources and keys");
+        if (impl.type().valueless()) {
             impl.press();
             call.reply("Pressed " + impl.label());
             return;
