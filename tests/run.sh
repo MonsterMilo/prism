@@ -314,7 +314,7 @@ wait_for "$O" "§d§l✦ §r§fEnabled HookTest"
 wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
 say "/prism plugins"
 wait_for "$O" "Plugins (2): §aExample"
-grep -q "Built in: §aStats§f, §aNicks§f, §aBlacklist Tags$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags) on their own line"
+grep -q "Built in: §aStats§f, §aNicks§f, §aBlacklist Tags§f, §aLobby$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Lobby) on their own line"
 echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"
 
 # in-game menu
@@ -777,6 +777,34 @@ grep -q '"key": "sources.source-urchin"' "$C/tags.schema.json" || fail "no Urchi
 grep -q '"source": "aurora"' "$C/nicks.schema.json" || fail "no Aurora key box in Nicks"
 grep -q "urkey\|trickkey\|xadkey" "$L" && fail "a key reached the log"
 echo "ok  blacklist tags: Urchin, Aurora, Tricklist, Xadia icons, red rows from tags and stats, alerts, checked only, /tag, key boxes"
+
+# built-in Lobby: parties joining a Bed Wars pregame (join lines close together), leaves, Auto Dodge with retries
+grep -q "enabled Lobby " "$L" || fail "built-in Lobby not enabled"
+flag location "mini7B BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"
+wait_for "$L" "location .*mini7B"
+flag system "Tester has joined (5/16)!"
+sleep 2.5   # (your own join line waits up to 2s for the Mod API's party answer)
+flag system "$(printf '%s\n' "Pa1 has joined (6/16)!" "Pa2 has joined (7/16)!" "Pa3 has joined (8/16)!")"
+wait_for "$O" "§d§l✦ §r§eParty of §b3 §ejoined §7(8/16)"
+sleep 0.5
+flag system "Solo1 has joined (9/16)!"
+sleep 0.5
+grep -q "Party of §b1\|Your party of" "$O" && fail "a solo or your own join line was called a party"
+flag system "$(printf '%s\n' "Pa1 has quit!" "Pa2 has quit!")"
+wait_for "$O" "§eParty of §b2 §eleft §7(7/16)"
+grep -q "SERVER GOT C01PacketChatMessage /l$" "$O" && fail "dodged with Auto Dodge's triggers off"
+say "/prism set lobby dodge.parties 2+"
+sleep 0.5
+flag system "$(printf '%s\n' "Pb1 has joined (8/16)!" "Pb2 has joined (9/16)!")"
+wait_for "$O" "§cDodging: §eParty of §b2 §ejoined §7(9/16)"
+wait_for "$O" "SERVER GOT C01PacketChatMessage /l$"
+wait_for "$O" "Dodge didn't go through, trying again §7(2/3)"   # no world change within 2s
+flag location "mini7C BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"   # the dodge went through
+wait_for "$L" "location .*mini7C"
+sleep 3.5
+[ "$(grep -c "SERVER GOT C01PacketChatMessage /l$" "$O")" = 2 ] || fail "kept dodging after the world changed"
+grep -q '"key": "dodge.parties"' "$C/lobby.schema.json" || fail "no Auto Dodge settings in the Lobby schema"
+echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"

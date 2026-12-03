@@ -1,0 +1,923 @@
+package prism.builtin.lobby;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import prism.api.Plugin;
+import prism.api.PluginContext;
+import prism.api.Scheduler;
+import prism.api.command.Command;
+import prism.api.event.ChatReceiveEvent;
+import prism.api.event.LocationEvent;
+import prism.api.event.TickEvent;
+import prism.api.game.Player;
+import prism.api.game.TabEntry;
+import prism.api.game.Team;
+import prism.api.hypixel.Location;
+import prism.api.settings.Section;
+import prism.api.settings.Setting;
+
+/**
+ * Lobby: the parties that join your Bed Wars pregame lobby, nicks among them, and Auto Dodge.
+ *
+ * <p>How parties are told apart (from Party Counter's recorded lobbies): a party's join lines come
+ * a few ms apart, separate parties 50 ms or more. Pregame names are scrambled and every pregame
+ * UUID is a random version 2, so nobody can be named there. A nick's join line has a different
+ * scrambled name than its tab entry, which a real player's never has. When the game starts, the
+ * server sends every player again with their real name on the same entity id, which is how the
+ * start summary names each party.
+ *
+ * <p>Your own party is read from Hypixel's Mod API and its party messages; no command is sent for
+ * it. Everything here runs on the client thread.
+ */
+public final class LobbyPlugin implements Plugin {
+    static final String LINE = "§d§l✦ §r";
+    private static final String[] WINDOWS = {"50 ms", "75 ms", "100 ms", "150 ms", "200 ms", "300 ms"};
+    private static final String[] PARTY_SIZES = {"Off", "2+", "3+", "4+"};
+    private static final String[] COUNTS = {"Off", "1+", "2+", "3+", "4+"};
+    private static final String[] COMMANDS = {"/l", "/limbo"};
+
+    /** A party's quit lines can be ~150 ms apart. */
+    private static final long QUIT_GAP = 400;
+    /** No dodge this close to the start, so the command never lands after it. */
+    private static final long CUTOFF = 2000;
+    /** After the dodge command: no world change this long after means it didn't go through. */
+    private static final long DODGE_CHECK = 2000, DODGE_RETRY = 3000;
+    private static final int DODGE_TRIES = 3;
+    /** Hypixel's command limit: nothing is sent until this long after its "slow down". */
+    private static final long SLOW_WAIT = 6000;
+    private static final int SLOW_TRIES = 3;
+    /** Your whole party has this long after your join line to arrive. */
+    private static final long PARTY_WAIT = 2000;
+    private static final int SPLIT_DODGES = 2;
+    /** A world change within this long of the last dodge continues the row. */
+    private static final long ROW = 15 * 60_000L;
+    private static final long SUMMARY_DELAY = 1500, REAL_NAMES = 5000, TAB_GONE = 1000;
+
+    private static final Pattern JOIN = Pattern.compile("^(\\S{1,40}) has joined \\((\\d+)/(\\d+)\\)!$");
+    private static final Pattern QUIT = Pattern.compile("^(\\S{1,40}) has quit!$");
+    private static final Pattern COUNTDOWN = Pattern.compile("^The game starts in (\\d+) seconds?!$");
+    private static final String CANCEL = "We don't have enough players! Start cancelled.";
+    private static final String START = "Protect your bed and destroy the enemy beds.";
+    private static final Pattern COOLDOWN = Pattern.compile(
+            "^(Command Failed: This command is on cooldown|You are sending commands too fast|Please slow down|Slow down).*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern COOLDOWN_SECS = Pattern.compile("in (\\d+(?:\\.\\d+)?) seconds?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SLOW = Pattern.compile("^Woah there, slow down!?$", Pattern.CASE_INSENSITIVE);
+    private static final String RANK = "(?:\\[[^\\]]+\\] )?";
+    private static final Pattern[] PARTY_ADD = {
+            Pattern.compile("^You have joined " + RANK + "(\\w{1,16})'s party!$"),
+            Pattern.compile("^" + RANK + "(\\w{1,16}) joined the party\\.$")};
+    private static final Pattern[] PARTY_REMOVE = {
+            Pattern.compile("^" + RANK + "(\\w{1,16}) has left the party\\.$"),
+            Pattern.compile("^" + RANK + "(\\w{1,16}) has been removed from the party\\.$"),
+            Pattern.compile("^Kicked " + RANK + "(\\w{1,16}) because they were offline\\.$"),
+            Pattern.compile("^" + RANK + "(\\w{1,16}) was removed from your party because they disconnected\\.?$")};
+    private static final Pattern[] PARTY_CLEAR = {
+            Pattern.compile("^You left the party\\.$"), Pattern.compile("^You are not currently in a party\\.$"),
+            Pattern.compile("^You have been kicked from the party.*"), Pattern.compile(".*disbanded the party!?$"),
+            Pattern.compile("^The party was disbanded.*")};
+    private static final Pattern PARTY_WITH = Pattern.compile("^You'll be partying with: (.+)$");
+    private static final Pattern BEDWARS_TEAM = Pattern.compile("^(red|blue|green|yellow|aqua|white|pink|gray|grey)\\d*$", Pattern.CASE_INSENSITIVE);
+
+    private PluginContext ctx;
+    private Setting<Boolean> joins, leaves, nickAlerts, summary, dodgeOn, split, pcDodges, pcCount;
+    private Setting<String> window, partyDodge, nickDodge, openDodge, command;
+
+    // your party (lower-case names, without you), from the Mod API and party messages
+    private final Set<String> party = new HashSet<>();
+    private int partyCount = -1;   // from the Mod API (you too), -1 = not known
+    private boolean asked, answered, askDone;
+    private long askAt;
+
+    // dodging, across lobbies
+    private long slowUntil, lastDodgeAt, rowStartAt, lobbyAt = System.currentTimeMillis();
+    private int splitDodges, dodgeRow, slowTries, dodgeTry;
+    private Runnable dodgeNext;
+    private Scheduler.Task dodgeTimer;
+
+    // this lobby
+    private int lobbyId;
+    private boolean pregame, started, dodged, openDodged, mineWaiting;
+    private long startAt, startedAt;
+    private int count, max, before;
+    private final List<String> joinBurst = new ArrayList<>(), quitBurst = new ArrayList<>();
+    private final List<List<String>> laterBursts = new ArrayList<>();
+    private final List<Join> joinLines = new ArrayList<>();
+    final List<Group> groups = new ArrayList<>();
+    private Scheduler.Task joinTimer, quitTimer, partyTimer;
+    private PartyWait partyWait;
+    private final Set<String> tabSeen = new HashSet<>();          // lower tab names seen in this pregame
+    private final Set<String> lastTab = new HashSet<>();
+    private final List<Seen> tabGone = new ArrayList<>();          // tab names just taken off (who a quit line is)
+    private final Map<String, Integer> entities = new HashMap<>(); // lower pregame name -> entity id
+    private final List<Spawn> spawns = new ArrayList<>();
+    private final Set<Integer> spawnIds = new HashSet<>();
+    private final Map<Integer, String> realNames = new HashMap<>(); // entity id -> real name, after the start
+    private final Set<String> nickJoins = new HashSet<>(), partyNicks = new HashSet<>();
+    private final Set<String> realTab = new HashSet<>();           // your party's real names in tab
+    private String lastGame;
+
+    static final class Join { final String name; final long at; Join(String n, long a) { name = n; at = a; } }
+    static final class Seen { final String name; final long at; Seen(String n, long a) { name = n; at = a; } }
+    static final class Spawn { final int id; final String name; final long at; Spawn(int i, String n, long a) { id = i; name = n; at = a; } }
+    static final class Group {
+        final List<String> names; final boolean you;
+        Group(List<String> names, boolean you) { this.names = new ArrayList<>(names); this.you = you; }
+    }
+    private static final class PartyWait { int missing; final Group group; final long until; PartyWait(int m, Group g, long u) { missing = m; group = g; until = u; } }
+
+    @Override
+    public void onEnable(PluginContext ctx) {
+        this.ctx = ctx;
+        Section p = ctx.settings().section("parties", "Party counter").describe("Parties that join your Bed Wars lobby");
+        joins = p.toggle("joins", "Party joins", true).describe("Says when a party joins, and how big it is");
+        leaves = p.toggle("leaves", "Party leaves", true).describe("Says when a party leaves");
+        nickAlerts = p.toggle("nicks", "Nick joins", true).describe("Says when a nick joins");
+        summary = p.toggle("summary", "Game start summary", false).describe("Names every party and its team when the game starts");
+        window = p.choice("window", "Party window", "100 ms", WINDOWS).describe("Join lines this close together count as one party");
+
+        Section d = ctx.settings().section("dodge", "Auto dodge").describe("Never in the last 2 seconds before the start");
+        dodgeOn = d.toggle("on", "Auto dodge", true).describe("Turns every dodge below on or off");
+        partyDodge = d.choice("parties", "Parties", "Off", PARTY_SIZES).describe("Dodges when a party this big joins");
+        nickDodge = d.choice("nicks", "Nicks", "Off", COUNTS).describe("Dodges when the lobby has this many nicks");
+        openDodge = d.choice("open", "Open queue", "Off", COUNTS).describe("Dodges when this many were in the lobby before you");
+        split = d.toggle("split", "Party split", false).describe("Dodges when your party doesn't all make it in");
+        command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge");
+
+        Section pc = ctx.settings().section("partychat", "Party chat").describe("Only while you're in a party");
+        pcDodges = pc.toggle("dodges", "Dodge notices", false).describe("Says why you dodged in party chat");
+        pcCount = pc.toggle("count", "Dodge count", false).describe("Says how many dodges it took once a game starts");
+
+        ctx.events().on(ChatReceiveEvent.class, this::onChat);
+        ctx.events().on(LocationEvent.class, e -> onLocation(e.location()));
+        ctx.events().on(TickEvent.class, e -> scan());
+        ctx.commands().register(Command.builder("parties")
+                .description("Shows the parties in this lobby, or your last game")
+                .executes(call -> showList())
+                .build());
+        Location here = ctx.hypixel().location();
+        if (here != null) onLocation(here);
+    }
+
+    @Override
+    public void onDisable() {
+        cancel(joinTimer);
+        cancel(quitTimer);
+        cancel(partyTimer);
+        cancel(dodgeTimer);
+    }
+
+    // ------------------------------------------------------------------ lobby state
+
+    private void onLocation(Location loc) {
+        // A world change after a dodge: it went through, one more in the row.
+        if (dodged) {
+            long now = System.currentTimeMillis();
+            if (now - lastDodgeAt > ROW) dodgeRow = 0;
+            if (dodgeRow == 0) rowStartAt = lobbyAt;
+            dodgeRow++;
+            lastDodgeAt = now;
+        }
+        reset();
+        pregame = loc != null && loc.is("BEDWARS") && loc.inGame();
+        teamMode = loc != null ? loc.mode() : null;
+    }
+
+    private String teamMode;
+
+    private void reset() {
+        lobbyAt = System.currentTimeMillis();
+        lobbyId++;
+        cancel(joinTimer);
+        cancel(quitTimer);
+        cancel(partyTimer);
+        cancel(dodgeTimer);
+        dodgeNext = null;
+        slowTries = 0;
+        partyWait = null;
+        mineWaiting = false;
+        laterBursts.clear();
+        groups.clear();
+        joinLines.clear();
+        joinBurst.clear();
+        quitBurst.clear();
+        tabSeen.clear();
+        lastTab.clear();
+        tabGone.clear();
+        entities.clear();
+        spawns.clear();
+        spawnIds.clear();
+        realNames.clear();
+        nickJoins.clear();
+        partyNicks.clear();
+        realTab.clear();
+        pregame = started = dodged = openDodged = false;
+        startAt = startedAt = 0;
+        count = max = before = 0;
+        asked = answered = askDone = false;
+    }
+
+    /** Who's in tab and in the world, and when each first showed (also run before each chat line). */
+    private void scan() {
+        if (!pregame) return;
+        long now = System.currentTimeMillis();
+        List<TabEntry> tab;
+        try {
+            tab = ctx.game().tabList();
+        } catch (RuntimeException e) {
+            return;
+        }
+        if (!started) {
+            Set<String> current = new HashSet<>();
+            for (TabEntry e : tab) {
+                if (e.name() == null) continue;
+                String lower = e.name().toLowerCase(Locale.ROOT);
+                current.add(lower);
+                tabSeen.add(lower);
+                // Only your party shows with real names (version 4 UUIDs) in pregame.
+                if (e.uuid() != null && e.uuid().version() == 4 && e.name().matches("\\w{1,16}")) realTab.add(lower);
+            }
+            for (String name : lastTab) if (!current.contains(name)) tabGone.add(new Seen(name, now));
+            while (tabGone.size() > 20) tabGone.remove(0);
+            lastTab.clear();
+            lastTab.addAll(current);
+        }
+        if (ctx.game().world() == null) return;
+        for (Player pl : ctx.game().world().players()) {
+            if (pl.name() == null) continue;
+            int id = pl.entityId();
+            if (!started) {
+                if (spawnIds.add(id)) {
+                    String lower = pl.name().toLowerCase(Locale.ROOT);
+                    entities.put(lower, id);
+                    spawns.add(new Spawn(id, lower, now));
+                }
+            } else if (now - startedAt < REAL_NAMES && !realNames.containsKey(id) && pl.uuid() != null && pl.uuid().version() != 2) {
+                realNames.put(id, pl.name());
+            }
+        }
+    }
+
+    private void onChat(ChatReceiveEvent e) {
+        if (e.type() == ChatReceiveEvent.Type.ACTION_BAR) return;
+        String text = e.message().trim();
+        if (SLOW.matcher(text).matches()) {
+            onSlowDown();
+            return;
+        }
+        if (dodgeNext != null && COOLDOWN.matcher(text).matches()) {
+            // Nothing goes until the cooldown is over (a command now would start it again).
+            cancel(dodgeTimer);
+            Runnable next = dodgeNext;
+            dodgeTimer = ctx.scheduler().later(cooldownWait(text), () -> { if (dodgeNext == next) next.run(); });
+            return;
+        }
+        if (readPartyLine(text) || !pregame || started) return;
+        scan();
+        if (text.equals(START)) {
+            onGameStart();
+            return;
+        }
+        Matcher m = COUNTDOWN.matcher(text);
+        if (m.matches()) {
+            startAt = System.currentTimeMillis() + Long.parseLong(m.group(1)) * 1000;
+            return;
+        }
+        if (text.equals(CANCEL)) {
+            startAt = 0;
+            return;
+        }
+        m = JOIN.matcher(text);
+        if (m.matches()) {
+            count = Integer.parseInt(m.group(2));
+            max = Integer.parseInt(m.group(3));
+            long now = System.currentTimeMillis();
+            if (!asked) askParty();
+            joinLines.add(new Join(m.group(1), now));
+            joinBurst.add(m.group(1));
+            if (m.group(1).equalsIgnoreCase(myName())) openQueueEarly();
+            cancel(joinTimer);
+            joinTimer = ctx.scheduler().later(window(), this::flushJoins);
+            return;
+        }
+        m = QUIT.matcher(text);
+        if (m.matches()) {
+            count = Math.max(0, count - 1);
+            quitBurst.add(leaver(m.group(1)));
+            cancel(quitTimer);
+            quitTimer = ctx.scheduler().later(Math.max(window(), QUIT_GAP), this::flushQuits);
+        }
+    }
+
+    // ------------------------------------------------------------------ your party
+
+    /** Your party's size from Hypixel's Mod API (no chat command). */
+    private void askParty() {
+        asked = true;
+        askDone = answered = false;
+        askAt = System.currentTimeMillis();
+        int lobby = lobbyId;
+        ctx.hypixel().party().whenComplete((p, err) -> ctx.scheduler().runOnClientThread(() -> {
+            if (lobby != lobbyId) return;
+            if (p != null) {
+                partyCount = p.inParty() ? p.members().size() : 0;
+                answered = true;
+            }
+            askDone = true;
+        }));
+    }
+
+    /** Keeps your party up to date from Hypixel's party messages. */
+    private boolean readPartyLine(String text) {
+        String me = myName().toLowerCase(Locale.ROOT);
+        for (Pattern re : PARTY_ADD) {
+            Matcher m = re.matcher(text);
+            if (m.matches()) {
+                if (text.startsWith("You have joined")) party.clear();
+                if (!m.group(1).equalsIgnoreCase(me)) party.add(m.group(1).toLowerCase(Locale.ROOT));
+                partyCount = -1;
+                return true;
+            }
+        }
+        for (Pattern re : PARTY_REMOVE) {
+            Matcher m = re.matcher(text);
+            if (m.matches()) {
+                party.remove(m.group(1).toLowerCase(Locale.ROOT));
+                partyCount = -1;
+                return true;
+            }
+        }
+        for (Pattern re : PARTY_CLEAR) {
+            if (re.matcher(text).matches()) {
+                party.clear();
+                partyCount = 0;
+                return true;
+            }
+        }
+        Matcher m = PARTY_WITH.matcher(text);
+        if (m.matches()) {
+            for (String n : m.group(1).split("[,●]")) {
+                String name = n.replaceAll("\\[[^\\]]+\\]", "").trim();
+                if (name.matches("\\w{1,16}") && !name.equalsIgnoreCase(me)) party.add(name.toLowerCase(Locale.ROOT));
+            }
+            partyCount = -1;
+            return true;
+        }
+        return false;
+    }
+
+    /** How many are in your party, you included. */
+    int partySize() {
+        return Math.max(Math.max(party.size() + 1, partyCount), 1);
+    }
+
+    int teamSize() {
+        String mode = teamMode == null ? "" : teamMode.toUpperCase(Locale.ROOT);
+        if (mode.contains("EIGHT_ONE")) return 1;
+        if (mode.contains("EIGHT_TWO")) return 2;
+        if (mode.contains("FOUR_THREE")) return 3;
+        return 4;
+    }
+
+    private String myName() {
+        try {
+            String n = ctx.game().player() != null ? ctx.game().player().name() : null;
+            return n == null ? "" : n;
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    // ------------------------------------------------------------------ parties joining
+
+    private long window() {
+        try {
+            return Long.parseLong(window.get().replaceAll("\\D", ""));
+        } catch (RuntimeException e) {
+            return 100;
+        }
+    }
+
+    private long joinedAt(String name) {
+        for (int i = joinLines.size() - 1; i >= 0; i--) if (joinLines.get(i).name.equals(name)) return joinLines.get(i).at;
+        return 0;
+    }
+
+    private void flushJoins() {
+        List<String> names = new ArrayList<>(joinBurst);
+        joinBurst.clear();
+        if (names.isEmpty() || started) return;
+        String me = myName().toLowerCase(Locale.ROOT);
+        boolean you = false;
+        for (String n : names) if (n.equalsIgnoreCase(me)) you = true;
+        if (!you) {
+            if (mineWaiting) laterBursts.add(names);
+            else addOthers(names, me);
+            return;
+        }
+        // Everyone in the lobby before your own join line never got a join line.
+        if (groups.isEmpty()) before = Math.max(0, count - names.size());
+        int lobby = lobbyId;
+        long waitFor = asked && !askDone ? Math.max(0, 2000 - (System.currentTimeMillis() - askAt)) : 0;
+        Runnable done = () -> {
+            if (lobby != lobbyId) return;
+            mineWaiting = false;
+            splitMine(names, me);
+            List<List<String>> later = new ArrayList<>(laterBursts);
+            laterBursts.clear();
+            for (List<String> burst : later) addOthers(burst, me);
+        };
+        if (waitFor == 0) {
+            done.run();
+            return;
+        }
+        mineWaiting = true;
+        long since = System.currentTimeMillis();
+        Runnable[] poll = new Runnable[1];
+        poll[0] = () -> {
+            if (askDone || System.currentTimeMillis() - since >= waitFor) done.run();
+            else ctx.scheduler().later(50, poll[0]);
+        };
+        poll[0].run();
+    }
+
+    /** Your own join burst: your party is whoever's named, then the rest of its size in order. */
+    private void splitMine(List<String> names, String me) {
+        if (started) return;
+        List<String> others = new ArrayList<>(), named = new ArrayList<>(), rest = new ArrayList<>();
+        String mine0 = null;
+        for (String n : names) {
+            if (n.equalsIgnoreCase(me)) mine0 = n;
+            else others.add(n);
+        }
+        for (String n : others) (party.contains(n.toLowerCase(Locale.ROOT)) ? named : rest).add(n);
+        // Party members already in the lobby got no join line, but show in tab with real names.
+        int here = 0;
+        for (String n : realTab) {
+            boolean inBurst = false;
+            for (String x : names) if (x.equalsIgnoreCase(n)) inBurst = true;
+            if (!n.equals(me) && !inBurst) here++;
+        }
+        int more = Math.max(0, partySize() - 1 - named.size() - here);
+        List<String> mine = new ArrayList<>();
+        mine.add(mine0);
+        mine.addAll(named);
+        mine.addAll(rest.subList(0, Math.min(more, rest.size())));
+        openQueueCheck(Math.max(0, before - Math.max(here, partySize() - 1 - (mine.size() - 1))), false);
+        spotNicks(mine, me, true);
+        Group g = addGroup(mine, true, null);
+        int missing = more - Math.min(more, rest.size());
+        if (missing > 0) {
+            long until = (joinedAt(mine0) > 0 ? joinedAt(mine0) : System.currentTimeMillis()) + PARTY_WAIT;
+            partyWait = new PartyWait(missing, g, until);
+            cancel(partyTimer);
+            partyTimer = ctx.scheduler().later(Math.max(0, until - System.currentTimeMillis()), this::partyCheck);
+        } else if (partySize() > 1) partyHere();
+        List<String> strangers = rest.subList(Math.min(more, rest.size()), rest.size());
+        if (!strangers.isEmpty()) {
+            List<String> s = new ArrayList<>(strangers);
+            addGroup(s, false, spotNicks(s, me, false));
+        }
+    }
+
+    /** A group without you; your party's late members are taken out of it first. */
+    private void addOthers(List<String> names, String me) {
+        if (started) return;
+        List<String> rest = lateMembers(names, me);
+        if (!rest.isEmpty()) addGroup(rest, false, spotNicks(rest, me, false));
+    }
+
+    private List<String> lateMembers(List<String> names, String me) {
+        PartyWait wait = partyWait;
+        if (wait == null || wait.missing < 1 || System.currentTimeMillis() > wait.until) return names;
+        List<String> named = new ArrayList<>(), unnamed = new ArrayList<>();
+        for (String n : names) (party.contains(n.toLowerCase(Locale.ROOT)) ? named : unnamed).add(n);
+        List<String> take = new ArrayList<>(named.subList(0, Math.min(wait.missing, named.size())));
+        int room = wait.missing - take.size();
+        if (room > 0 && !unnamed.isEmpty() && unnamed.size() <= room && (!named.isEmpty() || unnamed.size() == 1)) take.addAll(unnamed);
+        if (take.isEmpty()) return names;
+        wait.missing -= take.size();
+        wait.group.names.addAll(take);
+        spotNicks(take, me, true);
+        if (wait.missing < 1) partyHere();
+        List<String> left = new ArrayList<>(names);
+        left.removeAll(take);
+        return left;
+    }
+
+    private void partyHere() {
+        cancel(partyTimer);
+        partyWait = null;
+        splitDodges = 0;
+    }
+
+    /** Two seconds after your join line: anyone in your party still missing means it was split. */
+    private void partyCheck() {
+        PartyWait wait = partyWait;
+        partyWait = null;
+        if (wait == null || wait.missing < 1 || started || dodged || !split.get() || !dodgeOn.get()) return;
+        int size = partySize();
+        String what = "§eYour party didn't all make it in §7(" + (size - wait.missing) + "/" + size + " here)";
+        // A nicked member who got here before you has no join line and no real name in tab.
+        boolean maybeHere = before >= wait.missing;
+        if (maybeHere || timeLeft() < CUTOFF || splitDodges >= SPLIT_DODGES) {
+            say(what + " §7(" + (maybeHere ? "they may already be here" : timeLeft() < CUTOFF ? "too close to the start to dodge" : "dodged twice in a row") + ")");
+            return;
+        }
+        splitDodges++;
+        dodge(what, "Dodging: our party got split");
+    }
+
+    /** A nick's join line has a different scrambled name than its tab entry. */
+    private Nicks spotNicks(List<String> names, String me, boolean yours) {
+        Set<String> joined = new HashSet<>();
+        for (Join j : joinLines) joined.add(j.name.toLowerCase(Locale.ROOT));
+        List<String> nicks = new ArrayList<>();
+        for (String n : names) {
+            String lower = n.toLowerCase(Locale.ROOT);
+            if (lower.equals(me) || tabSeen.contains(lower) || entities.containsKey(lower) || party.contains(lower)) continue;
+            long at = joinedAt(n);
+            for (Spawn s : spawns) {
+                if (!joined.contains(s.name) && s.at >= at - 400 && s.at <= at + 100) {
+                    nicks.add(lower);
+                    break;
+                }
+            }
+        }
+        if (nicks.isEmpty()) return null;
+        nickJoins.addAll(nicks);
+        if (yours) {
+            partyNicks.addAll(nicks);   // a nicked teammate isn't announced, nor dodged
+            return null;
+        }
+        if (openDodged) return null;
+        String what = "§c" + (nicks.size() > 1 ? nicks.size() + " nicks" : "A nick") + " §7joined"
+                + (names.size() == 1 ? "" : " with a group of §b" + names.size()) + " " + countText();
+        String check = nickDodgeCheck();
+        if ("dodge".equals(check)) {
+            int total = lobbyNicks();
+            dodge(what + (total > nicks.size() ? " §7(§c" + total + " nicks §7in the lobby)" : ""),
+                    total > nicks.size() ? "Dodging: " + total + " nicks in the lobby" : nicks.size() == 1 ? "Dodging: a nick joined" : "Dodging: " + nicks.size() + " nicks joined");
+            return new Nicks(nicks.size(), true, false, what);
+        }
+        boolean late = "late".equals(check);
+        // Came as a party: said on the party's line (see addGroup).
+        if (names.size() > 1 && teamSize() > 1) return new Nicks(nicks.size(), false, late, what);
+        if (nickAlerts.get()) say(what + (late ? " §7(too close to the start to dodge)" : ""));
+        return null;
+    }
+
+    private static final class Nicks {
+        final int count; final boolean dodged, late; final String what;
+        Nicks(int c, boolean d, boolean l, String w) { count = c; dodged = d; late = l; what = w; }
+    }
+
+    /** A group bigger than a team holds is more than one party: split where the gaps were widest. */
+    private List<List<String>> splitCrowd(List<String> names, int cap) {
+        List<List<String>> pieces = new ArrayList<>();
+        pieces.add(names);
+        for (List<String> p = biggest(pieces, cap); p != null; p = biggest(pieces, cap)) {
+            int at = 1;
+            long widest = -1;
+            for (int i = 1; i < p.size(); i++) {
+                long gap = joinedAt(p.get(i)) - joinedAt(p.get(i - 1));
+                if (gap > widest) {
+                    widest = gap;
+                    at = i;
+                }
+            }
+            int idx = pieces.indexOf(p);
+            pieces.set(idx, new ArrayList<>(p.subList(0, at)));
+            pieces.add(idx + 1, new ArrayList<>(p.subList(at, p.size())));
+        }
+        return pieces;
+    }
+
+    private static List<String> biggest(List<List<String>> pieces, int cap) {
+        for (List<String> p : pieces) if (p.size() > cap) return p;
+        return null;
+    }
+
+    private Group addGroup(List<String> names, boolean you, Nicks nicks) {
+        int cap = teamSize();
+        boolean crowd = !you && names.size() > 1 && cap > 1 && names.size() > cap;
+        List<List<String>> pieces = crowd ? splitCrowd(names, cap) : java.util.Collections.singletonList(names);
+        Group first = null;
+        for (List<String> piece : pieces) {
+            Group g = new Group(piece, you);
+            groups.add(g);
+            if (first == null) first = g;
+        }
+        if (nicks != null && nicks.dodged) return first;
+        if (openDodged || names.size() < 2 || cap < 2) return first;   // solos: nobody queues as a party
+
+        List<Integer> sizes = new ArrayList<>();
+        for (List<String> piece : pieces) sizes.add(piece.size());
+        sizes.sort((a, b) -> b - a);
+        // Everyone who joined at once counts (a 4+ queue that reads as 3 + 3 is still dodged).
+        String check = you ? null : partyDodgeCheck(names.size());
+        StringBuilder sizeText = new StringBuilder();
+        for (int s : sizes) sizeText.append(sizeText.length() > 0 ? " + " : "").append(s);
+        String what = crowd
+                ? "§b" + names.size() + " §ejoined at once §7(likely " + sizeText + ")"
+                : "§e" + (you ? "Your party" : "Party") + " of §b" + names.size() + " §ejoined";
+        boolean showNicks = nicks != null && nickAlerts.get();
+        String nickNote = showNicks ? " §7· §c" + nicks.count + " nick" + (nicks.count == 1 ? "" : "s") : "";
+        boolean late = "late".equals(check) || (showNicks && nicks.late);
+        if ("dodge".equals(check)) dodge(what + " " + countText() + nickNote, "Dodging: party of " + names.size() + " joined");
+        else if (late) say(what + " " + countText() + nickNote + " §7(too close to the start to dodge)");
+        else if (joins.get()) say(what + " " + countText() + nickNote);
+        else if (showNicks) say(nicks.what);
+        return first;
+    }
+
+    /** Who a quit line is: their tab entry goes just before it. */
+    private String leaver(String quitName) {
+        long now = System.currentTimeMillis();
+        scan();
+        for (int i = 0; i < tabGone.size(); i++) {
+            if (now - tabGone.get(i).at > TAB_GONE) continue;
+            String tab = tabGone.get(i).name;
+            tabGone.subList(0, i + 1).clear();
+            for (Join j : joinLines) if (j.name.equalsIgnoreCase(tab)) return j.name;
+            Integer id = entities.get(tab);
+            if (id != null) for (Map.Entry<String, Integer> e : pairedByTime().entrySet()) if (e.getValue().equals(id)) return e.getKey();
+            return tab;
+        }
+        return quitName;
+    }
+
+    private void flushQuits() {
+        List<String> names = new ArrayList<>();
+        for (String n : quitBurst) names.add(n.toLowerCase(Locale.ROOT));
+        quitBurst.clear();
+        if (names.isEmpty()) return;
+        nickJoins.removeAll(names);
+        for (Group g : groups) g.names.removeIf(n -> names.contains(n.toLowerCase(Locale.ROOT)));
+        groups.removeIf(g -> g.names.isEmpty());
+        if (names.size() > 1 && teamSize() > 1 && leaves.get() && !started) {
+            say("§eParty of §b" + names.size() + " §eleft " + countText());
+        }
+    }
+
+    private String countText() {
+        return max > 0 ? "§7(" + count + "/" + max + ")" : "";
+    }
+
+    // ------------------------------------------------------------------ Auto Dodge
+
+    private boolean dodgeOn() {
+        return dodgeOn.get();
+    }
+
+    private long timeLeft() {
+        return startAt > 0 ? startAt - System.currentTimeMillis() : Long.MAX_VALUE;
+    }
+
+    private static int min(String choice) {
+        String digits = choice == null ? "" : choice.replaceAll("\\D", "");
+        return digits.isEmpty() ? 0 : Integer.parseInt(digits);
+    }
+
+    /** "dodge", "late" (too close to the start) or null. */
+    private String partyDodgeCheck(int size) {
+        int min = min(partyDodge.get());
+        if (dodged || started || !dodgeOn() || min == 0 || Math.min(size, 4) < min) return null;
+        return timeLeft() < CUTOFF ? "late" : "dodge";
+    }
+
+    private int lobbyNicks() {
+        int n = 0;
+        for (String nick : nickJoins) if (!partyNicks.contains(nick)) n++;
+        return n;
+    }
+
+    private String nickDodgeCheck() {
+        int min = min(nickDodge.get());
+        if (dodged || started || !dodgeOn() || min == 0 || lobbyNicks() < min) return null;
+        return timeLeft() < CUTOFF ? "late" : "dodge";
+    }
+
+    /** At your own join line: the lobby is already open past the setting even if all the others were your party. */
+    private void openQueueEarly() {
+        if (dodged || started || !groups.isEmpty() || !dodgeOn() || min(openDodge.get()) == 0) return;
+        boolean known = askDone || partyCount >= 0;
+        int mates = Math.max(0, (known ? partySize() : Math.max(partySize(), teamSize())) - 1);
+        int strangers = count - 1 - mates;
+        if (strangers >= min(openDodge.get())) openQueueCheck(strangers, mates > 0);
+    }
+
+    /** You joined a lobby that already had this many players (not counting your party). */
+    private void openQueueCheck(int waiting, boolean atLeast) {
+        int min = min(openDodge.get());
+        if (dodged || started || waiting < 1 || !dodgeOn() || min == 0 || waiting < min) return;
+        String what = "§b" + waiting + (atLeast ? "+" : "") + " §ealready in the lobby " + countText();
+        if (timeLeft() < CUTOFF) {
+            say(what + " §7(too close to the start to dodge)");
+            return;
+        }
+        openDodged = true;   // no more lobby lines: you're leaving
+        dodge(what, "Dodging: " + waiting + (atLeast ? "+" : "") + " already in the lobby");
+    }
+
+    private void dodge(String what, String partyNotice) {
+        dodged = true;
+        say("§cDodging: " + what);
+        if (pcDodges.get() && partySize() > 1) {
+            // After the dodge command (two at once can get Hypixel's slow down).
+            ctx.scheduler().later(500, () -> { if (System.currentTimeMillis() >= slowUntil) ctx.game().sendChat("/pc " + partyNotice); });
+        }
+        sendDodge(1);
+    }
+
+    private String dodgeCommand() {
+        return "/limbo".equals(command.get()) ? "/limbo" : "/l";
+    }
+
+    /** The dodge command, checked: no world change within 2 s and it goes again, up to 3 tries. */
+    private void sendDodge(int tries) {
+        if (started) return;
+        cancel(dodgeTimer);
+        long wait = slowUntil - System.currentTimeMillis();
+        if (wait > 0) {
+            dodgeNext = null;
+            dodgeTimer = ctx.scheduler().later(wait, () -> {
+                if (started) return;
+                if (timeLeft() < CUTOFF) say("§cDodge didn't go through §7(too close to the start after the slow down)");
+                else sendDodge(tries);
+            });
+            return;
+        }
+        ctx.game().sendChat(dodgeCommand());
+        dodgeTry = tries;
+        int lobby = lobbyId;
+        dodgeNext = () -> {
+            dodgeNext = null;
+            if (started || lobby != lobbyId) return;
+            if (tries >= DODGE_TRIES) {
+                say("§cDodge didn't go through after " + DODGE_TRIES + " tries");
+                return;
+            }
+            if (timeLeft() < CUTOFF) {
+                say("§cDodge didn't go through §7(too close to the start to try again)");
+                return;
+            }
+            say("§cDodge didn't go through, trying again §7(" + (tries + 1) + "/" + DODGE_TRIES + ")");
+            sendDodge(tries + 1);
+        };
+        Runnable next = dodgeNext;
+        dodgeTimer = ctx.scheduler().later(tries == 1 ? DODGE_CHECK : DODGE_RETRY, () -> { if (dodgeNext == next) next.run(); });
+    }
+
+    /** Hypixel's "Woah there, slow down!": the refused dodge goes again once the limit is over. */
+    private void onSlowDown() {
+        slowUntil = System.currentTimeMillis() + SLOW_WAIT;
+        if (dodgeNext == null || started) return;
+        int tries = dodgeTry;
+        dodgeNext = null;
+        cancel(dodgeTimer);
+        if (++slowTries > SLOW_TRIES) {
+            say("§cDodge didn't go through §7(Hypixel kept saying slow down)");
+            return;
+        }
+        say("§cHypixel says slow down, dodging again in " + SLOW_WAIT / 1000 + "s");
+        sendDodge(tries);
+    }
+
+    private static long cooldownWait(String text) {
+        Matcher m = COOLDOWN_SECS.matcher(text);
+        long ms = m.find() ? (long) (Double.parseDouble(m.group(1)) * 1000) : text.toLowerCase(Locale.ROOT).contains("about a second") ? 1000 : 1500;
+        return ms + 500;
+    }
+
+    // ------------------------------------------------------------------ the game starts
+
+    private void onGameStart() {
+        cancel(joinTimer);
+        cancel(quitTimer);
+        flushJoins();
+        flushQuits();
+        started = true;
+        startedAt = System.currentTimeMillis();
+        sayDodgeRow();
+        int lobby = lobbyId;
+        ctx.scheduler().later(SUMMARY_DELAY, () -> {
+            if (lobby != lobbyId) return;
+            scan();
+            lastGame = summaryText();
+            // Solos and doubles: a party is the whole team, so there's nothing to say.
+            if (summary.get() && teamSize() > 2 && lastGame != null) for (String line : lastGame.split("\n")) say(line);
+        });
+    }
+
+    /** "Found a game after 3 dodges (2m 14s)" in party chat. */
+    private void sayDodgeRow() {
+        long now = System.currentTimeMillis();
+        int n = now - lastDodgeAt <= ROW ? dodgeRow : 0;
+        dodgeRow = 0;
+        if (n == 0 || !pcCount.get() || partySize() < 2 || now < slowUntil) return;
+        long secs = Math.max(0, (now - rowStartAt) / 1000);
+        String took = secs >= 60 ? secs / 60 + "m " + secs % 60 + "s" : secs + "s";
+        ctx.game().sendChat("/pc Found a game after " + n + " dodge" + (n == 1 ? "" : "s") + " (" + took + ")");
+    }
+
+    /** A nick's entity is the one no join line names that showed just before its join line. */
+    private Map<String, Integer> pairedByTime() {
+        Set<String> named = new HashSet<>();
+        for (Join j : joinLines) named.add(j.name.toLowerCase(Locale.ROOT));
+        Map<String, Integer> paired = new LinkedHashMap<>();
+        Set<Spawn> claimed = new HashSet<>();
+        String me = myName().toLowerCase(Locale.ROOT);
+        for (Join j : joinLines) {
+            String lower = j.name.toLowerCase(Locale.ROOT);
+            if (lower.equals(me) || entities.containsKey(lower)) continue;
+            for (Spawn s : spawns) {
+                if (!claimed.contains(s) && !named.contains(s.name) && s.at >= j.at - 400 && s.at <= j.at + 100) {
+                    claimed.add(s);
+                    paired.put(j.name, s.id);
+                    break;
+                }
+            }
+        }
+        return paired;
+    }
+
+    /** A pregame name's real name, once the game has started (or null). */
+    private String realName(String name) {
+        if (name.equalsIgnoreCase(myName())) return myName();
+        Integer id = entities.get(name.toLowerCase(Locale.ROOT));
+        if (id == null) id = pairedByTime().get(name);
+        return id == null ? null : realNames.get(id);
+    }
+
+    /** A player's Bed Wars team colour code, or 0. */
+    private char teamOf(String real) {
+        if (real == null || ctx.game().world() == null) return 0;
+        Player p = ctx.game().world().player(real);
+        Team t = p != null ? p.team() : null;
+        if (t == null) return 0;
+        return BEDWARS_TEAM.matcher(t.name() == null ? "" : t.name()).matches() || t.color() != 0 ? t.color() : 0;
+    }
+
+    /** The summary: each party with its players' real names, coloured by team. */
+    String summaryText() {
+        List<String> lines = new ArrayList<>();
+        int parties = 0;
+        for (Group g : groups) {
+            if (g.you || g.names.size() < 2) continue;
+            parties++;
+            StringBuilder people = new StringBuilder();
+            Set<Character> teams = new HashSet<>();
+            for (String n : g.names) {
+                String real = realName(n);
+                char team = teamOf(real);
+                if (team != 0) teams.add(team);
+                if (people.length() > 0) people.append("§8, ");
+                people.append(real == null ? "§8(hidden)" : "§" + (team != 0 ? team : '7') + real);
+                if (nickJoins.contains(n.toLowerCase(Locale.ROOT))) people.append(" §c(nick)");
+            }
+            String verdict = teams.size() > 1 ? " §8(split over " + teams.size() + " teams, likely not a party)" : "";
+            lines.add("§eParty of §b" + g.names.size() + "§7: " + people + verdict);
+        }
+        if (parties == 0) lines.add(0, "§eNo parties joined" + (before > 0 ? " §7(" + before + " were here before you)" : ""));
+        else if (before > 0) lines.add("§8" + before + " were in the lobby before you, so their parties are unknown");
+        return String.join("\n", lines);
+    }
+
+    private void showList() {
+        if (pregame && !started && !groups.isEmpty()) {
+            List<String> sizes = new ArrayList<>();
+            int you = 0;
+            for (Group g : groups) {
+                if (g.you) you = g.names.size();
+                else if (g.names.size() > 1) sizes.add(String.valueOf(g.names.size()));
+            }
+            say(sizes.isEmpty() ? "§eNo parties yet" : "§b" + sizes.size() + " §e" + (sizes.size() == 1 ? "party" : "parties")
+                    + " §7(" + String.join(", ", sizes) + ")" + (you > 1 ? " §7+ your party of " + you : "") + " " + countText());
+            return;
+        }
+        if (lastGame == null) {
+            say("§7No lobby seen yet");
+            return;
+        }
+        for (String line : lastGame.split("\n")) say(line);
+        say("§8(last game)");
+    }
+
+    private void say(String text) {
+        ctx.game().chat(LINE + text);
+    }
+
+    private static void cancel(Scheduler.Task t) {
+        if (t != null) t.cancel();
+    }
+}
