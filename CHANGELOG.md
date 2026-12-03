@@ -9,6 +9,7 @@ Keep each line short and about what changes for players or plugin authors.
 - Teammates and your party are never flagged in a game; Ultimate, Rush, Lucky, Armed and Swap modes are left out
 - Flags come as a chat line, a card and a sound; party chat too if you turn it on (Alerts table)
 - /check <player> shows a player's scores on every check
+- Lobby is now called Pregame (settings kept)
 - Plugins: `Alert.hover(...)` and `game().chat(line, hover)` for text shown when hovering a chat line
 
 ## 0.29.1

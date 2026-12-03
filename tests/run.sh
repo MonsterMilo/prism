@@ -314,7 +314,7 @@ wait_for "$O" "§d§l✦ §r§fEnabled HookTest"
 wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
 say "/prism plugins"
 wait_for "$O" "Plugins (2): §aExample"
-grep -q "Built in: §aStats§f, §aNicks§f, §aBlacklist Tags§f, §aLobby§f, §aAnticheat$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Lobby, Anticheat) on their own line"
+grep -q "Built in: §aStats§f, §aNicks§f, §aBlacklist Tags§f, §aPregame§f, §aAnticheat$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Pregame, Anticheat) on their own line"
 echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"
 
 # in-game menu
@@ -778,8 +778,8 @@ grep -q '"source": "aurora"' "$C/nicks.schema.json" || fail "no Aurora key box i
 grep -q "urkey\|trickkey\|xadkey" "$L" && fail "a key reached the log"
 echo "ok  blacklist tags: Urchin, Aurora, Tricklist, Xadia icons, red rows from tags and stats, alerts, checked only, /tag, key boxes"
 
-# built-in Lobby: parties joining a Bed Wars pregame (join lines close together), leaves, Auto Dodge with retries
-grep -q "enabled Lobby " "$L" || fail "built-in Lobby not enabled"
+# built-in Pregame: parties joining a Bed Wars pregame (join lines close together), leaves, Auto Dodge with retries
+grep -q "enabled Pregame " "$L" || fail "built-in Pregame not enabled"
 flag location "mini7B BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"
 wait_for "$L" "location .*mini7B"
 flag system "Tester has joined (5/16)!"
@@ -803,7 +803,7 @@ flag location "mini7C BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"   # the dodge went
 wait_for "$L" "location .*mini7C"
 sleep 3.5
 [ "$(grep -c "SERVER GOT C01PacketChatMessage /l$" "$O")" = 2 ] || fail "kept dodging after the world changed"
-grep -q '"key": "dodge.parties"' "$C/lobby.schema.json" || fail "no Auto Dodge settings in the Lobby schema"
+grep -q '"key": "dodge.parties"' "$C/lobby.schema.json" || fail "no Auto Dodge settings in the Pregame schema"
 echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change"
 
 # built-in Anticheat: the game's packets written back to bytes and read like a recording. Cheater
