@@ -793,7 +793,7 @@ grep -q "Party of §b1\|Your party of" "$O" && fail "a solo or your own join lin
 flag system "$(printf '%s\n' "Pa1 has quit!" "Pa2 has quit!")"
 wait_for "$O" "§eParty of §b2 §eleft §7(7/16)"
 grep -q "SERVER GOT C01PacketChatMessage /l$" "$O" && fail "dodged with Auto Dodge's triggers off"
-say "/prism set lobby dodge.parties true" "/prism set lobby dodge.partysize 2+"
+say "/prism set lobby dodge.on true" "/prism set lobby dodge.parties true" "/prism set lobby dodge.partysize 2+"
 sleep 0.5
 flag system "$(printf '%s\n' "Pb1 has joined (8/16)!" "Pb2 has joined (9/16)!")"
 wait_for "$O" "§cDodging: §eParty of §b2 §ejoined §7(9/16)"
