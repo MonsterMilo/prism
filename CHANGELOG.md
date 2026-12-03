@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.34.2
+- Disconnects at game start also lists anyone who left 5% or more of their games, even if they aren't otherwise risky
+
 ## 0.34.1
 - Blacklist Tags: "Disconnects at game start" shows each risky player's share of final deaths that were disconnects when a game starts (numbers on hover)
 

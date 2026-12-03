@@ -68,6 +68,8 @@ public final class TagsPlugin implements Plugin {
     /** The longest the game-start line waits for lookups. */
     private static final long START_WAIT = 12_000;
     private static final String START_LINE = "Protect your bed and destroy the enemy beds.";
+    /** A share of disconnects (%) shown at game start even when the player isn't risky (normal is 1-2%). */
+    private static final double DC_SHOWN = 5;
     /** Players already alerted about in this game. */
     private final Set<UUID> told = ConcurrentHashMap.newKeySet();
     private final Set<UUID> labelled = new HashSet<>();
@@ -195,14 +197,16 @@ public final class TagsPlugin implements Plugin {
         return true;
     }
 
-    /** At the start of a game: the share of final deaths that are disconnects, for each risky player. */
+    /** At the start of a game: the share of final deaths that are disconnects, for each risky player and anyone leaving 5%+ of games. */
     private void tellDisconnects(List<UUID> players) {
         List<String> parts = new ArrayList<>(), hover = new ArrayList<>();
         for (UUID account : players) {
-            if (Score.points(tagsOf(account)) + statPoints.getOrDefault(account, 0) < RED) continue;
+            int[] f = finals.get(account);
+            boolean risky = Score.points(tagsOf(account)) + statPoints.getOrDefault(account, 0) >= RED;
+            boolean leaves = f != null && f[0] >= 20 && f[1] * 100.0 / f[0] >= DC_SHOWN;
+            if (!risky && !leaves) continue;
             String name = nameOf(account);
             if (name == null) continue;
-            int[] f = finals.get(account);
             if (f == null || f[0] == 0) {
                 parts.add("§f" + name + " §8?");
                 hover.add("§f" + name + " §7- no disconnect data");
