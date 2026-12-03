@@ -268,7 +268,7 @@ TabColumn fkdr = ctx.tab().column("fkdr", "FKDR");
 fkdr.set(uuid, "§a3.21");                        // one cell; null or "" empties it
 ctx.tab().sortBy(id -> score(id));                // higher first within each team; NaN keeps the game's order
 ctx.tab().label(uuid, " §c[NICK]");               // text right after their name; null takes it away
-ctx.tab().nameColor(uuid, "§c");                  // colours their name; null gives back the game's colour
+ctx.tab().rowColor(uuid, 0x70FF5555);             // shades their row (ARGB, see-through); 0 takes it away
 ```
 
 - Cells and headings take `§` colours. Clear a column with `clear()` when the game changes.

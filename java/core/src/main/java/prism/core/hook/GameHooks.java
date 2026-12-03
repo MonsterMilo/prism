@@ -38,6 +38,9 @@ public final class GameHooks {
         /** Render.renderLivingLabel just drew {@code text} above {@code entity}. */
         void label(Object render, Object entity, String text, double x, double y, double z, int max);
 
+        /** The world's blocks and entities are drawn and its depth is still there; weather is next. */
+        void beforeWeather(float partialTicks);
+
         /** The world (entities, labels) is drawn; the hand is next. */
         void worldDrawn(float partialTicks);
     }
@@ -70,6 +73,15 @@ public final class GameHooks {
         hooks.add(Hook.tail("overlay-forge", "net/minecraftforge/client/GuiIngameForge", "renderGameOverlay", "func_175180_a", "(F)V",
                 new int[] {1}, overlay).optional());
 
+        // before the weather, while the world's depth is still there (the game clears it before the
+        // hand), so what's drawn here hides behind walls like the game's own name labels
+        hooks.add(Hook.beforeCall("world-weather", "net/minecraft/client/renderer/EntityRenderer",
+                "renderWorldPass", "func_175068_a", "(IFJ)V",
+                "net/minecraft/client/renderer/EntityRenderer", "renderRainSnow", "func_78474_d", "(F)V",
+                new int[] {2}, args -> {
+                    t.beforeWeather((Float) args[0]);
+                    return false;
+                }).optional());
         hooks.add(Hook.beforeCall("world", "net/minecraft/client/renderer/EntityRenderer",
                 "renderWorldPass", "func_175068_a", "(IFJ)V",
                 "net/minecraft/client/renderer/EntityRenderer", "renderHand", "func_78476_b", "(FI)V",

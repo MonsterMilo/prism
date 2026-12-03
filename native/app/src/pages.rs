@@ -45,6 +45,10 @@ struct Clicks {
     source_toggles: Vec<(String, bool)>,
     /// Some(id) tests one key, None all of them
     tests: Vec<Option<String>>,
+    /// a page's settings to put back to their defaults (its id)
+    reset: Option<String>,
+    /// Some(Some(id)) asks "click again", Some(None) stops asking
+    confirm_reset: Option<Option<String>>,
 }
 
 impl App {
@@ -680,8 +684,14 @@ impl App {
     }
 
     fn prism(&mut self, ui: &mut Ui, clicks: &mut Clicks) {
-        self.header(ui, "Prism", "The menu and how Prism talks to you.", |_| {});
         let core = files::CORE_SETTINGS;
+        let asked = self.confirm_reset.as_deref() == Some(core);
+        let has = self.schemas.contains_key(core);
+        self.header(ui, "Prism", "The menu and how Prism talks to you.", |ui| {
+            if has {
+                reset_button(ui, core, asked, clicks);
+            }
+        });
         let game_running = self.games.iter().any(|g| g.injected);
         Self::body(ui, |ui| match self.schemas.get(core) {
             Some(sections) => {
@@ -887,6 +897,9 @@ impl App {
                 }
                 chip(ui, &t, if p.builtin { "Built into Prism" } else { &p.file });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if p.id.is_some() && enabled && self.schemas.contains_key(&id) {
+                        reset_button(ui, &id, self.confirm_reset.as_deref() == Some(id.as_str()), clicks);
+                    }
                     if self.installing.contains(&id) {
                         ui.add(egui::Spinner::new().size(18.0).color(t.accent));
                     } else if let Some(e) = &newer {
@@ -1238,6 +1251,7 @@ impl App {
                 self.page = p;
                 self.page_at = Instant::now();
                 self.confirm_remove = None;
+                self.confirm_reset = None;
                 if self.page == Page::Catalog
                     && (self.catalog.is_none()
                         || self
@@ -1256,6 +1270,19 @@ impl App {
         }
         if let Some(confirm) = c.confirm {
             self.confirm_remove = confirm;
+        }
+        if let Some(confirm) = c.confirm_reset {
+            self.confirm_reset = confirm;
+        }
+        if let Some(id) = c.reset {
+            self.last_write = Instant::now();
+            match files::reset_values(&self.home, &id) {
+                Ok(()) => {
+                    self.values.insert(id, Map::new());
+                    self.status = Some(("Settings reset".into(), true));
+                }
+                Err(e) => self.status = Some((format!("Couldn't reset: {e}"), false)),
+            }
         }
         match c.plugin {
             Some(PluginAction::Install(e)) => self.install_plugin(*e),
@@ -1768,4 +1795,21 @@ fn source_body(
             }
         }
     });
+}
+
+/// Reset: the first click asks, the second puts the page's settings back to their defaults (keys stay).
+fn reset_button(ui: &mut Ui, id: &str, asked: bool, clicks: &mut Clicks) {
+    let b = if asked {
+        Btn::new("Click again to reset", Look::DangerSolid).small().show(ui)
+    } else {
+        Btn::new("Reset", Look::Ghost).small().show(ui)
+    };
+    if b.on_hover_text("Puts every setting back to its default. Keys stay.").clicked() {
+        if asked {
+            clicks.reset = Some(id.to_string());
+            clicks.confirm_reset = Some(None);
+        } else {
+            clicks.confirm_reset = Some(Some(id.to_string()));
+        }
+    }
 }

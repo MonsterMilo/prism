@@ -32,12 +32,14 @@ import prism.api.source.Source;
 /**
  * Blacklist Tags: who in your game is on a blacklist (Urchin, Aurora, Tricklist, Xadia, each with
  * the player's own key). Icons after their name in tab and above it, an alert per tagged player,
- * a sniper score that turns names red, and /tag to report a sniper to Urchin. Only real accounts
+ * a sniper score that shades rows red, and /tag to report a sniper to Urchin. Only real accounts
  * are looked up (not nicks or NPCs), each once per session, and only in games.
  */
 public final class TagsPlugin implements Plugin {
     /** Light red from here, dark red from {@link #DARK}. */
     static final int RED = 50, DARK = 150;
+    /** The row shades in tab (see-through, so the text stays readable). */
+    static final int RED_ROW = 0x70FF5555, DARK_ROW = 0x90AA0000;
     /** A lookup that failed is tried again after this long. */
     private static final long RETRY = 2 * 60_000L;
     private static final int BATCH = 100, TRICK_BATCH = 16;
@@ -76,7 +78,7 @@ public final class TagsPlugin implements Plugin {
         Section gen = ctx.settings().section("general", "Blacklist Tags");
         icons = gen.toggle("icons", "Icons in tab", true).describe("A tag's icon after their name");
         above = gen.toggle("above", "Icons above names", true).describe("The same icons over their head");
-        score = gen.toggle("score", "Sniper score", true).describe("Names turn light red from 50, dark red from 150");
+        score = gen.toggle("score", "Sniper score", true).describe("Rows turn light red from 50, dark red from 150");
         verified = gen.toggle("verified", "Checked tags only", false).describe("Leaves out automatic and unconfirmed tags");
         Section src = ctx.settings().section("sources", "Blacklists").describe("Urchin, Tricklist and Xadia need your key");
         src.source(urchin);
@@ -91,7 +93,11 @@ public final class TagsPlugin implements Plugin {
         score.onChange(v -> show());
         verified.onChange(v -> show());
 
-        ctx.events().on(LocationEvent.class, e -> told.clear());
+        ctx.events().on(LocationEvent.class, e -> {
+            told.clear();
+            askParty();
+        });
+        askParty();
         ctx.scheduler().every(1000, this::refresh);
         ctx.commands().register(Command.builder("tag")
                 .description("Tags a player as a sniper on Urchin")
@@ -115,11 +121,7 @@ public final class TagsPlugin implements Plugin {
             return;
         }
         long now = System.currentTimeMillis();
-        List<UUID> players = new ArrayList<>();
-        for (TabEntry e : ctx.game().tabList()) {
-            UUID id = e.uuid();
-            if (id != null && id.version() == 4) players.add(id);   // nicks and NPCs aren't real accounts
-        }
+        List<UUID> players = players();
         if (usable(urchin)) batch("urchin", players, now, BATCH, part -> urchin.post("/v3/players", body("uuids", part)), Tag::urchin);
         if (usable(aurora)) batch("aurora", players, now, BATCH, part -> aurora.post("/v3/player/blacklist", body("uuids", part)), Tag::aurora);
         if (usable(tricklist) && now - trickAt >= TRICK_GAP) {
@@ -227,11 +229,31 @@ public final class TagsPlugin implements Plugin {
     private void show() {
         ctx.scheduler().runOnClientThread(() -> {
             if (!stopped && inGame()) {
-                List<UUID> players = new ArrayList<>();
-                for (TabEntry e : ctx.game().tabList()) if (e.uuid() != null && e.uuid().version() == 4) players.add(e.uuid());
-                show(players);
+                show(players());
             }
         });
+    }
+
+    /** Your party (from Hypixel's Mod API), asked on each server change; null until it answers. */
+    private volatile Set<UUID> party;
+
+    private void askParty() {
+        party = null;
+        ctx.hypixel().party().whenComplete((p, err) -> party = p == null ? new HashSet<>() : new HashSet<>(p.members().keySet()));
+    }
+
+    /** Real players in the tab list (nicks and NPCs aren't real accounts), without you and your party. */
+    private List<UUID> players() {
+        List<UUID> out = new ArrayList<>();
+        Set<UUID> mates = party;
+        if (mates == null) return out;   // your party first, so they're never looked up
+        prism.api.game.Player me = ctx.game().player();
+        UUID self = me == null ? null : me.uuid();
+        for (TabEntry e : ctx.game().tabList()) {
+            UUID id = e.uuid();
+            if (id != null && id.version() == 4 && !id.equals(self) && !mates.contains(id)) out.add(id);
+        }
+        return out;
     }
 
     /** A player's tags from every source, in source order (Urchin first). */
@@ -252,19 +274,19 @@ public final class TagsPlugin implements Plugin {
             List<Tag> tags = tagsOf(id);
             StringBuilder line = new StringBuilder();
             Set<String> seen = new HashSet<>();
-            for (Tag t : tags) if (seen.add(t.icon)) line.append(line.length() == 0 ? "" : " ").append(t.color).append('[').append(t.icon).append(']');
+            for (Tag t : tags) if (seen.add(t.icon)) line.append(line.length() == 0 ? "" : " ").append(t.color).append(t.icon);
             String text = line.length() == 0 ? null : line.toString();
             ctx.tab().label(id, icons.get() && text != null ? " " + text : null);
             tagLine.set(id, above.get() ? text : null);
             int points = Score.points(tags) + statPoints.getOrDefault(id, 0);
-            ctx.tab().nameColor(id, !score.get() ? null : points >= DARK ? "§4" : points >= RED ? "§c" : null);
+            ctx.tab().rowColor(id, !score.get() ? 0 : points >= DARK ? DARK_ROW : points >= RED ? RED_ROW : 0);
             if (text != null || points >= RED) now.add(id);
             if (!tags.isEmpty() && told.add(id)) alert(id, tags);
         }
         for (UUID id : labelled) {
             if (now.contains(id)) continue;
             ctx.tab().label(id, null);
-            ctx.tab().nameColor(id, null);
+            ctx.tab().rowColor(id, 0);
             tagLine.set(id, null);
         }
         labelled.clear();
@@ -292,7 +314,7 @@ public final class TagsPlugin implements Plugin {
     private void clear() {
         for (UUID id : labelled) {
             ctx.tab().label(id, null);
-            ctx.tab().nameColor(id, null);
+            ctx.tab().rowColor(id, 0);
             tagLine.set(id, null);
         }
         labelled.clear();
@@ -331,7 +353,7 @@ public final class TagsPlugin implements Plugin {
                 if (a != null) a.remove(who);
                 Map<UUID, List<Tag>> f = found.get("urchin");
                 if (f != null) f.remove(who);
-                ctx.game().chat("§a✔ §fTagged " + name + " as a sniper on Urchin");
+                ctx.game().chat("§d§l\u2726 §r§fTagged " + name + " as a sniper on Urchin");
             } else {
                 String why = r.error();
                 if (why.isEmpty()) {
@@ -342,7 +364,7 @@ public final class TagsPlugin implements Plugin {
                         why = "HTTP " + r.status();
                     }
                 }
-                ctx.game().chat("§c✖ §fCouldn't tag " + name + ": " + why);
+                ctx.game().chat("§d§l\u2726 §r§cCouldn't tag " + name + ": " + why);
             }
         }));
     }

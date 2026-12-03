@@ -25,10 +25,10 @@ public interface TabList {
     void label(UUID player, String text);
 
     /**
-     * Colours a player's name in the tab list, e.g. {@code "§c"}; null gives it back its team
-     * colour. When several plugins colour one name, the first plugin's colour shows.
+     * Shades a player's row in the tab list, as an ARGB colour (keep it see-through, like
+     * {@code 0x66FF5555}); 0 takes it away. When several plugins shade one row, the first one's shows.
      */
-    void nameColor(UUID player, String code);
+    void rowColor(UUID player, int argb);
 
     /**
      * Sorts players within each team, highest score first; NaN keeps a player in the server's

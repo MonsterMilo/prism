@@ -45,6 +45,7 @@ final class Tag {
         kind("blatant_cheater", "Blatant Cheater", "BC", "§6", 150);
         kind("closet_cheater", "Closet Cheater", "CC", "§6", 150);
         kind("cheater", "Cheater", "CH", "§6", 150);
+        kind("hacker", "Hacker", "H", "§6", 150);
         kind("risky", "Risky", "R", "§e", 70);
         kind("replays_needed", "Replays Needed", "RN", "§7", 60);
         kind("caution", "Caution", "C", "§7", 60);
@@ -54,7 +55,7 @@ final class Tag {
         kind("account", "Account", "AC", "§8", 0);
     }
 
-    /** A tag of a known kind (or "?" in grey for one we don't know). Unchecked tags count half. */
+    /** A tag of a known kind (or its first letter in grey for one we don't know). Unchecked tags count half. */
     static Tag of(String source, String kind, String reason, boolean checked) {
         String key = kind == null ? "" : kind.trim().toLowerCase(Locale.ROOT).replace(' ', '_').replace('-', '_');
         Object[] k = KINDS.get(key);
@@ -66,7 +67,8 @@ final class Tag {
         }
         if (k == null) {
             String name = kind == null || kind.isEmpty() ? "Tagged" : Character.toUpperCase(kind.charAt(0)) + kind.substring(1).replace('_', ' ');
-            return new Tag(source, name, "?", "§7", checked ? 60 : 30, reason, checked);
+            String icon = name.replaceAll("[^A-Za-z]", "");   // an icon from its first letter
+            return new Tag(source, name, icon.isEmpty() ? "?" : icon.substring(0, 1).toUpperCase(Locale.ROOT), "§7", checked ? 60 : 30, reason, checked);
         }
         int points = (Integer) k[3];
         return new Tag(source, (String) k[0], (String) k[1], (String) k[2], checked ? points : points / 2, reason, checked);

@@ -51,12 +51,12 @@ final class Pregame {
     }
 
     private String text(String name, StatsPlugin.Looked l, boolean broke) {
-        if (broke || (l != null && l.failed && l.player == null)) return "§8» §7" + name + " §8- couldn't get stats";
-        if (l == null) return "§8» §7" + name + " §8- not an account (nicked?)";
-        if (l.player == null) return "§8» §7" + name + " §8- never played";
+        if (broke || (l != null && l.failed && l.player == null)) return "§d§l\u2726 §r§7" + name + " §8- couldn't get stats";
+        if (l == null) return "§d§l\u2726 §r§7" + name + " §8- not an account (nicked?)";
+        if (l.player == null) return "§d§l\u2726 §r§7" + name + " §8- never played";
         boolean colour = stats.coloured();
         Bedwars b = Bedwars.from(l.player, stats.modePrefix());
-        StringBuilder out = new StringBuilder("§8» ").append(Stat.STARS.cell(b, colour)).append(" §f").append(name);
+        StringBuilder out = new StringBuilder("§d§l\u2726 §r").append(Stat.STARS.cell(b, colour)).append(" §f").append(name);
         for (Stat s : SHOWN) out.append(" §7").append(s.heading).append(' ').append(s.cell(b, colour));
         return out.toString();
     }

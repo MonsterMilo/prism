@@ -272,7 +272,7 @@ public final class StatsPlugin implements Plugin {
     void noKey() {
         if (toldNoKey) return;
         toldNoKey = true;
-        ctx.game().chat("§7[Stats] Add your Hypixel key in the Prism menu > Sources and keys to see stats.");
+        ctx.game().chat("§d§l\u2726 §r§7Add your Hypixel key in Sources and keys to see stats");
     }
 
     /** What Hypixel said about a player, asking again when it's old (or never asked). */

@@ -289,6 +289,7 @@ public final class Menu implements View {
         }
         List<MenuModel.SourceRow> sourceRows = page.sources();
         if (sourceRows != null && !sourceRows.isEmpty()) smallButton(page.id() + "/test", "Test all", x + w, y + 2, true, () -> page.testKey(null));
+        if (resettable(page)) resetButton(page, x + w - (page.toggleable() ? 26 : 0), y + 2, true);
         float top = sub + Text.height(SMALL) + 8;
         float footer = 18;
         float bodyH = h - (top - y) - footer;
@@ -590,7 +591,33 @@ public final class Menu implements View {
                 cy += rh;
             }
         }
-        return cy - y + 4;
+        if (draw) resetButton(p, x + w - 8, cy + 1, cy + 14 > clipTop && cy < clipTop + clipH);
+        return cy - y + 19;
+    }
+
+    private String resetArmed;
+    private long resetAt;
+
+    /** A page of settings (not the catalog, Sources and keys, or a plugin that's off or broken). */
+    private static boolean resettable(MenuModel.Page p) {
+        return p.cards() == null && p.sources() == null && p.error() == null && p.enabled() && p.settings() != null
+                && !p.settings().sections().isEmpty();
+    }
+
+    /** Reset: the first click asks "Sure?", the second (within 3 s) puts the page's settings back to their defaults. */
+    private void resetButton(MenuModel.Page p, float right, float y, boolean clickable) {
+        String id = p.id() + "/reset";
+        boolean armed = id.equals(resetArmed) && System.currentTimeMillis() - resetAt < 3000;
+        smallButton(id, armed ? "Sure?" : "Reset", right, y, clickable, () -> {
+            if (id.equals(resetArmed) && System.currentTimeMillis() - resetAt < 3000) {
+                resetArmed = null;
+                commitText();
+                p.reset();
+            } else {
+                resetArmed = id;
+                resetAt = System.currentTimeMillis();
+            }
+        });
     }
 
     /** A page of cards (the plugin catalog): title, subtitle and text on the left, a button on the right. */

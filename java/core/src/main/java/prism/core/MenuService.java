@@ -226,6 +226,7 @@ final class MenuService implements MenuModel {
         @Override public Settings settings() { return core; }
         @Override public void press(String key) { PluginSettings.SettingImpl<?> s = core.impl(key); if (s != null) s.press(); }
         @Override public void setText(String key, String text) { core.impl(key).setFromText(text); }
+        @Override public void reset() { core.reset(); }
     }
 
     private final class PluginPage implements Page {
@@ -269,6 +270,11 @@ final class MenuService implements MenuModel {
         public void setText(String key, String text) {
             PluginSettings.SettingImpl<?> st = s.settings == null ? null : s.settings.impl(key);
             if (st != null) st.setFromText(text);
+        }
+
+        @Override
+        public void reset() {
+            if (s.settings != null) s.settings.reset();
         }
     }
 }

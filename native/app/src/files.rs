@@ -528,6 +528,15 @@ pub fn save_value(home: &Path, id: &str, key: &str, value: Value) -> Result<(), 
     write_json(&path, &map)
 }
 
+/// Puts a plugin's settings back to their defaults: an empty values file (keys are kept
+/// elsewhere, in prism.sources.json, so they stay).
+pub fn reset_values(home: &Path, id: &str) -> Result<(), String> {
+    if id != CORE_SETTINGS && !valid_id(id) {
+        return Err(format!("invalid plugin id {id}"));
+    }
+    write_json(&config_dir(home).join(format!("{id}.json")), &Map::new())
+}
+
 /// Asks the running game to press a button setting.
 pub fn press(home: &Path, id: &str, key: &str) -> Result<(), String> {
     if id != CORE_SETTINGS && !valid_id(id) {

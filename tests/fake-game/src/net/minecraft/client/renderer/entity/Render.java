@@ -4,7 +4,8 @@ package net.minecraft.client.renderer.entity;
 public class Render {
     protected void renderLivingLabel(net.minecraft.entity.Entity entity, String text, double x, double y, double z, int max) {
         if (!net.minecraft.client.Minecraft.watching()) return;
-        System.out.println("GAME LABEL " + text + " at y=" + String.format(java.util.Locale.ROOT, "%.2f", y));
+        System.out.println("GAME LABEL " + text + " at y=" + String.format(java.util.Locale.ROOT, "%.2f", y)
+                + (net.minecraft.client.renderer.EntityRenderer.depthCleared ? " (bright through walls)" : ""));
     }
 
     /** A client that draws names its own way (as Lunar does): no renderLivingLabel. */

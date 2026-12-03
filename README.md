@@ -18,7 +18,7 @@ one-click plugin installs and updates that install themselves.
 1. Download `Prism.exe` from the latest [release](https://github.com/MonsterMilo/prism/releases/latest).
    Keep it in its own folder, like `Prism` in your user folder: the app updates itself there.
 2. Start Minecraft 1.8.9 (Lunar Client, Forge or vanilla) and run `Prism.exe`.
-3. Prism injects on its own (or press **Inject**). You'll see `[Prism] Loaded` in chat.
+3. Prism injects on its own (or press **Inject**). You'll see `✦ Loaded` in chat.
 4. Drop plugin `.jar` files into the plugins folder (**Open folder** in the app).
    Plugins reload by themselves when a jar changes.
 5. Press **Right Ctrl** in game (or type `/prism`) to open the menu (a window, or a drawer on the right: Prism → Layout): switch plugins on or off and

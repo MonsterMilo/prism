@@ -106,7 +106,13 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, '{"success":true,"guild":{"name":"Testers","tag":"TST","exp":260000,"members":[' \
                 '{"uuid":"000000000000400080000000000000fd","expHistory":{"a":1200,"b":300}},{"uuid":"000000000000400080000000000000fc","expHistory":{"a":50}}]}}'
         elif u.path == "/users/profiles/minecraft/k3j9x0q2m1": code, body = 200, '{"id":"000000000000400080000000000000fd","name":"k3j9x0q2m1"}'
+        elif u.path in ("/users/profiles/minecraft/RealGuy", "/users/profiles/minecraft/NumGuy"):
+            n = u.path.rsplit("/", 1)[1]
+            code, body = 200, '{"id":"0000000000004000800000000000%04x","name":"%s"}' % (len(n), n)
         elif u.path.startswith("/users/profiles/minecraft/"): code, body = 204, ""
+        elif u.path == "/add" and key == "denkey":
+            with open(sys.argv[2] + "/api-posts", "a") as f: f.write(self.path + "\n")
+            code, body = 200, '{"success":true}'
         elif u.path == "/nick" and key != "denkey": code, body = 401, '{"error":"Invalid API key"}'
         elif u.path == "/nick" and q.get("nick", [""])[0] == "DbNick":
             code, body = 200, '{"success":true,"count":1,"nicks":[{"id":1,"nick":"DbNick","username":"DbGuy","updated":1735689600000}]}'
@@ -136,7 +142,7 @@ sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
 
 wait_for "$W/out.txt" "GAME: started"
-wait_for "$W/out.txt" "CHAT\[Client thread\]: §d\[Prism\] §fLoaded Example, HookTest"
+wait_for "$W/out.txt" "CHAT\[Client thread\]: §d§l✦ §r§fLoaded Example, HookTest"
 wait_for "$W/out.txt" "CHAT\[Client thread\]: §d\[Example\] §fHello!"
 grep -q "mcp names" "$W/home/logs/prism.log" || fail "mappings not detected as mcp"
 grep -q "class loader from loaded classes" "$W/home/logs/agent.log" || fail "game's class loader not found with JVMTI"
@@ -148,7 +154,7 @@ ls "$W/home/cache/plugins/$GAME/" | grep -q "builtin-stats.jar" || fail "built-i
 echo "ok  injected, core started on the game's class loader, plugin loaded, built-in Stats, chat on client thread"
 
 # hooks
-grep -q "hooks placed: 12" "$W/home/logs/prism.log" || fail "not all 12 hooks placed"
+grep -q "hooks placed: 13" "$W/home/logs/prism.log" || fail "not all 13 hooks placed"
 wait_for "$W/home/logs/prism.log" "counts tick=[1-9][0-9]* overlay=[1-9][0-9]* world=[1-9]"
 grep -q "overlay size 427x240 pt 0.5" "$W/home/logs/prism.log" || fail "overlay event values wrong"
 wait_for "$W/out.txt" "DRAW text '§dHook"
@@ -209,12 +215,12 @@ L="$W/home/logs/prism.log"; O="$W/out.txt"
 grep -q "SERVER GOT C01PacketChatMessage hi$" "$O" || fail "plain chat didn't reach the server"
 grep -q "SERVER GOT C01PacketChatMessage censored" "$O" || fail "ChatSendEvent.setMessage didn't change the message"
 grep -q "SERVER GOT C01PacketChatMessage censor me" "$O" && fail "the original message was sent too"
-grep -q "§d\[HookTest\] §fHello big|world (as hello)" "$O" || fail "/hello didn't run"
-grep -q "§d\[HookTest\] §fHello two words|x (as hooktest:hello)" "$O" || fail "/plugin:name or quoted args don't work"
-grep -q "§d\[HookTest\] §fHello alias (as hey)" "$O" || fail "alias didn't run"
-grep -q "§d\[HookTest\] §cThat command failed" "$O" || fail "a throwing command wasn't reported"
+grep -q "§d§l✦ §r§fHello big|world (as hello)" "$O" || fail "/hello didn't run"
+grep -q "§d§l✦ §r§fHello two words|x (as hooktest:hello)" "$O" || fail "/plugin:name or quoted args don't work"
+grep -q "§d§l✦ §r§fHello alias (as hey)" "$O" || fail "alias didn't run"
+grep -q "§d§l✦ §r§cThat command failed" "$O" || fail "a throwing command wasn't reported"
 grep -q "boom" "$L" || fail "a throwing command wasn't logged"
-grep -q "§d\[HookTest\] §cUsage: /hello <words...>" "$O" || fail "no usage line"
+grep -q "§d§l✦ §r§cUsage: /hello <words...>" "$O" || fail "no usage line"
 grep -q "§d/hello §8<words...> §7- Says hello §8(HookTest)" "$O" || fail "/prism help doesn't list plugin commands"
 grep -q "SERVER GOT C01PacketChatMessage /server-cmd arg" "$O" || fail "an unknown /command didn't reach the server"
 grep -q "SERVER GOT C01PacketChatMessage /hello big" "$O" && fail "a Prism command reached the server"
@@ -256,7 +262,7 @@ tabframe() { awk '/GAME TAB start/{b=""; on=1; next} /GAME TAB end/{last=b; on=0
 tabkey() { local n; n=$(grep -c "GAME TAB end" "$O" || true); flag tab 1; for _ in $(seq 1 50); do [ "$(grep -c "GAME TAB end" "$O")" -gt "$n" ] && return 0; sleep 0.1; done; fail "tab list not drawn"; }
 tabkey   # Stats is on (the sidebar says Bed Wars) but has no Hypixel key: no cells, one hint
 tabframe | grep -q "GAME TAB vanilla" || fail "the game didn't draw its own tab list with no columns"
-wait_for "$O" "§7\[Stats\] Add your Hypixel key"
+wait_for "$O" "✦ §r§7Add your Hypixel key"
 say "/tabcol"
 wait_for "$L" "tab column set"
 tabkey
@@ -288,8 +294,8 @@ grep -q "setting general.speed = 3.5" "$L" || fail "slider not stepped (3.6 -> 3
 grep -q "setting general.mode = Slow" "$L" || fail "choice not set by name"
 say "/prism set hooktest general.cols gamma, beta, alpha"
 wait_for "$L" "setting general.cols = \[Gamma, Beta\]"   # at most 2, in the order given
-grep -q "§d\[Prism\] §fSpeed = 3.5" "$O" || fail "/prism set didn't answer"
-grep -q "§d\[Prism\] §cFlag: use on or off" "$O" || fail "bad value not rejected"
+grep -q "§d§l✦ §r§fSpeed = 3.5" "$O" || fail "/prism set didn't answer"
+grep -q "§d§l✦ §r§cFlag: use on or off" "$O" || fail "bad value not rejected"
 wait_for "$C/hooktest.json" '"general.count": 10'
 grep -q '"general.mode": "SLOW"' "$C/hooktest.json" || fail "choice not saved by name"
 # the desktop app edits the file
@@ -299,12 +305,12 @@ wait_for "$L" "setting general.speed = 2.0"
 touch "$C/actions/hooktest@general.ping"
 wait_for "$L" "button pressed on Client thread"
 say "/prism settings hooktest"
-wait_for "$O" "§d\[Prism\] §f§dgeneral.speed §7Speed = §f2.0"
+wait_for "$O" "§d§l✦ §r§f§dgeneral.speed §7Speed = §f2.0"
 say "/prism off hooktest"
-wait_for "$O" "§d\[Prism\] §fDisabled HookTest"
+wait_for "$O" "§d§l✦ §r§fDisabled HookTest"
 grep -q '"disabled": \["hooktest"\]' "$C/prism.json" || fail "off not saved"
 echo '{"disabled": []}' > "$C/prism.json"   # the desktop app turns it back on
-wait_for "$O" "§d\[Prism\] §fEnabled HookTest"
+wait_for "$O" "§d§l✦ §r§fEnabled HookTest"
 wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
 say "/prism plugins"
 wait_for "$O" "Plugins (2): §aExample"
@@ -405,7 +411,7 @@ grep -q "alerts section refused" "$L" || fail "a plugin could take the alerts se
 grep -q '"columns": \["Card", "Chat", "Sound", "Party chat"\]' "$C/hooktest.schema.json" || fail "no alert table in the schema"
 say "/alert"
 wait_for "$L" "card shown: Steve \[Probe first\]"
-wait_for "$O" "CHAT\[Client thread\]: §c\[Probe\] §fSteve §7first"
+wait_for "$O" "CHAT\[Client thread\]: §c§l✦ §r§f§lSteve§r §7first"
 wait_for "$O" "GAME SOUND minecraft:note.pling 1.0 on Client thread"
 wait_for "$O" "SERVER GOT C01PacketChatMessage /pc steve Loud: party$"
 wait_for "$L" "card shown: - \[Probe no player\]"
@@ -423,7 +429,7 @@ screen_is null
 say "/alert"
 wait_for "$L" "alert routes probe chat=false party=false"
 sleep 0.3
-[ "$(grep -c '§c\[Probe\] §fSteve' "$O")" = 1 ] || fail "Probe's chat line still sent after it was turned off"
+[ "$(grep -c '§c§l✦ §r§f§lSteve' "$O")" = 1 ] || fail "Probe's chat line still sent after it was turned off"
 grep -q "alert.*failed\|sounds not available\|can.t play sound" "$L" && fail "alert errors in the log"
 echo "ok  alerts: cards shared per player, chat, sound, party chat, the Alerts table in the menu"
 
@@ -482,17 +488,18 @@ for _ in $(seq 1 25); do [ "$(grep -c 'GAME LABELS end' "$O")" -ge 2 ] && break;
 grep -q "GAME LABEL §f\[§f1§f0§f5§f✫§f\] §7FKDR §a3.00 at y=0.28" "$O" || fail "no stats line where Lunar draws the name"
 [ "$(grep -c 'GAME LABEL .*FKDR' "$O")" = 2 ] || fail "stats lines drawn twice, or above someone without stats"
 grep -q "drawn after the world" "$L" || fail "no log line for lines drawn after the world"
+grep -q "GAME LABEL .*(bright through walls)" "$O" && fail "a line above a name was drawn after the depth was cleared (bright through walls)"
 grep -q "name tags on this client" "$L" && fail "name tag errors in the log"
 echo "ok  name tags: stats line above the name (with the game's labels, and after the world)"
 
 # pregame (the sidebar is waiting): the first time someone talks, their stats go in chat, once each
 flag sidebar "§fWaiting..."
 hear "[MVP+] k3j9x0q2m1: hi" "Nobody_Here: hey" "[MVP+] k3j9x0q2m1: hello again" "Tester: me"
-wait_for "$O" "» §f\[§f1§f0§f5§f✫§f\] §fk3j9x0q2m1 §7FKDR §a3.00 §7WLR §22.00 §7WS §74"
-wait_for "$O" "» §7Nobody_Here §8- not an account"
+wait_for "$O" "✦ §r§f\[§f1§f0§f5§f✫§f\] §fk3j9x0q2m1 §7FKDR §a3.00 §7WLR §22.00 §7WS §74"
+wait_for "$O" "✦ §r§7Nobody_Here §8- not an account"
 sleep 0.5
-[ "$(grep -c '» .*k3j9x0q2m1' "$O")" = 1 ] || fail "pregame stats sent twice for one player"
-grep -q "» .*Tester" "$O" && fail "pregame stats for yourself"
+[ "$(grep -c '✦ §r§f\[.*k3j9x0q2m1 §7FKDR' "$O")" = 1 ] || fail "pregame stats sent twice for one player"
+grep -q "✦ §r§f\[.*Tester §7FKDR\|✦ §r§7Tester §8-" "$O" && fail "pregame stats for yourself"
 echo "ok  pregame: stats in chat when someone talks, once each, nicks noted, not for yourself"
 
 # /player: a window with someone's stats; your party (only on Hypixel); a guild's top members; nicks; Esc closes
@@ -664,10 +671,11 @@ printf '{"keys": {"hypixel": "plain:%s", "denicker": "plain:%s", "aurora": "plai
 sleep 1
 skin() { printf '{"profileName":"%s","textures":{"SKIN":{"url":"http://textures.minecraft.net/texture/%s"}}}' "$1" "$2" | base64 -w0; }
 NICKSKIN=$(head -1 "$ROOT/java/builtins/nicks/src/main/resources/nick-skins.txt")
+say "/prism set nicks sources.submit true"
 flag tabadd "$(printf '%s\n' "00000000-0000-1000-8000-0000000000a1 SkinNick $(skin RealGuy 0a1b2c3d4e5f)" \
     "00000000-0000-1000-8000-0000000000a2 DbNick $(skin SomeoneElse "$NICKSKIN")" "00000000-0000-1000-8000-0000000000a3 NumNick -")"
-wait_for "$O" "§fSkinNick §7is §6RealGuy §8(skin)"
-wait_for "$O" "§fDbNick §7is §6DbGuy §8(Denicker)"
+wait_for "$O" "§f§lSkinNick§r §7is §6RealGuy §8(skin)"
+wait_for "$O" "§f§lDbNick§r §7is §6DbGuy §8(Denicker)"
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "§c(DbGuy)" && break; sleep 0.2; done
 F=$(tabframe)
 echo "$F" | grep -q "GAME TEXT SkinNick§r §c(RealGuy) at" || fail "no skin name in tab: $F"
@@ -682,7 +690,10 @@ grep -q "NumGuy" "$O" && fail "named from one number"
 flag system "BED DESTRUCTION > Red Bed was bed #812 destroyed by NumNick!"
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "§c(NumGuy)" && break; sleep 0.2; done
 tabframe | grep -q "GAME TEXT NumNick§r §c(NumGuy) at" || fail "numbers didn't name NumNick"
-wait_for "$O" "§fNumNick §7is §6NumGuy §8(numbers)"
+wait_for "$O" "§f§lNumNick§r §7is §6NumGuy §8(numbers)"
+wait_for "$W/api-posts" "/add?nick=SkinNick&username=RealGuy&uuid=00000000000040008000000000000007&source=Prism+%28skin%29&key=denkey"
+wait_for "$W/api-posts" "/add?nick=NumNick&username=NumGuy&uuid=00000000000040008000000000000006&source=Prism+%28numbers%29&key=denkey"
+grep -q "/add?.*DbNick" "$W/api-posts" && fail "a name Denicker gave was sent back to it"
 flag labels 1
 for _ in $(seq 1 30); do grep -q "GAME LABEL §c(RealGuy)" "$O" && break; sleep 0.2; done
 grep -q "GAME LABEL §c(RealGuy)" "$O" || fail "no label above a nick's name"
@@ -706,11 +717,11 @@ flag system "$(printf '%s\n' "Blocked SevOne." "Blocked SevTwo.")"
 sleep 2
 wait_sent "/block list" "lobby10 BEDWARS lobby10 LOBBY -"
 flag system "$(printf '%s\n' "Blocked Players (Page 1 of 1)" "1. Friend" "2. RealBlock" "3. Pal" "4. SevOne" "5. SevTwo")"
-wait_for "$O" "§fBlockNick §7is §6RealBlock §8(block list)"
+wait_for "$O" "§f§lBlockNick§r §7is §6RealBlock §8(block list)"
 sleep 2
 wait_sent "/block list" "lobby11 BEDWARS lobby11 LOBBY -"
 flag system "$(printf '%s\n' "Blocked Players (Page 1 of 1)" "1. Friend" "2. RealBlock" "3. Pal" "4. Ann" "5. Bob")"
-wait_for "$O" "§fSevOne, SevTwo §7are §6Ann§7, §6Bob §8(block list, can't tell which)"
+wait_for "$O" "§f§lSevOne, SevTwo§r §7are §6Ann§7, §6Bob §8(block list, can't tell which)"
 grep "GAME CHAT" "$O" | grep -q "Blocked Players" && fail "the hidden block list showed in chat"
 grep -q "denkey\|aurkey" "$L" && fail "a key reached the log"
 grep -q '"key": "general.skins"' "$C/nicks.schema.json" || fail "no Nicks settings in the schema"
@@ -725,22 +736,38 @@ TB=00000000-0000-4000-8000-000000000
 flag tabadd "$(printf '%s\n' "${TB}0b1 TagGuy -" "${TB}0b2 RiskGuy -" "${TB}0b3 TrickGuy -" "${TB}0b4 XadGuy -" "${TB}0b5 CleanGuy -")"
 flag location "mini6F BEDWARS - BEDWARS_EIGHT_ONE Lighthouse"
 wait_for "$L" "location .*mini6F"
-for _ in $(seq 1 60); do tabkey; F=$(tabframe); echo "$F" | grep -q "XadGuy§r.*§7\[C\]" && echo "$F" | grep -q "§cCleanGuy" && echo "$F" | grep -q "TrickGuy§r.*§6\[CC\]" && break; sleep 0.3; done
+# a row's shade: the GAME RECT at the same height as the name's text
+shade() { local y; y=$(echo "$F" | grep "GAME TEXT $1" | head -1 | sed 's/.*,//'); [ -n "$y" ] && echo "$F" | grep -q "GAME RECT $2 at [0-9]*,$y\$"; }
+for _ in $(seq 1 60); do tabkey; F=$(tabframe); echo "$F" | grep -q "XadGuy§r §7C at" && shade CleanGuy 70ff5555 && echo "$F" | grep -q "TrickGuy§r §6CC at" && break; sleep 0.3; done
 F=$(tabframe)
-echo "$F" | grep -q "GAME TEXT §4TagGuy§r.*§c\[S\] at" || fail "Urchin's Sniper tag didn't show (dark red name, [S]): $F"
-echo "$F" | grep -q "GAME TEXT §cRiskGuy§r.*§e\[R\] at" || fail "Aurora's tag + stats didn't show (light red, [R]): $F"
-echo "$F" | grep -q "GAME TEXT §cTrickGuy§r.*§6\[CC\] at" || fail "Tricklist's tag didn't show: $F"
-echo "$F" | grep -q "GAME TEXT §cXadGuy§r.*§7\[C\] at" || fail "Xadia's tag didn't show: $F"
-echo "$F" | grep -q "GAME TEXT §cCleanGuy§r" || fail "disconnects didn't make a light red name: $F"
-echo "$F" | grep -q "CleanGuy§r[^ ]* §" && fail "an untagged player got icons: $F"
-wait_for "$O" "§fTagGuy §7is §cSniper §8(Urchin)"
+echo "$F" | grep -q "GAME TEXT TagGuy§r §cS at" || fail "Urchin's Sniper tag didn't show (S): $F"
+shade TagGuy 90aa0000 || fail "a Sniper's row isn't dark red: $F"
+echo "$F" | grep -q "GAME TEXT RiskGuy§r §eR at" || fail "Aurora's tag didn't show (R): $F"
+shade RiskGuy 70ff5555 || fail "Aurora's tag + stats didn't make a light red row: $F"
+echo "$F" | grep -q "GAME TEXT TrickGuy§r §6CC at" || fail "Tricklist's tag didn't show: $F"
+echo "$F" | grep -q "GAME TEXT XadGuy§r §7C at" || fail "Xadia's tag didn't show: $F"
+echo "$F" | grep -q "GAME TEXT CleanGuy at" || fail "an untagged player got icons, or their name changed: $F"
+shade CleanGuy 70ff5555 || fail "disconnects didn't make a light red row: $F"
+echo "$F" | grep -q "GAME TEXT §.TagGuy" && fail "a name was recoloured: $F"
+wait_for "$O" "§f§lTagGuy§r §7is §cSniper §8(Urchin)"
 wait_for "$L" "card shown: TagGuy \[Tagged is"
 grep -q "/v3/players.*0000000000a" "$W/api-posts" && fail "a nick was looked up"
 grep -q "/v3/player/blacklist" "$W/api-posts" || fail "Aurora not asked"
 say "/prism set tags general.verified true"   # Tricklist's tag isn't confirmed
-for _ in $(seq 1 30); do tabkey; tabframe | grep -q "TrickGuy§r.*\[CC\]" || break; sleep 0.2; done
-tabframe | grep -q "TrickGuy§r.*\[CC\]" && fail "an unconfirmed tag showed with Checked tags only"
+for _ in $(seq 1 30); do tabkey; tabframe | grep -q "TrickGuy§r §6CC" || break; sleep 0.2; done
+tabframe | grep -q "TrickGuy§r §6CC" && fail "an unconfirmed tag showed with Checked tags only"
 say "/prism set tags general.verified false"
+say "/prism set tags general.icons false"
+wait_for "$C/tags.json" '"general.icons": false'
+say "/prism menu"
+screen_is prism.core.menu.PrismScreen
+click_on "page:tags"
+click_on "tags/reset"   # asks first
+click_on "tags/reset"
+wait_for "$C/tags.json" '"general.icons": true'
+grep -q "urchin" "$C/prism.sources.json" || fail "reset took a key away"
+flag key 1
+screen_is null
 say "/tag TagGuy queue sniping"
 wait_for "$O" "Tagged TagGuy as a sniper on Urchin"
 tr -d ' \n' < "$W/api-posts" | grep -q '/v3/tags?uuid=000000000000400080000000000000b1{"type":"sniper","reason":"queuesniping"}' || fail "/tag sent the wrong thing: $(cat "$W/api-posts")"
@@ -749,7 +776,7 @@ wait_for "$O" "SkinNick isn't in your game (nicks can't be tagged)"
 grep -q '"key": "sources.source-urchin"' "$C/tags.schema.json" || fail "no Urchin key box in Blacklist Tags"
 grep -q '"source": "aurora"' "$C/nicks.schema.json" || fail "no Aurora key box in Nicks"
 grep -q "urkey\|trickkey\|xadkey" "$L" && fail "a key reached the log"
-echo "ok  blacklist tags: Urchin, Aurora, Tricklist, Xadia icons, red names from tags and stats, alerts, checked only, /tag, key boxes"
+echo "ok  blacklist tags: Urchin, Aurora, Tricklist, Xadia icons, red rows from tags and stats, alerts, checked only, /tag, key boxes"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"
@@ -819,8 +846,8 @@ cp "$ROOT/java/example-plugin/build/libs/example-plugin.jar" "$W/home/plugins/ex
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
 for _ in $(seq 1 100); do tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" && break; sleep 0.1; done
 tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" || fail "re-inject didn't load"
-for _ in $(seq 1 50); do grep -q "hooks placed: 12" "$W/home/logs/prism.log" && break; sleep 0.1; done
-grep -q "hooks placed: 12" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
+for _ in $(seq 1 50); do grep -q "hooks placed: 13" "$W/home/logs/prism.log" && break; sleep 0.1; done
+grep -q "hooks placed: 13" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
 wait_for "$W/home/logs/prism.log" "enabled, connected=true server=embedded"   # attached to the open connection
 echo "ok  injected again, hooks placed again"
 echo "ALL PASSED"

@@ -54,6 +54,9 @@ public interface MenuModel {
         /** Sets a value from text (choices by name). Throws IllegalArgumentException if it doesn't fit. */
         void setText(String key, String text);
 
+        /** Puts every setting back to its default (keys stay). */
+        default void reset() {}
+
         /** Cards with a button each, shown instead of settings (the plugin catalog); null for settings. */
         default List<Card> cards() { return null; }
 
