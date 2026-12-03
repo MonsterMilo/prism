@@ -81,6 +81,10 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/v3/players":
             code, body = 200, json.dumps({"players": {i: [{"tag_type": "sniper", "reason": "queues"}] for i in ids if i == T + "0b1"}})
         elif u.path == "/v3/tags" and self.headers.get("X-API-Key") == "urkey": code, body = 201, '{}'
+        elif u.path == "/v4/sessions/monthly" and q.get("key", [""])[0] != "aurkey": code, body = 403, '{"success":false}'
+        elif u.path == "/v4/sessions/monthly":   # k3j9x0q2m1 played; nobody else did
+            code, body = 200, json.dumps({"success": True, "sessions": [{"uuid": i, "delta": {"final_kills_bedwars": 120,
+                "final_deaths_bedwars": 10, "wins_bedwars": 30, "losses_bedwars": 6}} for i in ids if i.endswith("0fd")]})
         elif u.path == "/v3/player/blacklist":
             code, body = 200, json.dumps({i: {"success": True, "blacklisted": i == T + "0b2",
                 "data": {"type": "RISKY", "reason": "x", "added_by": "someone"} if i == T + "0b2" else {}} for i in ids})
@@ -104,6 +108,12 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "007":   # RealGuy, who SkinNick is
             code, body = 200, '{"success":true,"player":{"displayname":"RealGuy","achievements":{"bedwars_level":77},"stats":{"Bedwars":{"final_kills_bedwars":777,"final_deaths_bedwars":100}}}}'
         elif u.path == "/v2/player": code, body = 200, '{"success":true,"player":null}'
+        elif u.path == "/v3/player/sessions/custom" and self.headers.get("X-API-Key") != "urkey": code, body = 401, '{"detail":"bad key"}'
+        elif u.path == "/v3/player/sessions/custom" and q.get("player", [""])[0].endswith("0fd") and q.get("duration") == ["28d"]:
+            with open(sys.argv[2] + "/api-posts", "a") as f: f.write(self.path + "\n")
+            code, body = 200, '{"uuid":"x","from":1,"from_readable":"x","delta":{"stats":{"Bedwars":{"final_kills_bedwars":50,' \
+                '"final_deaths_bedwars":{"old":null,"new":20},"wins_bedwars":4}}}}'
+        elif u.path == "/v3/player/sessions/custom": code, body = 404, '{"detail":"no snapshots"}'
         elif u.path == "/v2/guild" and q.get("player", [""])[0] == "000000000000400080000000000000fd":
             code, body = 200, '{"success":true,"guild":{"name":"Testers","tag":"TST","exp":260000,"members":[' \
                 '{"uuid":"000000000000400080000000000000fd","expHistory":{"a":1200,"b":300}},{"uuid":"000000000000400080000000000000fc","expHistory":{"a":50}}]}}'
@@ -670,6 +680,35 @@ flag location "lobby6 SKYWARS lobby6 LOBBY -"
 wait_for "$L" "location .*lobby6"
 grep -q "menu drawing failed" "$L" && fail "menu errors in the log"
 echo "ok  tab editor: drag, take out, add (Guild asks first), folded Duels/SkyWars; guild and level cells; SkyWars columns"
+
+# monthly columns: the last 28 days from Aurora (10 players per request), else Urchin (one per player); a hint with no key
+grep -q '"Monthly FKDR"' "$C/stats.schema.json" || fail "no monthly columns offered"
+grep -q 'Monthly stats need an Aurora or Urchin key' "$C/stats.schema.json" || fail "monthly columns don't ask first"
+say "/prism set stats tab.columns Monthly FKDR, Monthly finals, Stars"
+wait_for "$C/stats.json" '"tab.columns": \["Monthly FKDR", "Monthly finals", "Stars"\]'
+flag location "mini4F BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"
+wait_for "$L" "location .*mini4F"
+wait_for "$O" "Add an Aurora or Urchin key in Stats to see monthly stats"
+printf '{"keys": {"hypixel": "plain:%s", "urchin": "plain:%s"}}\n' "$(printf hypkey | base64)" "$(printf urkey | base64)" > "$C/prism.sources.json"
+for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §f2.50 at" && break; sleep 0.2; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §7mFKDR at" || fail "no monthly FKDR heading: $F"
+echo "$F" | grep -q "GAME TEXT §f2.50 at" || fail "no monthly FKDR from Urchin (50 / 20): $F"
+grep -q "^/v3/player/sessions/custom?duration=28d&player=000000000000400080000000000000fd" "$W/api-posts" || fail "Urchin not asked for 28 days"
+# with an Aurora key too, Aurora is asked instead
+printf '{"keys": {"hypixel": "plain:%s", "urchin": "plain:%s", "aurora": "plain:%s"}}\n' "$(printf hypkey | base64)" "$(printf urkey | base64)" "$(printf aurkey | base64)" > "$C/prism.sources.json"
+for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §612.00 at" && break; sleep 0.2; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §612.00 at" || fail "no monthly FKDR from Aurora (120 / 10): $F"
+echo "$F" | grep -q "GAME TEXT §a120 at" || fail "no monthly finals cell: $F"
+N=$(grep -c "^/v4/sessions/monthly" "$W/api-posts")
+[ "$N" -le 2 ] || fail "Aurora asked $N times for one lobby"
+tr -d ' \n' < "$W/api-posts" | grep -q '/v4/sessions/monthly?key=aurkey{"uuids":\[[^]]*0fd"' || fail "Aurora not asked in a batch"
+grep -q "aurkey\|urkey" "$L" && fail "a monthly key reached the log"
+say "/prism set stats tab.columns Stars, FKDR, WLR, Finals, Wins"
+flag location "lobby7 BEDWARS lobby7 LOBBY -"
+wait_for "$L" "location .*lobby7"
+echo "ok  monthly columns: Aurora in batches, Urchin one by one, a hint with no key, keys kept out of the log"
 
 # built-in Nicks: nicks (version 1 UUIDs) labelled in tab and above names; named by skin, the Denicker API and numbers (Aurora)
 grep -q "enabled Nicks " "$L" || fail "built-in Nicks not enabled"

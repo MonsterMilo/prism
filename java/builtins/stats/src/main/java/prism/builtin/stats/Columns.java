@@ -16,6 +16,8 @@ import prism.api.settings.ColumnOption;
  */
 final class Columns {
     static final String GUILD_WARNING = "Guild needs one more Hypixel lookup per player (guildmates share one). Add it?";
+    static final String MONTH_WARNING = "Monthly stats need an Aurora or Urchin key: one lookup per 10 players with Aurora,"
+            + " one per player with Urchin. Add it?";
 
     /** What one player's cells are made from; any part may be null (not known, or another game). */
     static final class View {
@@ -26,6 +28,9 @@ final class Columns {
         /** Null while unknown; {@link Guilds#NONE} for no guild. */
         Guilds.Guild guild;
         boolean guildPending;
+        /** The last 28 days' changes: null while unknown, {@link Monthly#NO_KEY} with no key. */
+        java.util.Map<String, Object> month;
+        String prefix = "";
     }
 
     interface Cell {
@@ -36,14 +41,19 @@ final class Columns {
     static final class Col {
         final String label, heading, group;
         final Cell cell;
-        final boolean guild;
+        final boolean guild, monthly;
 
         Col(String label, String heading, String group, Cell cell, boolean guild) {
+            this(label, heading, group, cell, guild, false);
+        }
+
+        Col(String label, String heading, String group, Cell cell, boolean guild, boolean monthly) {
             this.label = label;
             this.heading = heading;
             this.group = group;
             this.cell = cell;
             this.guild = guild;
+            this.monthly = monthly;
         }
 
         String id(String game) { return game + "_" + label.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_"); }
@@ -55,6 +65,7 @@ final class Columns {
             if (s == Stat.NONE) continue;
             out.add(new Col(s.label, s.heading, "Bed Wars", (v, c) -> v.bedwars == null ? null : s.cell(v.bedwars, c), false));
         }
+        monthly(out);
         return withPlayer(out);
     }
 
@@ -72,6 +83,34 @@ final class Columns {
             out.add(new Col(s.label, s.heading, "SkyWars", (v, c) -> v.sky == null ? null : s.cell(v.sky, c), false));
         }
         return withPlayer(out);
+    }
+
+    // colour steps for 28 days' counts (ratios use the lifetime steps)
+    private static final double[] M_FINALS = {5000, 2500, 1500, 1000, 500, 300, 150, 75, 25};
+    private static final double[] M_WINS = {1500, 1000, 600, 400, 250, 150, 75, 30, 10};
+    private static final double[] M_BEDS = {2500, 1500, 1000, 600, 400, 250, 125, 50, 15};
+    private static final double[] M_GAMES = {3000, 2000, 1200, 800, 500, 300, 150, 60, 20};
+
+    /** Bed Wars over the last 28 days, from Aurora or Urchin. */
+    private static void monthly(List<Col> out) {
+        out.add(month("Monthly FKDR", "mFKDR", (b, c) -> Stat.FKDR.cell(b, c)));
+        out.add(month("Monthly WLR", "mWLR", (b, c) -> Stat.WLR.cell(b, c)));
+        out.add(month("Monthly finals", "mFinals", (b, c) -> num(b.finals, M_FINALS, c, false)));
+        out.add(month("Monthly wins", "mWins", (b, c) -> num(b.wins, M_WINS, c, false)));
+        out.add(month("Monthly beds", "mBeds", (b, c) -> num(b.beds, M_BEDS, c, false)));
+        out.add(month("Monthly games", "mGames", (b, c) -> num(b.games, M_GAMES, c, false)));
+    }
+
+    private interface MonthCell {
+        String of(Bedwars b, boolean colours);
+    }
+
+    private static Col month(String label, String heading, MonthCell cell) {
+        return new Col(label, heading, "Last 28 days", (v, c) -> {
+            if (v.month == null) return "§8…";
+            Bedwars b = Monthly.stats(v.month, v.prefix);
+            return b == null ? "§8-" : cell.of(b, c);
+        }, false, true);
     }
 
     private static final double[] T_LEVEL = {300, 250, 200, 150, 100, 75, 50, 25, 10};
@@ -122,7 +161,7 @@ final class Columns {
                 cells[i] = s == null ? "§8-" : s;
             }
             ColumnOption o = ColumnOption.of(c.label, c.heading, c.group, cells);
-            out.add(c.guild ? o.warn(GUILD_WARNING) : o);
+            out.add(c.guild ? o.warn(GUILD_WARNING) : c.monthly ? o.warn(MONTH_WARNING) : o);
         }
         return out;
     }
@@ -158,6 +197,7 @@ final class Columns {
         long[] duelWins = {12_000, 1_300, 210}, duelLosses = {3_100, 900, 300};
         String[] sky = {"§6[24⋆]", "§f[13⋆]", "§7[5⋆]"};
         long[][] skyStats = {{9_400, 4_100, 2_300, 4_000, 3_200}, {1_800, 2_000, 310, 1_900, 240}, {120, 300, 15, 290, 4}};
+        long[][] month = {{1_240, 52, 410, 70, 610, 480}, {160, 41, 52, 38, 120, 90}, {0, 0, 0, 0, 0, 0}};
         String[][] guilds = {{"Prism", "PRSM", "GOLD"}, {"Sky Blocks", "SKY", "DARK_AQUA"}, null};
         View[] out = new View[3];
         for (int i = 0; i < 3; i++) {
@@ -206,6 +246,15 @@ final class Columns {
             v.sky = Sky.from(player, "");
             String[] g = guilds[i];
             v.guild = g == null ? Guilds.NONE : new Guilds.Guild(g[0], g[1], Ranks.code(g[2], '7'), 40 - i * 15);
+            long[] m = month[i];   // finals, final deaths, wins, losses, beds, games
+            Map<String, Object> mo = new LinkedHashMap<>();
+            mo.put("final_kills_bedwars", m[0]);
+            mo.put("final_deaths_bedwars", m[1]);
+            mo.put("wins_bedwars", m[2]);
+            mo.put("losses_bedwars", m[3]);
+            mo.put("beds_broken_bedwars", m[4]);
+            mo.put("games_played_bedwars", m[5]);
+            v.month = mo;
             out[i] = v;
         }
         return out;

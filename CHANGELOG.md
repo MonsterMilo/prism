@@ -3,6 +3,10 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.31.0
+- Stats: monthly tab columns (FKDR, WLR, finals, wins, beds, games over the last 28 days), from your Aurora key (10 players per lookup) or Urchin key
+- Stats: add the keys in Stats > Monthly stats; the columns ask before they're added
+
 ## 0.30.2
 - Sources and keys: each card says which plugins use it
 - Nicks: in pregame, someone who talks with a name that isn't an account is called a nick and looked up
