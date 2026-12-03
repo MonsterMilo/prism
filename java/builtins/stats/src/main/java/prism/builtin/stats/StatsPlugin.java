@@ -42,6 +42,7 @@ public final class StatsPlugin implements Plugin {
     private Setting<List<String>> picks, tagPicks, duelPicks, duelTagPicks, skyPicks, skyTagPicks;
     private static final List<Columns.Col> BEDWARS = Columns.bedwars(), DUELS = Columns.duels(), SKYWARS = Columns.skywars();
     private Guilds guilds;
+    private Monthly monthly;
     /** The game the columns are for: "bedwars", "duels", "skywars" or null (none). */
     private volatile String game;
     private NametagLine tagLine;
@@ -58,7 +59,7 @@ public final class StatsPlugin implements Plugin {
     /** Everyone in tab with stats, for the current mode (rebuilt every refresh; the sort reads it). */
     private volatile Map<UUID, Bedwars> current = new ConcurrentHashMap<>();
     private final AtomicInteger asking = new AtomicInteger();
-    private volatile boolean active, toldNoKey, stopped;
+    private volatile boolean active, toldNoKey, toldNoMonthKey, stopped;
 
     /** A player's reply from Hypixel: their player object, or null when Hypixel has no such player. */
     static final class Looked {
@@ -86,6 +87,9 @@ public final class StatsPlugin implements Plugin {
         picks = tab.columns("columns", "Bed Wars columns", COLUMNS, labels(Stat.STARS, Stat.FKDR, Stat.WLR, Stat.FINALS, Stat.WINS),
                 Columns.options(BEDWARS)).describe("Drag to reorder");
         sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, Stat.labels()).describe("Stronger players first in each team");
+        Source aurora = ctx.sources().source("aurora", "Aurora", "Monthly stats", "api.bordic.xyz").key("?key");
+        Source urchin = ctx.sources().source("urchin", "Urchin", "Monthly stats", "api.urchin.gg").key("X-API-Key");
+        monthly = new Monthly(aurora, urchin);
         Section above = ctx.settings().section("nametags", "Name tags").describe("A line of stats above players' names");
         tags = above.toggle("show", "Stats above names", true);
         tagPicks = above.picks("stats", "Bed Wars stats", TAG_STATS, labels(Stat.STARS, Stat.FKDR), Stat.pickable())
@@ -100,6 +104,10 @@ public final class StatsPlugin implements Plugin {
         skyPicks = sw.columns("tab", "Tab columns", COLUMNS, list("Level", "KDR", "WLR", "Wins"), Columns.options(SKYWARS))
                 .describe("Drag to reorder");
         skyTagPicks = sw.picks("nametags", "Stats above names", TAG_STATS, list("Level", "KDR"), SkyStat.labels());
+        Section month = ctx.settings().section("monthly", "Monthly stats").fold()
+                .describe("For the Last 28 days columns. Aurora is used first");
+        month.source(aurora);
+        month.source(urchin);
         tagLine = ctx.nametags().line("stats");
         accounts = new Accounts(ctx);
         guilds = new Guilds(hypixel);
@@ -133,6 +141,7 @@ public final class StatsPlugin implements Plugin {
         columns.clear();
         looked.clear();
         if (guilds != null) guilds.clear();
+        if (monthly != null) monthly.clear();
     }
 
     /** The columns as the settings pick them for the game you're in (all removed and added again, in order). */
@@ -191,8 +200,12 @@ public final class StatsPlugin implements Plugin {
         if (!on) return;
         long time = System.currentTimeMillis();
         String prefix = prefix();
-        boolean colour = colours.get(), wantGuild = false;
-        for (Columns.Col c : shown) wantGuild |= c.guild;
+        boolean colour = colours.get(), wantGuild = false, wantMonth = false;
+        for (Columns.Col c : shown) {
+            wantGuild |= c.guild;
+            wantMonth |= c.monthly;
+        }
+        if (wantMonth && tab && !monthly.hasKey()) noMonthKey();
         Map<UUID, Bedwars> next = new ConcurrentHashMap<>();
         for (TabEntry e : ctx.game().tabList()) {
             UUID id = e.uuid();
@@ -213,11 +226,15 @@ public final class StatsPlugin implements Plugin {
                 v.guild = guilds.of(account);
                 v.guildPending = v.guild == null;
             }
+            if (wantMonth && tab) {
+                v.month = monthly.of(account);
+                v.prefix = prefix;
+            }
             if (v.bedwars != null) next.put(id, v.bedwars);
             if (tab) {
                 for (int c = 0; c < columns.size(); c++) {
                     Columns.Col col = shown.get(c);
-                    String text = known || col.guild ? col.cell.of(v, colour) : null;
+                    String text = known || col.guild || col.monthly ? col.cell.of(v, colour) : null;
                     if (text == null) text = !known && (l == null || l.pending) ? WAIT : NONE;
                     columns.get(c).set(id, text);
                 }
@@ -227,6 +244,7 @@ public final class StatsPlugin implements Plugin {
             tagLine.set(id, line);
         }
         current = next;
+        if (wantMonth && tab) monthly.flush();
     }
 
     /** SkyWars stats for a name tag, each with its heading except the level. */
@@ -281,6 +299,13 @@ public final class StatsPlugin implements Plugin {
         if (toldNoKey) return;
         toldNoKey = true;
         ctx.game().chat("§d§l\u2726 §r§7Add your Hypixel key in Sources and keys to see stats");
+    }
+
+    /** One hint per session when a monthly column is shown without a key for it. */
+    private void noMonthKey() {
+        if (toldNoMonthKey) return;
+        toldNoMonthKey = true;
+        ctx.game().chat("§d§l\u2726 §r§7Add an Aurora or Urchin key in Stats to see monthly stats");
     }
 
     /** What Hypixel said about a player, asking again when it's old (or never asked). */
