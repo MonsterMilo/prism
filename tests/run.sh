@@ -314,7 +314,7 @@ wait_for "$O" "§d§l✦ §r§fEnabled HookTest"
 wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
 say "/prism plugins"
 wait_for "$O" "Plugins (2): §aExample"
-grep -q "Built in: §aStats§f, §aNicks§f, §aBlacklist Tags§f, §aLobby$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Lobby) on their own line"
+grep -q "Built in: §aStats§f, §aNicks§f, §aBlacklist Tags§f, §aLobby§f, §aAnticheat$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Lobby, Anticheat) on their own line"
 echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"
 
 # in-game menu
@@ -805,6 +805,27 @@ sleep 3.5
 [ "$(grep -c "SERVER GOT C01PacketChatMessage /l$" "$O")" = 2 ] || fail "kept dodging after the world changed"
 grep -q '"key": "dodge.parties"' "$C/lobby.schema.json" || fail "no Auto Dodge settings in the Lobby schema"
 echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change"
+
+# built-in Anticheat: the game's packets written back to bytes and read like a recording. Cheater
+# blocks right after every hit (Auto Block-Hit, reason on hover, card); Mate does too but is on your team.
+grep -q "enabled Anticheat " "$L" || fail "built-in Anticheat not enabled"
+flag location "mini8A BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"
+wait_for "$L" "location .*mini8A"
+sleep 1.2   # your name for the teammate rule is read once a second
+flag packets "$(python3 "$ROOT/tests/anticheat-fight.py")"
+wait_for "$O" "CHAT\[Client thread\]: §5§l✦ §r§9B Cheater §7flagged §5Auto Block-Hit §8(VL 2) HOVER{§fCheater §7- §5Auto Block-Hit §8(VL 2)|§7Blocked with their sword right after 10 of their last 10 hits"
+wait_for "$L" "card shown: Cheater \[Cheat Auto Block-Hit (VL 2)\]"
+sleep 0.3
+grep -q "Mate §7flagged" "$O" && fail "a teammate was flagged"
+say "/check Cheater"
+wait_for "$O" "§5§l✦ §r§7Cheat checks on §fCheater"
+wait_for "$O" " §5┣ §7Auto Block-Hit: §cflagged §8(VL 2) HOVER{§fAuto Block-Hit|§7Last time: §fblocked with their sword"
+wait_for "$O" " §5┣ §7AutoBlock: §eVL 1§8/2"
+say "/check Nobody"
+wait_for "$O" "Nothing seen from §fNobody"
+grep -q '"key": "checks.blockhit"' "$C/anticheat.schema.json" || fail "no check switches in the Anticheat schema"
+grep -q "\[anticheat\].*\(can't read\|check failed\)\|chat hover text not available" "$L" && fail "anticheat errors in the log"
+echo "ok  anticheat: packets read back from the game, Auto Block-Hit flagged with its reason on hover and a card, teammate left alone, /check"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -48,7 +49,8 @@ final class AlertService {
 
     private final Supplier<String> style;
     private final Supplier<Integer> onScreen, seconds;
-    private final Consumer<String> chat, sendChat;
+    private final BiConsumer<String, String> chat;
+    private final Consumer<String> sendChat;
     private final Sounds sounds;
     private final Logger log;
     private final Tasks.Owned tasks;
@@ -60,7 +62,7 @@ final class AlertService {
     private boolean partyScheduled;
 
     AlertService(Supplier<String> style, Supplier<Integer> onScreen, Supplier<Integer> seconds,
-                 Consumer<String> chat, Consumer<String> sendChat, Sounds sounds, Logger log) {
+                 BiConsumer<String, String> chat, Consumer<String> sendChat, Sounds sounds, Logger log) {
         this.style = style;
         this.onScreen = onScreen;
         this.seconds = seconds;
@@ -158,7 +160,7 @@ final class AlertService {
 
     private final class Builder implements Alert {
         final Kind kind;
-        String player, text = "", chatLine, partyText;
+        String player, text = "", chatLine, partyText, hover;
         boolean partySet;
         long duration;
         boolean sent;
@@ -168,6 +170,7 @@ final class AlertService {
         @Override public Alert player(String name) { player = name == null || name.isEmpty() ? null : name; return this; }
         @Override public Alert text(String t) { text = t == null ? "" : t; return this; }
         @Override public Alert chat(String line) { chatLine = line; return this; }
+        @Override public Alert hover(String t) { hover = t; return this; }
         @Override public Alert party(String message) { partyText = message; partySet = true; return this; }
 
         @Override
@@ -193,7 +196,7 @@ final class AlertService {
         if (k.on(Route.CHAT)) {
             String line = a.chatLine != null ? a.chatLine
                     : chatCode(k.color) + "§l\u2726 §r" + (a.player != null ? "§f§l" + a.player + "§r " : "") + "§7" + a.text;
-            chat.accept(line);
+            chat.accept(line, a.hover);
         }
         if (k.on(Route.SOUND)) sound(k.sound, k.pitch);
         if (k.on(Route.PARTY)) {
@@ -254,7 +257,7 @@ final class AlertService {
     /** Shows a sample alert on every route but party chat (the Test button). */
     void test() {
         card("prism", null, "Technoblade", "Test alert", 0);
-        chat.accept("§d§l\u2726 §r§f§lTechnoblade§r §7Test alert");
+        chat.accept("§d§l\u2726 §r§f§lTechnoblade§r §7Test alert", null);
         sound("note.pling", 1f);
     }
 

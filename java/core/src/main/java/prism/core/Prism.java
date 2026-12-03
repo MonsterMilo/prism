@@ -1,5 +1,7 @@
 package prism.core;
 
+import java.util.function.BiConsumer;
+
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -21,7 +23,7 @@ public final class Prism {
     /** How every line Prism puts in chat starts: a bold ✦ in Prism's colour. */
     public static final String LINE = "\u00A7d\u00A7l\u2726 \u00A7r";
 
-    public static final String VERSION = "0.29.1";
+    public static final String VERSION = "0.30.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -150,7 +152,7 @@ public final class Prism {
                     .describe("Compact puts each card on one line");
             Setting<Integer> alertMax = alertSection.slider("onScreen", "On screen", 3, 1, 6).describe("Most cards at once");
             Setting<Integer> alertSeconds = alertSection.slider("seconds", "Seconds", 8, 2, 30).describe("How long a card shows");
-            AlertService alertService = new AlertService(alertStyle::get, alertMax::get, alertSeconds::get, game::chat, game::sendChat,
+            AlertService alertService = new AlertService(alertStyle::get, alertMax::get, alertSeconds::get, (BiConsumer<String, String>) game::chat, game::sendChat,
                     new Sounds(mappings, minecraft.getClassLoader(), CoreLog.forSource("alerts")), CoreLog.forSource("alerts"));
             alerts = alertService;
             alertSection.button("test", "Test", alertService::test).describe("Shows a sample alert");

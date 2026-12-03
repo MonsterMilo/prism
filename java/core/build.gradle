@@ -36,5 +36,9 @@ processResources {
         into 'builtin'
         rename { 'lobby.plugin' }
     }
+    from(project(':builtin-anticheat').tasks.named('jar')) {
+        into 'builtin'
+        rename { 'anticheat.plugin' }
+    }
 }
 assemble.dependsOn shadowJar

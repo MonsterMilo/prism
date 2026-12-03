@@ -75,7 +75,7 @@ The game is single-threaded: its state may only be touched on the **client threa
   off the client thread. From elsewhere, hop over with `ctx.scheduler().runOnClientThread(...)`.
 - Never block the client thread (no network calls or sleeps in a handler). Do slow work on your own
   thread and come back with `runOnClientThread`.
-- `ctx.game().chat(...)` and `sendChat(...)` are safe from any thread.
+- `ctx.game().chat(...)` and `sendChat(...)` are safe from any thread. `chat(line, hover)` adds text shown when the mouse is over the line.
 
 ## 5. Events
 
@@ -202,7 +202,7 @@ cheat.alert().player("Kalamari_42").text("Scaffold (3 flags)")
 - Cards are one HUD piece ("Alert cards") for every plugin, in the player's theme. Alerts about the
   same player share a card. Only a few show at once (Prism page > Alert cards); the rest wait,
   highest `priority` first.
-- Chat lines read `[Nick] Kalamari_42 is nicked` in the kind's colour; `chat(...)` sets your own line.
+- Chat lines read `[Nick] Kalamari_42 is nicked` in the kind's colour; `chat(...)` sets your own line, `hover(...)` the text shown when the mouse is over it.
 - Sound plays `note.pling` unless you pick another with `sound(name, pitch)`. A burst plays once.
 - Party chat sends `/pc Kalamari_42 Nick: is nicked`, a little apart; `party(...)` sets your own
   message, `party(null)` sends none. Leave it off by default.

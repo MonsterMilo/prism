@@ -172,7 +172,7 @@ pub struct PluginFile {
 
 /// Menu order of Prism's built-in categories (the core's PluginManager.BUILTINS). Any other
 /// builtin/<name>.plugin in the core jar is still listed, after these.
-const BUILTINS: &[&str] = &["stats", "nicks", "tags", "lobby"];
+const BUILTINS: &[&str] = &["stats", "nicks", "tags", "lobby", "anticheat"];
 
 /// The built-in categories inside this build's core jar (builtin/<name>.plugin, each a plugin jar).
 pub fn builtins() -> Vec<PluginFile> {

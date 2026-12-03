@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.30.0
+- New built-in category, Anticheat: flags cheaters in your Bed Wars games and in /replay, with the reason when you hover the line
+- 16 checks, each with its own switch: Eagle, Scaffold, FastMine, Auto Tool, No Break Delay, Timer, Stasis, KB Displace, Kill Aura, Anti Fireball, AutoBlock, Auto Block-Hit, Auto Defend, Auto Clutch, Auto Block-In, Jump Reset
+- Teammates and your party are never flagged in a game; Ultimate, Rush, Lucky, Armed and Swap modes are left out
+- Flags come as a chat line, a card and a sound; party chat too if you turn it on (Alerts table)
+- /check <player> shows a player's scores on every check
+- Plugins: `Alert.hover(...)` and `game().chat(line, hover)` for text shown when hovering a chat line
+
 ## 0.29.1
 - Lobby: Auto Dodge is off by default
 
