@@ -615,7 +615,7 @@ final class SourceService {
     private void writeState() {
         List<Object> list = new ArrayList<>();
         synchronized (this) {
-            for (Def d : defs.values()) {
+            for (Def d : ordered()) {
                 if (!shown(d)) continue;
                 Map<String, Object> s = new LinkedHashMap<>();
                 s.put("id", d.id);
@@ -651,11 +651,20 @@ final class SourceService {
 
     // ------------------------------------------------------------------ the menu's page
 
+    /** Hypixel and Mojang first (most plugins use them), then the rest as plugins added them. */
+    private List<Def> ordered() {
+        List<Def> out = new ArrayList<>(defs.values());
+        out.sort((a, b) -> Integer.compare(rank(a.id), rank(b.id)));
+        return out;
+    }
+
+    private static int rank(String id) { return HYPIXEL.equals(id) ? 0 : "mojang".equals(id) ? 1 : 2; }
+
     /** The rows of the Sources and keys page. */
     List<MenuModel.SourceRow> rows() {
         List<MenuModel.SourceRow> out = new ArrayList<>();
         synchronized (this) {
-            for (Def d : defs.values()) {
+            for (Def d : ordered()) {
                 if (!shown(d)) continue;
                 out.add(new MenuModel.SourceRow(d.id, d.label, d.what, d.host, d.where != null, keys.containsKey(d.id),
                         !off.contains(d.id), d.testPath != null, d.ok, d.status, String.join(", ", d.users)));

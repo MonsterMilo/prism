@@ -938,7 +938,7 @@ public final class Menu implements View {
         String sid = r.id;
         if (visible) hit(id + ".on", swx - 2, swy - 2, 22, 14, () -> page.setSource(sid, !on));
         ty += Text.height(BODY) + 1;
-        String line = r.what + (r.what.isEmpty() ? "" : "  ·  ") + r.host + (r.users.isEmpty() ? "" : "  ·  " + r.users);
+        String line = r.what;
         Text.draw(Text.fit(line, w - 16, SMALL, false), x + 8, ty, SMALL, T.muted, false);
         ty += Text.height(SMALL) + 4;
         if (!r.needsKey) return h;
@@ -957,7 +957,7 @@ public final class Menu implements View {
             for (int i = 0; i < Math.min(typed.length(), 40); i++) dots.append('\u2022');
             shown = dots.toString();
         } else {
-            shown = editing ? "Paste your key (Ctrl+V), then Enter" : r.hasKey ? "Key saved  ·  click to replace it" : "Click and paste your key";
+            shown = editing ? "Paste your key (Ctrl+V), then Enter" : r.hasKey ? "Key saved" : "Click and paste your key";
             color = T.faint;
         }
         float tw = Text.draw(Text.fit(shown, fw - 10, BODY, false), fx + 5, ty + (fh - Text.height(BODY)) / 2, BODY, color, false);
