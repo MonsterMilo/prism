@@ -24,7 +24,16 @@ pub enum Page {
     Plugin(String),
     Catalog,
     Log,
+    /// the first-run setup, at this step
+    Setup(u8),
 }
+
+/// The keys the setup asks for: (source id, name, what it's for, where to get one).
+const SETUP_KEYS: &[(&str, &str, &str, &str)] = &[
+    ("hypixel", "Hypixel", "Stats in the tab list, above names and in /player", "https://developer.hypixel.net/"),
+    ("urchin", "Urchin", "Blacklist tags and monthly stats", "https://urchin.ws/"),
+    ("aurora", "Aurora", "Monthly stats and the number denicker (tags work without a key)", "https://api.bordic.xyz/"),
+];
 
 /// Good news stays this long in the footer, then fades.
 const STATUS_FOR: Duration = Duration::from_secs(5);
@@ -49,6 +58,8 @@ struct Clicks {
     reset: Option<String>,
     /// Some(Some(id)) asks "click again", Some(None) stops asking
     confirm_reset: Option<Option<String>>,
+    /// the setup ended: Some(true) finished, Some(false) skipped
+    setup: Option<bool>,
 }
 
 impl App {
@@ -65,10 +76,13 @@ impl App {
         }
         let mut clicks = Clicks::default();
         self.backdrop(ctx);
-        self.sidebar(ctx, &mut clicks);
+        let setup = matches!(self.page, Page::Setup(_));
+        if !setup {
+            self.sidebar(ctx, &mut clicks);
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::none().inner_margin(Margin {
-                left: 30.0,
+                left: if setup { 48.0 } else { 30.0 },
                 right: 0.0,
                 top: 24.0,
                 bottom: 0.0,
@@ -82,7 +96,7 @@ impl App {
                 }
                 ui.set_opacity(k);
                 ui.add_space((1.0 - k) * 10.0);
-                if !self.search.trim().is_empty() {
+                if !setup && !self.search.trim().is_empty() {
                     self.search_page(ui, &mut clicks);
                     return;
                 }
@@ -93,6 +107,7 @@ impl App {
                     Page::Plugin(file) => self.plugin(ui, &file, &mut clicks),
                     Page::Catalog => self.catalog_page(ui, &mut clicks),
                     Page::Log => self.log_page(ui),
+                    Page::Setup(step) => self.setup(ui, step, &mut clicks),
                 }
             });
         self.toast(ctx);
@@ -691,6 +706,9 @@ impl App {
             if has {
                 reset_button(ui, core, asked, clicks);
             }
+            if Btn::ghost("Run setup").small().show(ui).on_hover_text("Keys and features, step by step").clicked() {
+                clicks.page = Some(Page::Setup(0));
+            }
         });
         let game_running = self.games.iter().any(|g| g.injected);
         Self::body(ui, |ui| match self.schemas.get(core) {
@@ -1059,104 +1077,252 @@ impl App {
                     );
                 });
             }
-            for e in list {
-                let offer = self.offer(e);
-                widgets::card(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        widgets::letter_tile(ui, &e.name, t.accent, 44.0);
-                        ui.add_space(4.0);
-                        ui.vertical(|ui| {
-                            ui.set_max_width(ui.available_width() - 130.0);
-                            ui.spacing_mut().item_spacing.y = 1.0;
+            self.catalog_cards(ui, list, clicks);
+        });
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // First-run setup: keys, then the built-ins, then plugins to add (once the catalog has some)
+
+    fn setup_steps(&self) -> usize {
+        let plugins = self.catalog.as_ref().is_some_and(|l| l.iter().any(|e| e.id != "example"));
+        if plugins { 3 } else { 2 }
+    }
+
+    fn setup(&mut self, ui: &mut Ui, step: u8, clicks: &mut Clicks) {
+        let t = self.theme;
+        let steps = self.setup_steps();
+        let step = (step as usize).min(steps - 1);
+        let (title, sub) = match step {
+            0 => ("Welcome to Prism", "Add your keys. You can skip any and add them later."),
+            1 => ("Pick your features", "Everything starts on. Anything you switch off can be turned back on anytime."),
+            _ => ("Add plugins", "Extra features from other players, approved on the Prism website."),
+        };
+        self.header(ui, title, sub, |ui| {
+            if Btn::ghost("Skip setup").small().show(ui).clicked() {
+                clicks.setup = Some(false);
+            }
+        });
+        // progress: one bar per step
+        let (bar, _) = ui.allocate_exact_size(vec2((ui.available_width() - 30.0).max(100.0), 4.0), Sense::hover());
+        let gap = 6.0;
+        let w = (bar.width() - gap * (steps as f32 - 1.0)) / steps as f32;
+        for i in 0..steps {
+            let x = bar.left() + i as f32 * (w + gap);
+            let r = Rect::from_min_size(pos2(x, bar.top()), vec2(w, bar.height()));
+            ui.painter().rect_filled(r, 2.0, if i <= step { t.accent } else { semi_alpha(t.faint) });
+        }
+        ui.add_space(14.0);
+        let game_running = self.games.iter().any(|g| g.injected);
+        let mut next = false;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .max_height((ui.available_height() - 72.0).max(120.0))
+            .show(ui, |ui| {
+            ui.set_max_width(ui.available_width() - 30.0);
+            ui.add_space(2.0);
+            match step {
+                0 => {
+                    for &(id, label, what, url) in SETUP_KEYS {
+                        let mut src = self
+                            .sources
+                            .as_ref()
+                            .and_then(|l| l.iter().find(|s| s.id == id))
+                            .cloned()
+                            .unwrap_or_else(|| files::SourceState {
+                                id: id.into(),
+                                label: label.into(),
+                                what: what.into(),
+                                needs_key: true,
+                                enabled: true,
+                                ..Default::default()
+                            });
+                        src.has_key |= self.saved_keys.contains(id);
+                        widgets::card(ui, |ui| {
+                            source_body(ui, &t, &src, &mut self.key_edits, game_running, clicks);
                             ui.add_space(2.0);
+                            link(ui, &t, "Get a key", url);
+                        });
+                    }
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("Keys stay encrypted on this PC and only go to each source's own site.")
+                            .size(12.0)
+                            .color(t.faint),
+                    );
+                }
+                1 => {
+                    let builtins: Vec<files::PluginFile> =
+                        self.plugins.iter().filter(|p| p.builtin && p.id.is_some()).cloned().collect();
+                    for p in builtins {
+                        let id = p.id.clone().unwrap_or_default();
+                        let mut on = !self.disabled.contains(&id);
+                        widgets::card(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.label(semi(&e.name, 15.0).color(t.text));
-                                ui.label(
-                                    RichText::new(format!(
-                                        "v{}",
-                                        e.version.trim_start_matches('v')
-                                    ))
-                                    .size(12.5)
-                                    .color(t.faint),
-                                );
-                            });
-                            if !e.description.is_empty() {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&e.description).size(13.0).color(t.muted),
-                                    )
-                                    .wrap(),
-                                );
-                            }
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                let by = [e.author.as_str(), e.category.as_str()]
-                                    .iter()
-                                    .filter(|s| !s.is_empty())
-                                    .copied()
-                                    .collect::<Vec<_>>()
-                                    .join(" · ");
-                                if !by.is_empty() {
-                                    ui.label(
-                                        RichText::new(format!("by {by}")).size(12.0).color(t.faint),
-                                    );
-                                }
-                                if e.page.starts_with("https://github.com/") {
-                                    ui.label(RichText::new("·").size(12.0).color(t.faint));
-                                    link(ui, &t, "Source", &e.page);
-                                }
+                                widgets::letter_tile(ui, &p.name, if on { t.accent } else { t.muted }, 38.0);
+                                ui.add_space(4.0);
+                                ui.vertical(|ui| {
+                                    ui.set_max_width(ui.available_width() - 70.0);
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    ui.add_space(1.0);
+                                    ui.label(semi(&p.name, 15.0).color(if on { t.text } else { t.muted }));
+                                    if !p.description.is_empty() {
+                                        ui.add(
+                                            egui::Label::new(RichText::new(&p.description).size(12.5).color(t.muted))
+                                                .wrap(),
+                                        );
+                                    }
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if widgets::switch(ui, &mut on).changed() {
+                                        clicks.toggles.push((id.clone(), on));
+                                    }
+                                });
                             });
                         });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if self.installing.contains(&e.id) {
-                                ui.add(egui::Spinner::new().size(18.0).color(t.accent));
-                                return;
-                            }
-                            match &offer {
-                                Offer::Install => {
-                                    if Btn::primary("Install")
-                                        .icon(Icon::Download)
-                                        .show(ui)
-                                        .clicked()
-                                    {
-                                        clicks.plugin =
-                                            Some(PluginAction::Install(Box::new(e.clone())));
-                                    }
-                                }
-                                Offer::Update => {
-                                    if Btn::primary("Update")
-                                        .icon(Icon::ArrowUp)
-                                        .show(ui)
-                                        .clicked()
-                                    {
-                                        clicks.plugin =
-                                            Some(PluginAction::Install(Box::new(e.clone())));
-                                    }
-                                }
-                                Offer::Installed => {
-                                    let r = pill(ui, &t, Some(Icon::Check), "Installed", t.good);
-                                    if r.on_hover_text("Open its page")
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .clicked()
-                                    {
-                                        if let Some(p) = self
-                                            .plugins
-                                            .iter()
-                                            .find(|p| p.id.as_deref() == Some(e.id.as_str()))
-                                        {
-                                            clicks.page = Some(Page::Plugin(p.file.clone()));
-                                        }
-                                    }
-                                }
-                                Offer::NeedsPrism(v) => {
-                                    pill(ui, &t, None, &format!("Needs Prism {v}"), t.muted);
-                                }
-                            }
-                        });
-                    });
+                    }
+                }
+                _ => {
+                    if let Some(list) = &self.catalog {
+                        self.catalog_cards(ui, list, clicks);
+                    }
+                }
+            }
+            ui.add_space(8.0);
+        });
+        // Back and Next stay below the list
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            ui.set_max_width(ui.available_width() - 30.0);
+            {
+                if step > 0 && Btn::secondary("Back").show(ui).clicked() {
+                    clicks.page = Some(Page::Setup(step as u8 - 1));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if step + 1 < steps {
+                        if Btn::primary("Next").show(ui).clicked() {
+                            next = true;
+                            clicks.page = Some(Page::Setup(step as u8 + 1));
+                        }
+                    } else if Btn::primary("Done").icon(Icon::Check).show(ui).clicked() {
+                        next = true;
+                        clicks.setup = Some(true);
+                    }
                 });
             }
         });
+        // a key pasted but not saved yet is saved on Next
+        if next {
+            for &(id, ..) in SETUP_KEYS {
+                if let Some(k) = self.key_edits.get(id).map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
+                    if !clicks.keys.iter().any(|(i, _)| i == id) {
+                        clicks.keys.push((id.to_string(), k));
+                    }
+                }
+            }
+        }
+    }
+
+    /// A card for each plugin in the catalog, with Install, Update or Installed.
+    fn catalog_cards(&self, ui: &mut Ui, list: &[catalog::Entry], clicks: &mut Clicks) {
+        let t = self.theme;
+        for e in list {
+            let offer = self.offer(e);
+            widgets::card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    widgets::letter_tile(ui, &e.name, t.accent, 44.0);
+                    ui.add_space(4.0);
+                    ui.vertical(|ui| {
+                        ui.set_max_width(ui.available_width() - 130.0);
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.add_space(2.0);
+                        ui.horizontal(|ui| {
+                            ui.label(semi(&e.name, 15.0).color(t.text));
+                            ui.label(
+                                RichText::new(format!(
+                                    "v{}",
+                                    e.version.trim_start_matches('v')
+                                ))
+                                .size(12.5)
+                                .color(t.faint),
+                            );
+                        });
+                        if !e.description.is_empty() {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&e.description).size(13.0).color(t.muted),
+                                )
+                                .wrap(),
+                            );
+                        }
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            let by = [e.author.as_str(), e.category.as_str()]
+                                .iter()
+                                .filter(|s| !s.is_empty())
+                                .copied()
+                                .collect::<Vec<_>>()
+                                .join(" · ");
+                            if !by.is_empty() {
+                                ui.label(
+                                    RichText::new(format!("by {by}")).size(12.0).color(t.faint),
+                                );
+                            }
+                            if e.page.starts_with("https://github.com/") {
+                                ui.label(RichText::new("·").size(12.0).color(t.faint));
+                                link(ui, &t, "Source", &e.page);
+                            }
+                        });
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if self.installing.contains(&e.id) {
+                            ui.add(egui::Spinner::new().size(18.0).color(t.accent));
+                            return;
+                        }
+                        match &offer {
+                            Offer::Install => {
+                                if Btn::primary("Install")
+                                    .icon(Icon::Download)
+                                    .show(ui)
+                                    .clicked()
+                                {
+                                    clicks.plugin =
+                                        Some(PluginAction::Install(Box::new(e.clone())));
+                                }
+                            }
+                            Offer::Update => {
+                                if Btn::primary("Update")
+                                    .icon(Icon::ArrowUp)
+                                    .show(ui)
+                                    .clicked()
+                                {
+                                    clicks.plugin =
+                                        Some(PluginAction::Install(Box::new(e.clone())));
+                                }
+                            }
+                            Offer::Installed => {
+                                let r = pill(ui, &t, Some(Icon::Check), "Installed", t.good);
+                                if r.on_hover_text("Open its page")
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                {
+                                    if let Some(p) = self
+                                        .plugins
+                                        .iter()
+                                        .find(|p| p.id.as_deref() == Some(e.id.as_str()))
+                                    {
+                                        clicks.page = Some(Page::Plugin(p.file.clone()));
+                                    }
+                                }
+                            }
+                            Offer::NeedsPrism(v) => {
+                                pill(ui, &t, None, &format!("Needs Prism {v}"), t.muted);
+                            }
+                        }
+                    });
+                });
+            });
+        }
     }
 
     fn log_page(&mut self, ui: &mut Ui) {
@@ -1242,6 +1408,16 @@ impl App {
         if c.update && self.downloading.is_none() {
             self.start_update(ctx);
         }
+        if let Some(done) = c.setup {
+            self.settings.setup_done = true;
+            if let Err(e) = files::save_settings(&self.home, &self.settings) {
+                self.status = Some((format!("Couldn't save: {e}"), false));
+            } else if done {
+                self.status = Some(("You're all set".into(), true));
+            }
+            self.page = Page::Home;
+            self.page_at = Instant::now();
+        }
         if let Some(p) = c.page {
             if !self.search.is_empty() {
                 self.search.clear();
@@ -1314,6 +1490,11 @@ impl App {
             match files::save_key(&self.home, &id, &key) {
                 Ok(()) => {
                     self.key_edits.remove(&id);
+                    if removing {
+                        self.saved_keys.remove(&id);
+                    } else {
+                        self.saved_keys.insert(id.clone());
+                    }
                     if let Some(s) = self.sources.as_mut().and_then(|l| l.iter_mut().find(|s| s.id == id)) {
                         s.has_key = !removing;
                         s.ok = None;
@@ -1676,6 +1857,11 @@ fn glow(p: &egui::Painter, c: egui::Pos2, r: f32, color: Color32) {
 }
 
 /// Megabytes, one decimal.
+/// A colour at a third of its strength (the steps not reached yet).
+fn semi_alpha(c: Color32) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), c.a() / 3)
+}
+
 fn mb(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / 1_048_576.0)
 }

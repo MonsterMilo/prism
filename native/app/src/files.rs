@@ -130,6 +130,8 @@ pub fn app_log(home: &Path, line: &str) {
 pub struct Settings {
     pub auto_inject: bool,
     pub check_updates: bool,
+    /// the first-run setup was finished or skipped
+    pub setup_done: bool,
 }
 
 pub fn load_settings(home: &Path) -> Settings {
@@ -144,13 +146,21 @@ pub fn load_settings(home: &Path) -> Settings {
     Settings {
         auto_inject: get("auto_inject").map(|v| v == "true").unwrap_or(true),
         check_updates: get("check_updates").map(|v| v == "true").unwrap_or(true),
+        // someone who used Prism before the setup existed already has files: no setup for them
+        setup_done: get("setup_done").map(|v| v == "true").unwrap_or_else(|| {
+            home.join("app.properties").exists() || config_dir(home).join("prism.json").exists()
+        }),
     }
 }
 
 pub fn save_settings(home: &Path, s: &Settings) -> Result<(), String> {
     write_atomic(
         &home.join("app.properties"),
-        format!("auto_inject={}\ncheck_updates={}\n", s.auto_inject, s.check_updates).as_bytes(),
+        format!(
+            "auto_inject={}\ncheck_updates={}\nsetup_done={}\n",
+            s.auto_inject, s.check_updates, s.setup_done
+        )
+        .as_bytes(),
     )
 }
 
@@ -652,6 +662,15 @@ pub fn save_key(home: &Path, id: &str, key: &str) -> Result<(), String> {
     write_json(&path, &map)
 }
 
+/// Ids of the sources with a key saved (whether or not the game has seen them yet).
+pub fn saved_keys(home: &Path) -> Vec<String> {
+    read_json(&sources_path(home))
+        .get("keys")
+        .and_then(Value::as_object)
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
 /// Turns a source on or off for every plugin.
 pub fn set_source_enabled(home: &Path, id: &str, on: bool) -> Result<(), String> {
     if !source_id(id) {
@@ -732,13 +751,30 @@ mod source_tests {
         let stored = if cfg!(windows) { "\"hypixel\": \"dpapi:" } else { "\"hypixel\": \"plain:YWJj\"" };
         assert!(text.contains(stored), "{text}");
         assert!(text.contains("\"urchin\""), "{text}");
+        assert_eq!(super::saved_keys(&home), ["hypixel"]);
         super::save_key(&home, "hypixel", "").unwrap();
+        assert!(super::saved_keys(&home).is_empty());
         super::set_source_enabled(&home, "urchin", true).unwrap();
         let text = std::fs::read_to_string(home.join("config").join("prism.sources.json")).unwrap();
         assert!(!text.contains("hypixel") && !text.contains("urchin"), "{text}");
         assert!(super::save_key(&home, "../x", "k").is_err());
         super::test_keys(&home, Some("hypixel")).unwrap();
         assert!(home.join("config").join("actions").join("prism.sources@test.hypixel").exists());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn setup_only_for_new_players() {
+        let home = std::env::temp_dir().join(format!("prism-setup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(!super::load_settings(&home).setup_done, "a new player gets the setup");
+        std::fs::create_dir_all(home.join("config")).unwrap();
+        std::fs::write(home.join("config").join("prism.json"), "{}").unwrap();
+        assert!(super::load_settings(&home).setup_done, "someone who used Prism before doesn't");
+        let mut s = super::load_settings(&home);
+        s.setup_done = false;
+        super::save_settings(&home, &s).unwrap();
+        assert!(!super::load_settings(&home).setup_done, "Run setup again sticks until it's done");
         let _ = std::fs::remove_dir_all(&home);
     }
 }
