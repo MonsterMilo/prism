@@ -42,13 +42,13 @@ final class Score {
     }
 
     /**
-     * From 100 final deaths: 7 points per % of them that were disconnects (at most 140), plus 1 per 20
-     * disconnects (at most 50). Normal players sit around 1%.
+     * From 20 final deaths and 3 disconnects: 7 points per % of final deaths that were disconnects (at
+     * most 140), plus 1 per 20 disconnects (at most 50). Normal players sit around 1%.
      */
     static int disconnects(Map<String, Object> bw) {
         if (bw == null) return 0;
         double total = Json.num(bw, "final_deaths_bedwars", 0).doubleValue();
-        if (total < 100) return 0;   // too few to tell
+        if (total < 20) return 0;   // too few to tell
         double caused = 0;
         boolean any = false;
         for (String c : CAUSES) {
@@ -60,7 +60,7 @@ final class Score {
         }
         if (!any) return 0;   // trimmed stats: can't tell
         double dc = total - caused;
-        if (dc <= 0) return 0;
+        if (dc < 3) return 0;
         return (int) (Math.min(140, Math.round(7 * dc * 100 / total)) + Math.min(50, Math.round(dc / 20)));
     }
 }

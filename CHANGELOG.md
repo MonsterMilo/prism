@@ -4,7 +4,7 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors.
 
 ## 0.28.3
-- Blacklist Tags: disconnects only count from 100 final deaths, and both the share and the number of them add points (7 per %, up to 140, plus 1 per 20, up to 50)
+- Blacklist Tags: disconnects count from 20 final deaths and 3 disconnects, by share and number (7 per %, up to 140, plus 1 per 20, up to 50)
 
 ## 0.28.2
 - Nicks: each key sits above the settings that use it, with a gap before it
