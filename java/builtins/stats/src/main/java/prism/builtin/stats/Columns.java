@@ -28,7 +28,7 @@ final class Columns {
         /** Null while unknown; {@link Guilds#NONE} for no guild. */
         Guilds.Guild guild;
         boolean guildPending;
-        /** The last 28 days' changes: null while unknown, {@link Monthly#NO_KEY} with no key. */
+        /** The monthly period's changes: null while unknown, {@link Monthly#NO_KEY} with no key. */
         java.util.Map<String, Object> month;
         String prefix = "";
     }
@@ -85,13 +85,13 @@ final class Columns {
         return withPlayer(out);
     }
 
-    // colour steps for 28 days' counts (ratios use the lifetime steps)
+    // colour steps for a month's counts (ratios use the lifetime steps)
     private static final double[] M_FINALS = {5000, 2500, 1500, 1000, 500, 300, 150, 75, 25};
     private static final double[] M_WINS = {1500, 1000, 600, 400, 250, 150, 75, 30, 10};
     private static final double[] M_BEDS = {2500, 1500, 1000, 600, 400, 250, 125, 50, 15};
     private static final double[] M_GAMES = {3000, 2000, 1200, 800, 500, 300, 150, 60, 20};
 
-    /** Bed Wars over the last 28 days, from Aurora or Urchin. */
+    /** Bed Wars over the last 30 days or this month, from Aurora or Urchin. */
     private static void monthly(List<Col> out) {
         out.add(month("Monthly FKDR", "mFKDR", (b, c) -> Stat.FKDR.cell(b, c)));
         out.add(month("Monthly WLR", "mWLR", (b, c) -> Stat.WLR.cell(b, c)));
@@ -106,7 +106,7 @@ final class Columns {
     }
 
     private static Col month(String label, String heading, MonthCell cell) {
-        return new Col(label, heading, "Last 28 days", (v, c) -> {
+        return new Col(label, heading, "Monthly", (v, c) -> {
             if (v.month == null) return "§8…";
             Bedwars b = Monthly.stats(v.month, v.prefix);
             return b == null ? "§8-" : cell.of(b, c);

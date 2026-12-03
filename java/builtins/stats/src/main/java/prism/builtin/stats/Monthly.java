@@ -15,7 +15,7 @@ import prism.api.source.Reply;
 import prism.api.source.Source;
 
 /**
- * Players' Bed Wars stats over the last 28 days, asked only while a monthly column is shown. Hypixel
+ * Players' Bed Wars stats over the last 30 days or this month, asked only while a monthly column is shown. Hypixel
  * keeps no such numbers, so they come from the player's Aurora key (10 players per request) or else
  * their Urchin key (one request per player, kept well under Urchin's limit). Each player is asked
  * once per session; failures are asked again after a while.
@@ -38,10 +38,26 @@ final class Monthly {
     private final AtomicInteger asking = new AtomicInteger();
     private final Deque<Long> urchinAsked = new ArrayDeque<>();
     private volatile Source using;
+    private final java.util.function.BooleanSupplier thisMonth;
+    private volatile boolean usingMonth;
 
-    Monthly(Source aurora, Source urchin) {
+    /** {@code thisMonth}: from the 1st of the month (your time) instead of the last 30 days. */
+    Monthly(Source aurora, Source urchin, java.util.function.BooleanSupplier thisMonth) {
         this.aurora = aurora;
         this.urchin = urchin;
+        this.thisMonth = thisMonth;
+    }
+
+    /** Where the period starts (ms). */
+    long from(long now) {
+        if (!thisMonth.getAsBoolean()) return now - 30L * 24 * 60 * 60_000;
+        return java.time.LocalDate.now().withDayOfMonth(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+    }
+
+    /** The period in whole days, for Urchin (1 to 30). */
+    int days(long now) {
+        long d = (now - from(now) + 24L * 60 * 60_000 - 1) / (24L * 60 * 60_000);
+        return (int) Math.max(1, Math.min(30, d));
     }
 
     boolean hasKey() { return usable(aurora) || usable(urchin); }
@@ -55,8 +71,10 @@ final class Monthly {
     Map<String, Object> of(UUID id) {
         if (!hasKey()) return NO_KEY;
         Source now = usable(aurora) ? aurora : urchin;
-        if (now != using) {   // a key added or removed: ask the other source afresh
+        boolean month = thisMonth.getAsBoolean();
+        if (now != using || month != usingMonth) {   // a key added or removed, or the period changed: ask afresh
             using = now;
+            usingMonth = month;
             clear();
         }
         Map<String, Object> m = byPlayer.get(id);
@@ -99,10 +117,10 @@ final class Monthly {
     private void askAurora(List<UUID> ids) {
         StringBuilder body = new StringBuilder("{\"uuids\":[");
         for (int i = 0; i < ids.size(); i++) body.append(i == 0 ? "\"" : ",\"").append(plain(ids.get(i))).append('"');
-        body.append("]}");
+        body.append("],\"from\":").append(from(System.currentTimeMillis())).append('}');
         for (UUID id : ids) byPlayer.put(id, PENDING);
         asking.incrementAndGet();
-        aurora.post("/v4/sessions/monthly", body.toString()).whenComplete((r, t) -> {
+        aurora.post("/v4/sessions/custom", body.toString()).whenComplete((r, t) -> {
             asking.decrementAndGet();
             Map<UUID, Map<String, Object>> got = new LinkedHashMap<>();
             boolean ok = t == null && r != null && (r.ok() || r.status() == 404);
@@ -129,7 +147,7 @@ final class Monthly {
     private void askUrchin(UUID id) {
         byPlayer.put(id, PENDING);
         asking.incrementAndGet();
-        urchin.get("/v3/player/sessions/custom?duration=28d&player=" + plain(id)).whenComplete((r, t) -> {
+        urchin.get("/v3/player/sessions/custom?duration=" + days(System.currentTimeMillis()) + "d&player=" + plain(id)).whenComplete((r, t) -> {
             asking.decrementAndGet();
             try {
                 if (t != null || r == null) throw new IllegalStateException();
@@ -173,7 +191,7 @@ final class Monthly {
         return out;
     }
 
-    /** Stats for the mode ({@code prefix}), or null when they played none in the 28 days. */
+    /** Stats for the mode ({@code prefix}), or null when they played none in the period. */
     static Bedwars stats(Map<String, Object> changes, String prefix) {
         if (changes == null || changes == NO_KEY) return null;
         Map<String, Object> stats = new LinkedHashMap<>();
