@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.32.1
+- Stats: monthly columns now cover the last 30 days, or this month from the 1st (Stats > Monthly stats > Period)
+
 ## 0.32.0
 - New built-in category, Helpers, for your Bed Wars games (all read from what the server shows)
 - Game timers piece: next diamond and emerald with their tier, when beds go, Sudden Death and the game end

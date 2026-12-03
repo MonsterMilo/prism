@@ -71,7 +71,7 @@ SITE=$!
 # a stand-in web API for Sources and keys: /check answers 200 only for the key "goodkey"
 APIPORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 python3 - "$APIPORT" "$W" >/dev/null 2>&1 <<'PY' &
-import http.server, json, sys, urllib.parse
+import http.server, json, sys, time, urllib.parse
 T = "00000000000040008000000000000"   # blacklist test players: T + b1..b5
 class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
@@ -83,8 +83,10 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/v3/players":
             code, body = 200, json.dumps({"players": {i: [{"tag_type": "sniper", "reason": "queues"}] for i in ids if i == T + "0b1"}})
         elif u.path == "/v3/tags" and self.headers.get("X-API-Key") == "urkey": code, body = 201, '{}'
-        elif u.path == "/v4/sessions/monthly" and q.get("key", [""])[0] != "aurkey": code, body = 403, '{"success":false}'
-        elif u.path == "/v4/sessions/monthly":   # k3j9x0q2m1 played; nobody else did
+        elif u.path == "/v4/sessions/custom" and q.get("key", [""])[0] != "aurkey": code, body = 403, '{"success":false}'
+        elif u.path == "/v4/sessions/custom" and abs(json.loads(data).get("from", 0) / 1000 - (time.time() - 30 * 86400)) > 3600:
+            code, body = 400, '{"success":false}'   # not the last 30 days
+        elif u.path == "/v4/sessions/custom":   # k3j9x0q2m1 played; nobody else did
             code, body = 200, json.dumps({"success": True, "sessions": [{"uuid": i, "delta": {"final_kills_bedwars": 120,
                 "final_deaths_bedwars": 10, "wins_bedwars": 30, "losses_bedwars": 6}} for i in ids if i.endswith("0fd")]})
         elif u.path == "/v3/player/blacklist":
@@ -111,7 +113,7 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, '{"success":true,"player":{"displayname":"RealGuy","achievements":{"bedwars_level":77},"stats":{"Bedwars":{"final_kills_bedwars":777,"final_deaths_bedwars":100}}}}'
         elif u.path == "/v2/player": code, body = 200, '{"success":true,"player":null}'
         elif u.path == "/v3/player/sessions/custom" and self.headers.get("X-API-Key") != "urkey": code, body = 401, '{"detail":"bad key"}'
-        elif u.path == "/v3/player/sessions/custom" and q.get("player", [""])[0].endswith("0fd") and q.get("duration") == ["28d"]:
+        elif u.path == "/v3/player/sessions/custom" and q.get("player", [""])[0].endswith("0fd") and q.get("duration") == ["30d"]:
             with open(sys.argv[2] + "/api-posts", "a") as f: f.write(self.path + "\n")
             code, body = 200, '{"uuid":"x","from":1,"from_readable":"x","delta":{"stats":{"Bedwars":{"final_kills_bedwars":50,' \
                 '"final_deaths_bedwars":{"old":null,"new":20},"wins_bedwars":4}}}}'
@@ -683,7 +685,7 @@ wait_for "$L" "location .*lobby6"
 grep -q "menu drawing failed" "$L" && fail "menu errors in the log"
 echo "ok  tab editor: drag, take out, add (Guild asks first), folded Duels/SkyWars; guild and level cells; SkyWars columns"
 
-# monthly columns: the last 28 days from Aurora (10 players per request), else Urchin (one per player); a hint with no key
+# monthly columns: the last 30 days from Aurora (10 players per request), else Urchin (one per player); a hint with no key
 grep -q '"Monthly FKDR"' "$C/stats.schema.json" || fail "no monthly columns offered"
 grep -q 'Monthly stats need an Aurora or Urchin key' "$C/stats.schema.json" || fail "monthly columns don't ask first"
 say "/prism set stats tab.columns Monthly FKDR, Monthly finals, Stars"
@@ -696,21 +698,26 @@ for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §f2.50 at" && br
 F=$(tabframe)
 echo "$F" | grep -q "GAME TEXT §7mFKDR at" || fail "no monthly FKDR heading: $F"
 echo "$F" | grep -q "GAME TEXT §f2.50 at" || fail "no monthly FKDR from Urchin (50 / 20): $F"
-grep -q "^/v3/player/sessions/custom?duration=28d&player=000000000000400080000000000000fd" "$W/api-posts" || fail "Urchin not asked for 28 days"
+grep -q "^/v3/player/sessions/custom?duration=30d&player=000000000000400080000000000000fd" "$W/api-posts" || fail "Urchin not asked for 30 days"
 # with an Aurora key too, Aurora is asked instead
 printf '{"keys": {"hypixel": "plain:%s", "urchin": "plain:%s", "aurora": "plain:%s"}}\n' "$(printf hypkey | base64)" "$(printf urkey | base64)" "$(printf aurkey | base64)" > "$C/prism.sources.json"
 for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §612.00 at" && break; sleep 0.2; done
 F=$(tabframe)
 echo "$F" | grep -q "GAME TEXT §612.00 at" || fail "no monthly FKDR from Aurora (120 / 10): $F"
 echo "$F" | grep -q "GAME TEXT §a120 at" || fail "no monthly finals cell: $F"
-N=$(grep -c "^/v4/sessions/monthly" "$W/api-posts")
+N=$(grep -c "^/v4/sessions/custom" "$W/api-posts")
 [ "$N" -le 2 ] || fail "Aurora asked $N times for one lobby"
-tr -d ' \n' < "$W/api-posts" | grep -q '/v4/sessions/monthly?key=aurkey{"uuids":\[[^]]*0fd"' || fail "Aurora not asked in a batch"
+tr -d ' \n' < "$W/api-posts" | grep -q '/v4/sessions/custom?key=aurkey{"uuids":\[[^]]*0fd"' || fail "Aurora not asked in a batch"
+# "This month": from the 1st at midnight (your time zone)
+say "/prism set stats monthly.period This month"
+FROM="$(date -d "$(date +%Y-%m-01) 00:00" +%s)000"
+for _ in $(seq 1 50); do tabkey; grep -q "\"from\": *$FROM" "$W/api-posts" && break; sleep 0.2; done
+grep -q "\"from\": *$FROM" "$W/api-posts" || fail "This month didn't ask Aurora from the 1st ($FROM)"
 grep -q "aurkey\|urkey" "$L" && fail "a monthly key reached the log"
-say "/prism set stats tab.columns Stars, FKDR, WLR, Finals, Wins"
+say "/prism set stats monthly.period Last 30 days" "/prism set stats tab.columns Stars, FKDR, WLR, Finals, Wins"
 flag location "lobby7 BEDWARS lobby7 LOBBY -"
 wait_for "$L" "location .*lobby7"
-echo "ok  monthly columns: Aurora in batches, Urchin one by one, a hint with no key, keys kept out of the log"
+echo "ok  monthly columns: Aurora in batches, Urchin one by one, this month or 30 days, a hint with no key, keys kept out of the log"
 
 # built-in Nicks: nicks (version 1 UUIDs) labelled in tab and above names; named by skin, the Denicker API and numbers (Aurora)
 grep -q "enabled Nicks " "$L" || fail "built-in Nicks not enabled"

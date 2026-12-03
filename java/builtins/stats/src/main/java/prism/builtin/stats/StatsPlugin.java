@@ -43,6 +43,7 @@ public final class StatsPlugin implements Plugin {
     private static final List<Columns.Col> BEDWARS = Columns.bedwars(), DUELS = Columns.duels(), SKYWARS = Columns.skywars();
     private Guilds guilds;
     private Monthly monthly;
+    private prism.api.settings.Setting<String> period;
     /** The game the columns are for: "bedwars", "duels", "skywars" or null (none). */
     private volatile String game;
     private NametagLine tagLine;
@@ -89,7 +90,7 @@ public final class StatsPlugin implements Plugin {
         sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, Stat.labels()).describe("Stronger players first in each team");
         Source aurora = ctx.sources().source("aurora", "Aurora", "Monthly stats", "api.bordic.xyz").key("?key");
         Source urchin = ctx.sources().source("urchin", "Urchin", "Monthly stats", "api.urchin.gg").key("X-API-Key");
-        monthly = new Monthly(aurora, urchin);
+        monthly = new Monthly(aurora, urchin, () -> period != null && "This month".equals(period.get()));
         Section above = ctx.settings().section("nametags", "Name tags").describe("A line of stats above players' names");
         tags = above.toggle("show", "Stats above names", true);
         tagPicks = above.picks("stats", "Bed Wars stats", TAG_STATS, labels(Stat.STARS, Stat.FKDR), Stat.pickable())
@@ -105,7 +106,9 @@ public final class StatsPlugin implements Plugin {
                 .describe("Drag to reorder");
         skyTagPicks = sw.picks("nametags", "Stats above names", TAG_STATS, list("Level", "KDR"), SkyStat.labels());
         Section month = ctx.settings().section("monthly", "Monthly stats").fold()
-                .describe("For the Last 28 days columns. Aurora is used first");
+                .describe("For the Monthly columns. Aurora is used first");
+        period = month.choice("period", "Period", "Last 30 days", "Last 30 days", "This month")
+                .describe("Which days the monthly columns count");
         month.source(aurora);
         month.source(urchin);
         tagLine = ctx.nametags().line("stats");
