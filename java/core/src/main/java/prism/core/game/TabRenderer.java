@@ -32,10 +32,10 @@ public final class TabRenderer {
         /** Text after a player's name, or null. */
         String label(UUID player);
 
-        /** The colour plugins gave a player's name ({@code §} codes), or null. */
-        String nameColor(UUID player);
+        /** The shade plugins gave a player's row (ARGB), or 0. */
+        int rowColor(UUID player);
 
-        /** Whether any player has a label or a name colour. */
+        /** Whether any player has a label or a row shade. */
         boolean labelled();
     }
 
@@ -105,8 +105,6 @@ public final class TabRenderer {
             String name = (String) profileName.invoke(profile);
             UUID id = (UUID) profileId.invoke(profile);
             String shown = (String) m.call("GuiPlayerTabOverlay#getPlayerName", overlay, info);
-            String color = id == null ? null : model.nameColor(id);
-            if (color != null) shown = recolor(shown, name, color);
             String label = id == null ? null : model.label(id);
             if (label != null) shown = shown + "§r" + label;
             Object team = m.call("NetworkPlayerInfo#getPlayerTeam", info);
@@ -181,6 +179,8 @@ public final class TabRenderer {
             int x = left + g * cellW + g * 5;
             int ry = top + inCol * ROW;
             rect(x, ry, x + cellW, ry + 8, ROW_BACK);
+            int shade = i < count && rows.get(i).id != null ? model.rowColor(rows.get(i).id) : 0;
+            if (shade != 0) rect(x, ry, x + cellW, ry + 8, shade);
             m.callStatic("GlStateManager#color(FFFF)V", 1f, 1f, 1f, 1f);
             m.callStatic("GlStateManager#enableAlpha");
             m.callStatic("GlStateManager#enableBlend");
@@ -267,21 +267,5 @@ public final class TabRenderer {
         hat = parts[6];
         Object[] types = m.method("ScoreObjective#getRenderType").getReturnType().getEnumConstants();
         hearts = types[1];   // INTEGER, HEARTS
-    }
-
-    /** The shown name with the player's own name in `color` (team prefix and suffix as they were). */
-    static String recolor(String shown, String name, String color) {
-        int at = name == null || name.isEmpty() ? -1 : shown.indexOf(name);
-        if (at < 0) return shown;
-        String before = shown.substring(0, at), after = shown.substring(at + name.length());
-        StringBuilder codes = new StringBuilder();   // the colour the suffix was in
-        for (int i = 0; i + 1 < before.length(); i++) {
-            if (before.charAt(i) != '\u00A7') continue;
-            char c = Character.toLowerCase(before.charAt(i + 1));
-            if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == 'r') codes.setLength(0);
-            codes.append('\u00A7').append(c);
-            i++;
-        }
-        return before + color + name + "\u00A7r" + codes + after;
     }
 }

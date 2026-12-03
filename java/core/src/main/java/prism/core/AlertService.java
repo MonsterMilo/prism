@@ -192,7 +192,7 @@ final class AlertService {
         if (k.on(Route.CARD)) card(k.owner.owner, k, a.player, a.text, a.duration);
         if (k.on(Route.CHAT)) {
             String line = a.chatLine != null ? a.chatLine
-                    : chatCode(k.color) + "[" + k.label + "] " + (a.player != null ? "§f" + a.player + " " : "") + "§7" + a.text;
+                    : chatCode(k.color) + "§l\u2726 §r" + (a.player != null ? "§f§l" + a.player + "§r " : "") + "§7" + a.text;
             chat.accept(line);
         }
         if (k.on(Route.SOUND)) sound(k.sound, k.pitch);
@@ -254,7 +254,7 @@ final class AlertService {
     /** Shows a sample alert on every route but party chat (the Test button). */
     void test() {
         card("prism", null, "Technoblade", "Test alert", 0);
-        chat.accept("§d[Alert] §fTechnoblade §7Test alert");
+        chat.accept("§d§l\u2726 §r§f§lTechnoblade§r §7Test alert");
         sound("note.pling", 1f);
     }
 

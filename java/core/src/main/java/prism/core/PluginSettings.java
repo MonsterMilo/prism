@@ -103,6 +103,15 @@ final class PluginSettings implements Settings {
     @Override
     public synchronized Setting<?> get(String key) { return settings.get(key); }
 
+    /** Every setting back to its default. Keys live on Sources and keys, not here, so they stay. */
+    public void reset() {
+        List<SettingImpl<?>> list;
+        synchronized (this) {
+            list = new ArrayList<>(settings.values());
+        }
+        for (SettingImpl<?> s : list) s.reset();
+    }
+
     SettingImpl<?> impl(String key) {
         synchronized (this) {
             return settings.get(key);
@@ -520,6 +529,11 @@ final class PluginSettings implements Settings {
                 dirty = true;
             }
             fire(v);
+        }
+
+        @Override
+        public void reset() {
+            if (!type.valueless()) set(def);
         }
 
         /** Sets the value from a string typed by the player (commands): "true", "0.5", "#FF00FF00", a choice... */

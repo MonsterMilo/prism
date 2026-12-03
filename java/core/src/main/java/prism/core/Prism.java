@@ -18,7 +18,10 @@ import prism.core.net.Connections;
  * Layout of the Prism folder (home): bin/ (agent + core), plugins/, config/, data/, logs/, cache/.
  */
 public final class Prism {
-    public static final String VERSION = "0.28.0";
+    /** How every line Prism puts in chat starts: a bold ✦ in Prism's colour. */
+    public static final String LINE = "\u00A7d\u00A7l\u2726 \u00A7r";
+
+    public static final String VERSION = "0.28.1";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -96,8 +99,17 @@ public final class Prism {
                 public void label(Object render, Object entity, String text, double x, double y, double z, int max) {
                     nametagRenderer.label(render, entity, text, x, y, z, max, nametagModel);
                 }
-                public void worldDrawn(float partialTicks) {
+                private boolean linesDrawn;
+
+                public void beforeWeather(float partialTicks) {
                     nametagRenderer.world(partialTicks, nametagModel);
+                    linesDrawn = true;
+                }
+
+                public void worldDrawn(float partialTicks) {
+                    // only when a client has no weather call to draw them before (behind walls they'd show bright)
+                    if (!linesDrawn) nametagRenderer.world(partialTicks, nametagModel);
+                    linesDrawn = false;
                 }
             });
             log.info("hooks placed: " + hooks.install());

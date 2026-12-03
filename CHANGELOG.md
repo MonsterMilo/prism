@@ -3,6 +3,17 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.28.1
+- Blacklist Tags: the sniper score shades the player's row red instead of changing their name colour
+- Tag icons without brackets; Xadia's Hacker tag gets its own icon
+- You and your party are never looked up
+- Lines above names are dim behind walls, like the game's own names
+- Every Prism chat line starts with a ✦
+- Reset button on each plugin's page (menu and app): settings back to defaults, keys stay
+- Nicks: lookups are reused instead of asked again each lobby
+- Nicks: Submit to Denicker sends nicks named from skins and numbers (if your key can add nicks)
+- Plugins: `tab().rowColor()` replaces `tab().nameColor()`
+
 ## 0.28.0
 - Blacklist Tags: who in your game is on Urchin, Aurora, Tricklist or Xadia, from your own keys (Aurora works without one)
 - Tag icons in tab and above names, and an alert when a tagged player is in your game

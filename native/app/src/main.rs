@@ -273,6 +273,7 @@ struct App {
     installing: HashSet<String>,
     /// the plugin file whose Remove was clicked once (a second click removes it)
     confirm_remove: Option<String>,
+    confirm_reset: Option<String>,
 }
 
 impl App {
@@ -335,6 +336,7 @@ impl App {
             catalog_at: None,
             installing: HashSet::new(),
             confirm_remove: None,
+            confirm_reset: None,
         };
         // so installed plugins can show "Update to …"
         if app.settings.check_updates {

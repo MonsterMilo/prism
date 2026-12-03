@@ -202,9 +202,9 @@ final class CommandRegistry {
         }
 
         @Override
-        public void reply(String message) { game.chat("§d[" + entry.ownerName + "] §f" + message); }
+        public void reply(String message) { game.chat(Prism.LINE + "§f" + message); }
 
         @Override
-        public void error(String message) { game.chat("§d[" + entry.ownerName + "] §c" + message); }
+        public void error(String message) { game.chat(Prism.LINE + "§c" + message); }
     }
 }

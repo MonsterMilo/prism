@@ -2,6 +2,7 @@ package prism.builtin.nicks;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,9 +35,9 @@ public final class NicksPlugin implements Plugin {
     private static final String[] RANGES = {"100", "200", "500", "1000"};
 
     private PluginContext ctx;
-    private Setting<Boolean> skins, blocks, labels, tags, numbers, denicker;
+    private Setting<Boolean> skins, blocks, labels, tags, numbers, denicker, submit;
     private Setting<String> range;
-    private Source aurora, denickerApi;
+    private Source aurora, denickerApi, mojang;
     private AlertKind spotted, named;
     private NametagLine tagLine;
     private final Skins skinList = new Skins();
@@ -78,6 +79,8 @@ public final class NicksPlugin implements Plugin {
         range = ext.choice("range", "Number range", "200", RANGES).describe("How far off a number may be");
         ext.source(aurora);
         denicker = ext.toggle("denicker", "Denicker API", true).describe("Looks nicks up in the Denicker database");
+        submit = ext.toggle("submit", "Submit to Denicker", false).describe("Sends nicks named from skins and numbers, if your key can add nicks");
+        mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
         ext.source(denickerApi);
 
         spotted = ctx.alerts().kind("nick", "Nick", 0xFFFF5555, Route.CARD);
@@ -124,11 +127,9 @@ public final class NicksPlugin implements Plugin {
         LocalPlayer me = ctx.game().player();
         UUID mine = me == null ? null : me.uuid();
         List<TabEntry> tab = ctx.game().tabList();
-        java.util.Set<UUID> here = new java.util.HashSet<>();
         for (TabEntry e : tab) {
             UUID id = e.uuid();
             if (id == null || id.version() != 1 || id.equals(mine)) continue;   // nicks have version 1 UUIDs
-            here.add(id);
             if (!nicks.containsKey(id)) {
                 Nick n = new Nick(id, e.name());
                 nicks.put(id, n);
@@ -136,12 +137,8 @@ public final class NicksPlugin implements Plugin {
                 spot(n, e.textures());
             }
         }
-        nicks.keySet().removeIf(id -> {
-            if (here.contains(id)) return false;
-            ctx.tab().label(id, null);
-            tagLine.set(id, null);
-            return true;
-        });
+        // nicks who left tab stay known until you change server: Hypixel takes players out of tab
+        // while they're dead and puts them back on respawn, which isn't a new nick
         relabel();
     }
 
@@ -153,14 +150,30 @@ public final class NicksPlugin implements Plugin {
         }
     }
 
-    /** A nick just showed up: their skin first, then the Denicker database. */
+    /** Cached answers, so the same nick or number isn't asked twice: names for an hour, misses for 10 minutes. */
+    private static final long KEEP_NAMED = 60 * 60_000L, KEEP_MISS = 10 * 60_000L;
+    /** Lowercase nick -> {real name, source, when}; nicks Denicker didn't know -> when. */
+    private final Map<String, Object[]> known = new ConcurrentHashMap<>();
+    private final Map<String, Long> unknown = new ConcurrentHashMap<>();
+    /** Aurora number lookups: "kind number range" -> {answer, when}. */
+    private final Map<String, Object[]> numberAnswers = new ConcurrentHashMap<>();
+
+    /** A nick just showed up: what's already known, their skin, then the Denicker database. */
     private void spot(Nick n, String textures) {
+        long now = System.currentTimeMillis();
+        Object[] k = known.get(n.name.toLowerCase(Locale.ROOT));
+        if (k != null && now - (Long) k[2] < KEEP_NAMED) {
+            name(n, (String) k[0], (String) k[1], false);
+            return;
+        }
         String real = skins.get() ? skinList.realName(n.name, textures) : null;
         if (real != null) {
             name(n, real, "skin", false);
             return;
         }
-        if (denicker.get() && denickerApi.enabled() && denickerApi.hasKey()) {
+        Long miss = unknown.get(n.name.toLowerCase(Locale.ROOT));
+        boolean askedLately = miss != null && now - miss < KEEP_MISS;
+        if (!askedLately && denicker.get() && denickerApi.enabled() && denickerApi.hasKey()) {
             n.asking = true;
             denickerApi.get("/nick?sources=GAME&nick=" + enc(n.name)).thenAccept(r ->
                     ctx.scheduler().runOnClientThread(() -> fromDenicker(n, r)));
@@ -185,7 +198,10 @@ public final class NicksPlugin implements Plugin {
             ctx.log().info("Denicker: " + (r.error().isEmpty() ? "HTTP " + r.status() : r.error()));
         }
         if (real != null) name(n, real, "Denicker", false);
-        else unnamed(n);
+        else {
+            if (r.ok() || r.status() == 404) unknown.put(n.name.toLowerCase(Locale.ROOT), System.currentTimeMillis());
+            unnamed(n);
+        }
     }
 
     /** Nobody could name them (yet): one alert. */
@@ -202,10 +218,46 @@ public final class NicksPlugin implements Plugin {
         }
         n.real = real;
         n.source = source;
+        known.put(n.name.toLowerCase(Locale.ROOT), new Object[] {real, source, System.currentTimeMillis()});
         blockList.named(n.name, real);
         n.told = true;
         relabel();
         named.alert().player(n.name).text("is §6" + real + " §8(" + source + ")").party(n.name + " is " + real).send();
+        if (source.equals("skin") || source.equals("numbers")) submit(n.name, real, source);
+    }
+
+    /** Names already sent to Denicker (nick|real), and whether the key turned out not to allow adding. */
+    private final java.util.Set<String> submitted = ConcurrentHashMap.newKeySet();
+    private volatile boolean cantSubmit;
+
+    /** Sends a nick found from a skin or numbers to Denicker: the real name's account from Mojang first. */
+    private void submit(String nick, String real, String how) {
+        if (!submit.get() || cantSubmit || !denickerApi.enabled() || !denickerApi.hasKey()) return;
+        if (!submitted.add(nick.toLowerCase(Locale.ROOT) + "|" + real.toLowerCase(Locale.ROOT))) return;
+        mojang.get("/users/profiles/minecraft/" + enc(real)).thenAccept(r -> {
+            String uuid = null, name = real;
+            if (r.ok()) {
+                try {
+                    Object body = Json.parse(r.body());
+                    uuid = Json.str(body, "id");
+                    if (Json.str(body, "name") != null) name = Json.str(body, "name");
+                } catch (RuntimeException e) {
+                    uuid = null;
+                }
+            }
+            if (uuid == null) return;   // not an account (or Mojang is down): nothing to send
+            // GET /add takes the key like every other call here (POST /add wants it in a header)
+            denickerApi.get("/add?nick=" + enc(nick) + "&username=" + enc(name) + "&uuid=" + uuid
+                    + "&source=" + enc("Prism (" + how + ")")).thenAccept(a -> {
+                if (a.ok()) ctx.log().info("Denicker: added " + nick + " as " + real);
+                else if (a.status() == 403) {
+                    cantSubmit = true;
+                    ctx.log().info("Denicker: your key can't add nicks, so none are sent");
+                } else if (a.status() != 429) {   // 429: someone sent it already
+                    ctx.log().info("Denicker: couldn't add " + nick + " (" + (a.error().isEmpty() ? "HTTP " + a.status() : a.error()) + ")");
+                }
+            });
+        });
     }
 
     /** A blocked name changed: the nick is that player (or someone you blocked changed name). */
@@ -230,14 +282,20 @@ public final class NicksPlugin implements Plugin {
         if (n == null || n.real != null || n.hunt.done || n.hunt.asking) return;
         if ("finals".equals(seen.kind) ? n.hunt.finals : n.hunt.beds) return;
         if (!aurora.enabled() || !aurora.hasKey()) return;
+        String key = seen.kind + " " + seen.number + " " + range.get();
+        Object[] cached = numberAnswers.get(key);
+        if (cached != null && System.currentTimeMillis() - (Long) cached[1] < KEEP_MISS) {
+            fromNumbers(n, seen, cached[0]);
+            return;
+        }
         n.hunt.asking = true;
         aurora.get("/api/v2/resources/lookup/" + seen.kind + "?value=" + seen.number + "&range=" + range.get() + "&max=" + Numbers.MAX)
-                .thenAccept(r -> ctx.scheduler().runOnClientThread(() -> fromAurora(n, seen, r)));
+                .thenAccept(r -> ctx.scheduler().runOnClientThread(() -> fromAurora(n, seen, key, r)));
     }
 
-    private void fromAurora(Nick n, Numbers.Seen seen, Reply r) {
+    private void fromAurora(Nick n, Numbers.Seen seen, String key, Reply r) {
         n.hunt.asking = false;
-        if (stopped || nicks.get(n.id) != n || n.real != null) return;
+        if (stopped) return;
         if (!r.ok()) {
             ctx.log().info("Aurora: " + (r.error().isEmpty() ? "HTTP " + r.status() : r.error()));
             return;
@@ -253,6 +311,12 @@ public final class NicksPlugin implements Plugin {
             ctx.log().info("Aurora refused: " + Json.str(body, "cause"));
             return;
         }
+        numberAnswers.put(key, new Object[] {body, System.currentTimeMillis()});
+        fromNumbers(n, seen, body);
+    }
+
+    private void fromNumbers(Nick n, Numbers.Seen seen, Object body) {
+        if (nicks.get(n.id) != n || n.real != null) return;
         String real = n.hunt.take(seen, body);
         if (real == null || real.isEmpty()) return;
         name(n, real, "numbers", n.hunt.several());

@@ -148,7 +148,7 @@ final class PluginManager {
     void showMessages(java.util.function.BooleanSupplier s) { showMessages = s; }
 
     private void message(String text) {
-        if (text.startsWith("§c") || showMessages.getAsBoolean()) game.chat("§d[Prism] " + text);
+        if (text.startsWith("§c") || showMessages.getAsBoolean()) game.chat(Prism.LINE + text);
         else log.info(text.replaceAll("§.", ""));
     }
 

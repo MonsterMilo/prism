@@ -85,7 +85,8 @@ final class TabService implements TabRenderer.Model {
     /** One plugin's columns. */
     final class Owned implements TabList {
         final String plugin;
-        final Map<UUID, String> labels = new ConcurrentHashMap<>(), colors = new ConcurrentHashMap<>();
+        final Map<UUID, String> labels = new ConcurrentHashMap<>();
+        final Map<UUID, Integer> colors = new ConcurrentHashMap<>();
         private volatile boolean closed;
 
         Owned(String plugin) { this.plugin = plugin; }
@@ -118,13 +119,12 @@ final class TabService implements TabRenderer.Model {
         }
 
         @Override
-        public void nameColor(UUID player, String code) {
+        public void rowColor(UUID player, int argb) {
             if (player == null) throw new IllegalArgumentException("player is null");
-            if (code != null && !code.matches("(\u00A7[0-9a-fk-or])+")) throw new IllegalArgumentException("a colour is \u00A7 codes, like \u00A7c");
             if (closed) return;
-            if (code == null) colors.remove(player);
+            if (argb == 0) colors.remove(player);
             else {
-                colors.put(player, code);
+                colors.put(player, argb);
                 if (!labellers.contains(this)) labellers.add(this);
             }
         }
@@ -167,12 +167,12 @@ final class TabService implements TabRenderer.Model {
     }
 
     @Override
-    public String nameColor(UUID player) {
+    public int rowColor(UUID player) {
         for (Owned o : labellers) {
-            String c = o.colors.get(player);
+            Integer c = o.colors.get(player);
             if (c != null) return c;
         }
-        return null;
+        return 0;
     }
 
     @Override
