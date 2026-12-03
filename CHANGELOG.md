@@ -5,6 +5,7 @@ Keep each line short and about what changes for players or plugin authors.
 
 ## 0.28.2
 - Nicks: each key sits above the settings that use it, with a gap before it
+- Blacklist Tags: disconnects count more (7 points per %, up to 140)
 
 ## 0.28.1
 - Blacklist Tags: the sniper score shades the player's row red instead of changing their name colour

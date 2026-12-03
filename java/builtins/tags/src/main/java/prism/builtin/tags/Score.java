@@ -41,7 +41,7 @@ final class Score {
         return signs + disconnects(Json.obj(player, "stats.Bedwars"));
     }
 
-    /** 5 points per % of final deaths that were disconnects, at most 100 (from 3 of them). */
+    /** 7 points per % of final deaths that were disconnects, at most 140 (from 3 of them). */
     static int disconnects(Map<String, Object> bw) {
         if (bw == null) return 0;
         double total = Json.num(bw, "final_deaths_bedwars", 0).doubleValue();
@@ -58,6 +58,6 @@ final class Score {
         if (!any) return 0;   // trimmed stats: can't tell
         double dc = total - caused;
         if (dc < 3) return 0;
-        return (int) Math.min(100, Math.round(5 * dc * 100 / total));
+        return (int) Math.min(140, Math.round(7 * dc * 100 / total));
     }
 }
