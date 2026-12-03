@@ -3,6 +3,10 @@ public class FontRenderer {
     public int FONT_HEIGHT = 9;
     public static int draws;
     public int drawStringWithShadow(String text, float x, float y, int color) {
+        if (GuiNewChat.drawing) {   // the chat box's lines: printed on their own while the chat tests ask
+            if (GuiNewChat.log) System.out.println("GAME CHATLINE " + text + " at " + (int) (x + net.minecraft.client.renderer.GlStateManager.tx));
+            return text.length() * 6;
+        }
         if (draws++ == 0) System.out.println("DRAW text '" + text + "' at " + (int) x + "," + (int) y);
         if (logAll) System.out.println("GAME TEXT " + text + " at " + (int) x + "," + (int) y);
         return text.length() * 6;

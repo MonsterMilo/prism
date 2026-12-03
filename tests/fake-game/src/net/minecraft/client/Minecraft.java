@@ -100,6 +100,10 @@ public class Minecraft {
     private net.minecraft.client.network.NetHandlerPlayClient netHandler;
     public net.minecraft.client.entity.EntityPlayerSP thePlayer;
     int mouseX = 200, mouseY = 120;
+    /** The mouse as LWJGL gives it (window pixels, y from the bottom), at GUI scale 2. */
+    public int mouseXRaw() { return mouseX * 2; }
+    public int mouseYRaw() { return (240 - mouseY) * 2; }
+    private static void displayChat() { theMinecraft.displayGuiScreen(new net.minecraft.client.gui.GuiChat()); }
     final net.minecraft.client.renderer.entity.Render render = new net.minecraft.client.renderer.entity.Render();
     private final net.minecraft.client.renderer.entity.RenderManager renderManager = new net.minecraft.client.renderer.entity.RenderManager(render);
     public net.minecraft.client.settings.GameSettings gameSettings = new net.minecraft.client.settings.GameSettings();
@@ -354,6 +358,7 @@ public class Minecraft {
 
     public void runTick() {
         ticks++;
+        if (ingameGUI != null) ingameGUI.updateTick();
         if (thePlayer != null) for (net.minecraft.potion.PotionEffect e : thePlayer.effects.values())   // effects run out
             if (--e.duration <= 0) thePlayer.effects.remove(e.getPotionID());
     }
@@ -446,6 +451,16 @@ public class Minecraft {
                     theMinecraft.theWorld.loadedEntityList.add(e);
                 }
             }
+            if (flag("openchat")) displayChat();   // the chat key: an empty chat box
+            String chatlog = readFlag("chatlog");   // "1" prints the chat box's lines, faces and hovers as drawn, "0" stops
+            if (chatlog != null) net.minecraft.client.gui.GuiNewChat.log = chatlog.trim().equals("1");
+            String hotbarlog = readFlag("hotbarlog");   // "1" prints where the hotbar's selection box lands, "0" stops
+            if (hotbarlog != null) net.minecraft.client.gui.Gui.logHotbar = hotbarlog.trim().equals("1");
+            String slot = readFlag("slot");   // the held hotbar slot (0-8)
+            if (slot != null && theMinecraft.thePlayer != null) theMinecraft.thePlayer.inventory.currentItem = Integer.parseInt(slot.trim());
+            if (flag("hitboxes") && theMinecraft.theWorld != null)   // F3+B for one frame: each other player's hitbox
+                for (Object e : theMinecraft.theWorld.playerEntities)
+                    if (e != theMinecraft.thePlayer) theMinecraft.renderManager.testHitbox((net.minecraft.entity.Entity) e);
             String side = readFlag("sidebar");   // a line added to the sidebar (its score is 2)
             if (side != null && theMinecraft.theWorld != null) theMinecraft.theWorld.getScoreboard().scores.put(side.trim(), 2);
             if (flag("tab") && theMinecraft.theWorld != null) {   // the tab key held for one frame

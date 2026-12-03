@@ -180,3 +180,30 @@ F net/minecraft/inventory/Slot inventory
 M net/minecraft/inventory/Slot getStack
 C net/minecraft/world/IWorldNameable
 M net/minecraft/world/IWorldNameable getDisplayName
+# the chat box (Visuals: chat tabs, search, faces)
+F net/minecraft/client/Minecraft ingameGUI
+C net/minecraft/client/gui/GuiIngame
+M net/minecraft/client/gui/GuiIngame getChatGUI
+F net/minecraft/client/gui/GuiIngame updateCounter
+C net/minecraft/client/gui/GuiNewChat
+F net/minecraft/client/gui/GuiNewChat drawnChatLines
+F net/minecraft/client/gui/GuiNewChat scrollPos
+M net/minecraft/client/gui/GuiNewChat refreshChat
+M net/minecraft/client/gui/GuiNewChat getChatOpen
+M net/minecraft/client/gui/GuiNewChat getLineCount
+M net/minecraft/client/gui/GuiNewChat getChatScale
+C net/minecraft/client/gui/ChatLine
+M net/minecraft/client/gui/ChatLine getChatComponent
+M net/minecraft/client/gui/ChatLine getUpdatedCounter
+F net/minecraft/client/settings/GameSettings chatOpacity
+C net/minecraft/client/gui/GuiChat
+F net/minecraft/client/gui/GuiChat inputField
+C net/minecraft/client/gui/GuiTextField
+M net/minecraft/client/gui/GuiTextField getText
+M net/minecraft/client/network/NetHandlerPlayClient getPlayerInfo (Ljava/lang/String;)Lnet/minecraft/client/network/NetworkPlayerInfo;
+C net/minecraft/client/gui/ScaledResolution
+M net/minecraft/client/gui/ScaledResolution getScaleFactor
+M net/minecraft/client/renderer/GlStateManager pushMatrix
+M net/minecraft/client/renderer/GlStateManager popMatrix
+M net/minecraft/client/renderer/GlStateManager translate (FFF)V
+M net/minecraft/client/renderer/GlStateManager scale (FFF)V

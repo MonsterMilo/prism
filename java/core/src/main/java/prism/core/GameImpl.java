@@ -57,6 +57,14 @@ final class GameImpl implements Game {
 
     void chatService(ChatService s) { this.chatService = s; }
 
+    private volatile prism.core.game.ChatBoxImpl chatBox;
+
+    void chatBox(prism.core.game.ChatBoxImpl box) { this.chatBox = box; }
+
+    @Override public prism.api.chat.ChatBox chatBox() { return chatBox; }
+
+    @Override public prism.api.Visuals visuals() { return chatBox; }
+
     @Override
     public void sendChat(String message) {
         ChatService s = chatService;

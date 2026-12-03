@@ -23,7 +23,7 @@ public final class Prism {
     /** How every line Prism puts in chat starts: a bold ✦ in Prism's colour. */
     public static final String LINE = "\u00A7d\u00A7l\u2726 \u00A7r";
 
-    public static final String VERSION = "0.32.1";
+    public static final String VERSION = "0.33.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -86,6 +86,9 @@ public final class Prism {
                 public boolean any() { return nametags.any(); }
             };
             MenuHooks menus = new MenuHooks(game, bus, mappings, minecraft.getClassLoader());
+            prism.core.game.ChatBoxImpl chatBox = new prism.core.game.ChatBoxImpl(mappings, minecraft.getClassLoader(),
+                    ClientThread::minecraft, ClientThread::run, CoreLog.forSource("chat"));
+            game.chatBox(chatBox);
             GameHooks.register(hooks, new GameHooks.Target() {
                 public <E> E post(E event) { return b.post(event); }
                 public int[] screenSize(float partialTicks) { return game.drawImpl().screenSize(); }
@@ -118,6 +121,24 @@ public final class Prism {
                 public void menuDrawn(Object screen) { menus.drawn(screen); }
 
                 public boolean menuClicked(Object[] args) { return menus.clicked(args); }
+
+                public prism.core.game.ChatBoxImpl chatBox() { return chatBox; }
+
+                public void chatScreenDrawn(int mouseX, int mouseY) {
+                    if (!b.hasListeners(prism.api.event.ChatScreenDrawEvent.class)) return;
+                    int[] size = game.drawImpl().screenSize();
+                    b.post(new prism.api.event.ChatScreenDrawEvent(mouseX, mouseY, size[0], size[1]));
+                }
+
+                public boolean chatScreenClicked(int x, int y, int button) {
+                    return b.hasListeners(prism.api.event.ChatScreenClickEvent.class)
+                            && b.post(new prism.api.event.ChatScreenClickEvent(x, y, button)).isCancelled();
+                }
+
+                public boolean chatScreenKey(char c, int key) {
+                    return b.hasListeners(prism.api.event.ChatScreenKeyEvent.class)
+                            && b.post(new prism.api.event.ChatScreenKeyEvent(c, key)).isCancelled();
+                }
             });
             log.info("hooks placed: " + hooks.install());
             conns.attachCurrent(ClientThread.minecraft());

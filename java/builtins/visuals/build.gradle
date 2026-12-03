@@ -1,0 +1,9 @@
+// Visuals: chat tabs, search, faces and cleaner; hotbar slide; team-colour hitboxes, built into Prism (only the public API, like any plugin).
+base { archivesName = 'builtin-visuals' }
+jar { archiveVersion = '' }
+dependencies { compileOnly project(':api') }
+// a built-in's version is Prism's
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('plugin.properties') { expand(version: project.version) }
+}

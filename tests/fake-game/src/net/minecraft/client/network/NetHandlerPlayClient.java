@@ -8,6 +8,11 @@ public class NetHandlerPlayClient {
     public NetworkManager getNetworkManager() { return manager; }
     public final java.util.Map<java.util.UUID, NetworkPlayerInfo> playerInfoMap = new java.util.LinkedHashMap<>();
     public java.util.Collection<NetworkPlayerInfo> getPlayerInfoMap() { return playerInfoMap.values(); }
+    public NetworkPlayerInfo getPlayerInfo(java.util.UUID id) { return playerInfoMap.get(id); }
+    public NetworkPlayerInfo getPlayerInfo(String name) {
+        for (NetworkPlayerInfo i : playerInfoMap.values()) if (i.getGameProfile().getName().equals(name)) return i;
+        return null;
+    }
 
     /** Like Minecraft's: called on the network thread first, which only re-queues it on the client thread. */
     public void handleChat(final S02PacketChat p) {
@@ -17,5 +22,6 @@ public class NetHandlerPlayClient {
             return;
         }
         System.out.println("GAME CHAT " + p.getType() + " " + p.getChatComponent().getFormattedText());
+        if (p.getType() != 2 && mc.ingameGUI != null) mc.ingameGUI.getChatGUI().serverLine(p.getChatComponent());
     }
 }

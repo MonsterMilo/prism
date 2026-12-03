@@ -31,6 +31,9 @@ final class Vanilla {
         m.put("field_78288_b", "a");
         m.put("func_146158_b", "d");
         m.put("func_146227_a", "a");
+        m.put("func_146230_a", "a");
+        m.put("func_146236_a", "a");
+        m.put("func_146237_a", "a");
         m.put("func_146239_a", "a");
         m.put("func_146273_a", "a");
         m.put("func_146274_d", "k");
@@ -51,10 +54,14 @@ final class Vanilla {
         m.put("func_175180_a", "a");
         m.put("func_175249_a", "a");
         m.put("func_175281_b", "b");
+        m.put("func_179091_B", "B");
         m.put("func_179097_i", "i");
         m.put("func_179126_j", "j");
+        m.put("func_180479_a", "a");
+        m.put("func_181563_a", "a");
         m.put("func_71165_d", "e");
         m.put("func_71407_l", "s");
+        m.put("func_73729_b", "b");
         m.put("func_73734_a", "a");
         m.put("func_73863_a", "a");
         m.put("func_73864_a", "a");
@@ -67,6 +74,7 @@ final class Vanilla {
         m.put("func_78328_b", "b");
         m.put("func_78474_d", "c");
         m.put("func_78476_b", "b");
+        m.put("func_85094_b", "b");
         return m;
     }
 
@@ -76,7 +84,9 @@ final class Vanilla {
         m.put("net.minecraft.client.audio.ISound", "bpj");
         m.put("net.minecraft.client.audio.PositionedSoundRecord", "bpf");
         m.put("net.minecraft.client.entity.EntityPlayerSP", "bew");
+        m.put("net.minecraft.client.gui.FontRenderer", "avn");
         m.put("net.minecraft.client.gui.Gui", "avp");
+        m.put("net.minecraft.client.gui.GuiChat", "awv");
         m.put("net.minecraft.client.gui.GuiIngame", "avo");
         m.put("net.minecraft.client.gui.GuiNewChat", "avt");
         m.put("net.minecraft.client.gui.GuiPlayerTabOverlay", "awh");
@@ -86,7 +96,9 @@ final class Vanilla {
         m.put("net.minecraft.client.network.NetHandlerPlayClient", "bcy");
         m.put("net.minecraft.client.renderer.EntityRenderer", "bfk");
         m.put("net.minecraft.client.renderer.GlStateManager", "bfl");
+        m.put("net.minecraft.client.renderer.RenderGlobal", "bfr");
         m.put("net.minecraft.client.renderer.entity.Render", "biv");
+        m.put("net.minecraft.client.renderer.entity.RenderManager", "biu");
         m.put("net.minecraft.client.settings.KeyBinding", "avb");
         m.put("net.minecraft.entity.Entity", "pk");
         m.put("net.minecraft.event.HoverEvent", "ew");
@@ -101,6 +113,7 @@ final class Vanilla {
         m.put("net.minecraft.network.play.server.S3FPacketCustomPayload", "gg");
         m.put("net.minecraft.scoreboard.ScoreObjective", "auk");
         m.put("net.minecraft.scoreboard.Scoreboard", "auo");
+        m.put("net.minecraft.util.AxisAlignedBB", "aug");
         m.put("net.minecraft.util.ChatComponentText", "fa");
         m.put("net.minecraft.util.ChatStyle", "ez");
         m.put("net.minecraft.util.IChatComponent", "eu");

@@ -46,4 +46,22 @@ public final class ChatReceiveEvent extends Cancellable {
 
     /** The replacement text, or null if not replaced. */
     public String replacement() { return replacement; }
+
+    private java.util.List<java.util.function.UnaryOperator<String>> edits;
+
+    /**
+     * Changes the text of each part of the message (given with its {@code §} colour codes), keeping
+     * the parts' click and hover actions, unlike {@link #replace(String)}. Return the text unchanged
+     * for parts that stay. Edits from several handlers run in turn.
+     */
+    public void edit(java.util.function.UnaryOperator<String> edit) {
+        if (edit == null) throw new IllegalArgumentException("edit");
+        if (edits == null) edits = new java.util.ArrayList<>();
+        edits.add(edit);
+    }
+
+    /** The edits asked for, in order (empty for none). */
+    public java.util.List<java.util.function.UnaryOperator<String>> edits() {
+        return edits == null ? java.util.Collections.emptyList() : java.util.Collections.unmodifiableList(edits);
+    }
 }
