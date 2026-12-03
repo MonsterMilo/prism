@@ -18,6 +18,7 @@ import prism.api.alert.Route;
 import prism.api.command.Command;
 import prism.api.command.CommandCall;
 import prism.api.command.CommandException;
+import prism.api.event.ChatReceiveEvent;
 import prism.api.event.LocationEvent;
 import prism.api.nicks.NickNamedEvent;
 import prism.api.game.Sidebar;
@@ -48,7 +49,7 @@ public final class TagsPlugin implements Plugin {
     private static final long TRICK_GAP = 12_000;
 
     private PluginContext ctx;
-    private Setting<Boolean> icons, above, score, verified;
+    private Setting<Boolean> icons, above, score, verified, dcStart;
     private Source urchin, aurora, tricklist, xadia, hypixel;
     private AlertKind tagged;
     private NametagLine tagLine;
@@ -60,6 +61,13 @@ public final class TagsPlugin implements Plugin {
     private final Map<String, Map<UUID, Long>> asked = new ConcurrentHashMap<>();
     /** The extra score from a player's Hypixel stats (new account, disconnects...), once known. */
     private final Map<UUID, Integer> statPoints = new ConcurrentHashMap<>();
+    /** Players' {final deaths, disconnects} from Hypixel, once known. */
+    private final Map<UUID, int[]> finals = new ConcurrentHashMap<>();
+    /** When this game started, until risky players' disconnects are told (0: nothing to tell). */
+    private long startAt;
+    /** The longest the game-start line waits for lookups. */
+    private static final long START_WAIT = 12_000;
+    private static final String START_LINE = "Protect your bed and destroy the enemy beds.";
     /** Players already alerted about in this game. */
     private final Set<UUID> told = ConcurrentHashMap.newKeySet();
     private final Set<UUID> labelled = new HashSet<>();
@@ -84,6 +92,7 @@ public final class TagsPlugin implements Plugin {
         above = gen.toggle("above", "Icons above names", true).describe("The same icons over their head");
         score = gen.toggle("score", "Sniper score", true).describe("Rows turn light red from 50, dark red from 150");
         verified = gen.toggle("verified", "Checked tags only", false).describe("Leaves out automatic and unconfirmed tags");
+        dcStart = gen.toggle("dcstart", "Disconnects at game start", true).describe("Risky players' disconnect share when a game starts");
         Section src = ctx.settings().section("sources", "Blacklists").describe("Urchin, Tricklist and Xadia need your key");
         src.source(urchin);
         src.source(aurora);
@@ -101,7 +110,13 @@ public final class TagsPlugin implements Plugin {
             named.put(e.nick(), e.account());
             realNames.put(e.account(), e.realName());
         });
+        ctx.events().on(ChatReceiveEvent.class, e -> {
+            if (e.type() != ChatReceiveEvent.Type.ACTION_BAR && e.message().trim().equals(START_LINE)) {
+                startAt = dcStart.get() && hypixel.hasKey() ? System.currentTimeMillis() : 0;
+            }
+        });
         ctx.events().on(LocationEvent.class, e -> {
+            startAt = 0;
             told.clear();
             named.clear();
             askParty();
@@ -151,7 +166,10 @@ public final class TagsPlugin implements Plugin {
                 hypixel.get("/v2/player?uuid=" + Tag.plain(id)).thenAccept(r -> ctx.scheduler().runOnClientThread(() -> {
                     if (!r.ok()) return;   // asked again in a while
                     try {
-                        statPoints.put(id, Score.fromStats(Json.at(Json.parse(r.body()), "player"), System.currentTimeMillis()));
+                        Object player = Json.at(Json.parse(r.body()), "player");
+                        statPoints.put(id, Score.fromStats(player, System.currentTimeMillis()));
+                        int[] f = Score.finals(player instanceof Map ? Json.obj(player, "stats.Bedwars") : null);
+                        if (f != null) finals.put(id, f);
                         put("hypixel", id, new ArrayList<>());
                     } catch (RuntimeException ex) {
                         ctx.log().warn("bad reply from Hypixel: " + ex.getMessage());
@@ -160,6 +178,42 @@ public final class TagsPlugin implements Plugin {
             }
         }
         show(players);
+        if (startAt > 0 && (now - startAt > START_WAIT || looked(players))) {
+            startAt = 0;
+            tellDisconnects(players);
+        }
+    }
+
+    /** Every player looked up by Hypixel and each blacklist in use. */
+    private boolean looked(List<UUID> players) {
+        if (players.isEmpty()) return false;
+        for (String s : new String[] {"hypixel", "urchin", "aurora", "tricklist", "xadia"}) {
+            if (!s.equals("hypixel") && !usable(s.equals("urchin") ? urchin : s.equals("aurora") ? aurora : s.equals("tricklist") ? tricklist : xadia)) continue;
+            Map<UUID, List<Tag>> m = found.get(s);
+            for (UUID id : players) if (m == null || !m.containsKey(id)) return false;
+        }
+        return true;
+    }
+
+    /** At the start of a game: the share of final deaths that are disconnects, for each risky player. */
+    private void tellDisconnects(List<UUID> players) {
+        List<String> parts = new ArrayList<>(), hover = new ArrayList<>();
+        for (UUID account : players) {
+            if (Score.points(tagsOf(account)) + statPoints.getOrDefault(account, 0) < RED) continue;
+            String name = nameOf(account);
+            if (name == null) continue;
+            int[] f = finals.get(account);
+            if (f == null || f[0] == 0) {
+                parts.add("§f" + name + " §8?");
+                hover.add("§f" + name + " §7- no disconnect data");
+                continue;
+            }
+            int pct = (int) Math.round(f[1] * 100.0 / f[0]), pts = Score.disconnects(f);
+            parts.add("§f" + name + " " + (pts > 0 ? "§c" : "§7") + pct + "%" + (pts > 0 ? " §8(+" + pts + ")" : ""));
+            hover.add("§f" + name + " §7- §f" + f[1] + "§7 of §f" + f[0] + "§7 final deaths are disconnects" + (pts > 0 ? " §8(+" + pts + " score)" : ""));
+        }
+        if (parts.isEmpty()) return;
+        ctx.game().chat("§d§l\u2726 §r§7Disconnects: " + String.join("§7, ", parts), String.join("\n", hover));
     }
 
     private boolean usable(Source s) { return s.enabled() && s.hasKey(); }

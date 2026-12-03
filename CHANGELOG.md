@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.34.1
+- Blacklist Tags: "Disconnects at game start" shows each risky player's share of final deaths that were disconnects when a game starts (numbers on hover)
+
 ## 0.34.0
 - First-run setup in the app: add your keys (Hypixel, Urchin, Aurora), then pick which built-ins stay on; plugins to add show up here once there are some
 - Skip it anytime; Prism > Run setup brings it back
