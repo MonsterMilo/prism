@@ -21,7 +21,6 @@ import prism.api.event.LocationEvent;
 import prism.api.event.TickEvent;
 import prism.api.game.Player;
 import prism.api.game.TabEntry;
-import prism.api.game.Team;
 import prism.api.hypixel.Location;
 import prism.api.settings.Section;
 import prism.api.settings.Setting;
@@ -32,9 +31,7 @@ import prism.api.settings.Setting;
  * <p>How parties are told apart (from Party Counter's recorded lobbies): a party's join lines come
  * a few ms apart, separate parties 50 ms or more. Pregame names are scrambled and every pregame
  * UUID is a random version 2, so nobody can be named there. A nick's join line has a different
- * scrambled name than its tab entry, which a real player's never has. When the game starts, the
- * server sends every player again with their real name on the same entity id, which is how the
- * start summary names each party.
+ * scrambled name than its tab entry, which a real player's never has.
  *
  * <p>Your own party is read from Hypixel's Mod API and its party messages; no command is sent for
  * it. Everything here runs on the client thread.
@@ -42,8 +39,8 @@ import prism.api.settings.Setting;
 public final class LobbyPlugin implements Plugin {
     static final String LINE = "§d§l✦ §r";
     private static final String[] WINDOWS = {"50 ms", "75 ms", "100 ms", "150 ms", "200 ms", "300 ms"};
-    private static final String[] PARTY_SIZES = {"Off", "2+", "3+", "4+"};
-    private static final String[] COUNTS = {"Off", "1+", "2+", "3+", "4+"};
+    private static final String[] PARTY_SIZES = {"2+", "3+", "4+"};
+    private static final String[] COUNTS = {"1+", "2+", "3+", "4+"};
     private static final String[] COMMANDS = {"/l", "/limbo"};
 
     /** A party's quit lines can be ~150 ms apart. */
@@ -61,7 +58,7 @@ public final class LobbyPlugin implements Plugin {
     private static final int SPLIT_DODGES = 2;
     /** A world change within this long of the last dodge continues the row. */
     private static final long ROW = 15 * 60_000L;
-    private static final long SUMMARY_DELAY = 1500, REAL_NAMES = 5000, TAB_GONE = 1000;
+    private static final long TAB_GONE = 1000;
 
     private static final Pattern JOIN = Pattern.compile("^(\\S{1,40}) has joined \\((\\d+)/(\\d+)\\)!$");
     private static final Pattern QUIT = Pattern.compile("^(\\S{1,40}) has quit!$");
@@ -86,10 +83,9 @@ public final class LobbyPlugin implements Plugin {
             Pattern.compile("^You have been kicked from the party.*"), Pattern.compile(".*disbanded the party!?$"),
             Pattern.compile("^The party was disbanded.*")};
     private static final Pattern PARTY_WITH = Pattern.compile("^You'll be partying with: (.+)$");
-    private static final Pattern BEDWARS_TEAM = Pattern.compile("^(red|blue|green|yellow|aqua|white|pink|gray|grey)\\d*$", Pattern.CASE_INSENSITIVE);
 
     private PluginContext ctx;
-    private Setting<Boolean> joins, leaves, nickAlerts, summary, dodgeOn, split, pcDodges, pcCount;
+    private Setting<Boolean> joins, leaves, nickAlerts, dodgeOn, partyOn, nickOn, openOn, split, pcDodges, pcCount;
     private Setting<String> window, partyDodge, nickDodge, openDodge, command;
 
     // your party (lower-case names, without you), from the Mod API and party messages
@@ -107,7 +103,7 @@ public final class LobbyPlugin implements Plugin {
     // this lobby
     private int lobbyId;
     private boolean pregame, started, dodged, openDodged, mineWaiting;
-    private long startAt, startedAt;
+    private long startAt;
     private int count, max, before;
     private final List<String> joinBurst = new ArrayList<>(), quitBurst = new ArrayList<>();
     private final List<List<String>> laterBursts = new ArrayList<>();
@@ -121,10 +117,8 @@ public final class LobbyPlugin implements Plugin {
     private final Map<String, Integer> entities = new HashMap<>(); // lower pregame name -> entity id
     private final List<Spawn> spawns = new ArrayList<>();
     private final Set<Integer> spawnIds = new HashSet<>();
-    private final Map<Integer, String> realNames = new HashMap<>(); // entity id -> real name, after the start
     private final Set<String> nickJoins = new HashSet<>(), partyNicks = new HashSet<>();
     private final Set<String> realTab = new HashSet<>();           // your party's real names in tab
-    private String lastGame;
 
     static final class Join { final String name; final long at; Join(String n, long a) { name = n; at = a; } }
     static final class Seen { final String name; final long at; Seen(String n, long a) { name = n; at = a; } }
@@ -142,14 +136,16 @@ public final class LobbyPlugin implements Plugin {
         joins = p.toggle("joins", "Party joins", true).describe("Says when a party joins, and how big it is");
         leaves = p.toggle("leaves", "Party leaves", true).describe("Says when a party leaves");
         nickAlerts = p.toggle("nicks", "Nick joins", true).describe("Says when a nick joins");
-        summary = p.toggle("summary", "Game start summary", false).describe("Names every party and its team when the game starts");
         window = p.choice("window", "Party window", "100 ms", WINDOWS).describe("Join lines this close together count as one party");
 
         Section d = ctx.settings().section("dodge", "Auto dodge").describe("Never in the last 2 seconds before the start");
         dodgeOn = d.toggle("on", "Auto dodge", true).describe("Turns every dodge below on or off");
-        partyDodge = d.choice("parties", "Parties", "Off", PARTY_SIZES).describe("Dodges when a party this big joins");
-        nickDodge = d.choice("nicks", "Nicks", "Off", COUNTS).describe("Dodges when the lobby has this many nicks");
-        openDodge = d.choice("open", "Open queue", "Off", COUNTS).describe("Dodges when this many were in the lobby before you");
+        partyOn = d.toggle("parties", "Parties", false).describe("Dodges when a party joins");
+        partyDodge = d.choice("partysize", "Party size", "3+", PARTY_SIZES).describe("How big a party it dodges");
+        nickOn = d.toggle("nicks", "Nicks", false).describe("Dodges when nicks are in the lobby");
+        nickDodge = d.choice("nickcount", "Nick count", "1+", COUNTS).describe("How many nicks it dodges");
+        openOn = d.toggle("open", "Open queue", false).describe("Dodges when players were in the lobby before you");
+        openDodge = d.choice("opencount", "Open queue size", "2+", COUNTS).describe("How many players it dodges");
         split = d.toggle("split", "Party split", false).describe("Dodges when your party doesn't all make it in");
         command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge");
 
@@ -161,7 +157,7 @@ public final class LobbyPlugin implements Plugin {
         ctx.events().on(LocationEvent.class, e -> onLocation(e.location()));
         ctx.events().on(TickEvent.class, e -> scan());
         ctx.commands().register(Command.builder("parties")
-                .description("Shows the parties in this lobby, or your last game")
+                .description("Shows the parties in this lobby")
                 .executes(call -> showList())
                 .build());
         Location here = ctx.hypixel().location();
@@ -216,12 +212,11 @@ public final class LobbyPlugin implements Plugin {
         entities.clear();
         spawns.clear();
         spawnIds.clear();
-        realNames.clear();
         nickJoins.clear();
         partyNicks.clear();
         realTab.clear();
         pregame = started = dodged = openDodged = false;
-        startAt = startedAt = 0;
+        startAt = 0;
         count = max = before = 0;
         asked = answered = askDone = false;
     }
@@ -255,14 +250,10 @@ public final class LobbyPlugin implements Plugin {
         for (Player pl : ctx.game().world().players()) {
             if (pl.name() == null) continue;
             int id = pl.entityId();
-            if (!started) {
-                if (spawnIds.add(id)) {
-                    String lower = pl.name().toLowerCase(Locale.ROOT);
-                    entities.put(lower, id);
-                    spawns.add(new Spawn(id, lower, now));
-                }
-            } else if (now - startedAt < REAL_NAMES && !realNames.containsKey(id) && pl.uuid() != null && pl.uuid().version() != 2) {
-                realNames.put(id, pl.name());
+            if (!started && spawnIds.add(id)) {
+                String lower = pl.name().toLowerCase(Locale.ROOT);
+                entities.put(lower, id);
+                spawns.add(new Spawn(id, lower, now));
             }
         }
     }
@@ -690,9 +681,13 @@ public final class LobbyPlugin implements Plugin {
 
     /** "dodge", "late" (too close to the start) or null. */
     private String partyDodgeCheck(int size) {
-        int min = min(partyDodge.get());
+        int min = partyOn.get() ? min(partyDodge.get()) : 0;
         if (dodged || started || !dodgeOn() || min == 0 || Math.min(size, 4) < min) return null;
         return timeLeft() < CUTOFF ? "late" : "dodge";
+    }
+
+    private int openMin() {
+        return openOn.get() ? min(openDodge.get()) : 0;
     }
 
     private int lobbyNicks() {
@@ -702,23 +697,23 @@ public final class LobbyPlugin implements Plugin {
     }
 
     private String nickDodgeCheck() {
-        int min = min(nickDodge.get());
+        int min = nickOn.get() ? min(nickDodge.get()) : 0;
         if (dodged || started || !dodgeOn() || min == 0 || lobbyNicks() < min) return null;
         return timeLeft() < CUTOFF ? "late" : "dodge";
     }
 
     /** At your own join line: the lobby is already open past the setting even if all the others were your party. */
     private void openQueueEarly() {
-        if (dodged || started || !groups.isEmpty() || !dodgeOn() || min(openDodge.get()) == 0) return;
+        if (dodged || started || !groups.isEmpty() || !dodgeOn() || openMin() == 0) return;
         boolean known = askDone || partyCount >= 0;
         int mates = Math.max(0, (known ? partySize() : Math.max(partySize(), teamSize())) - 1);
         int strangers = count - 1 - mates;
-        if (strangers >= min(openDodge.get())) openQueueCheck(strangers, mates > 0);
+        if (strangers >= openMin()) openQueueCheck(strangers, mates > 0);
     }
 
     /** You joined a lobby that already had this many players (not counting your party). */
     private void openQueueCheck(int waiting, boolean atLeast) {
-        int min = min(openDodge.get());
+        int min = openMin();
         if (dodged || started || waiting < 1 || !dodgeOn() || min == 0 || waiting < min) return;
         String what = "§b" + waiting + (atLeast ? "+" : "") + " §ealready in the lobby " + countText();
         if (timeLeft() < CUTOFF) {
@@ -807,16 +802,7 @@ public final class LobbyPlugin implements Plugin {
         flushJoins();
         flushQuits();
         started = true;
-        startedAt = System.currentTimeMillis();
         sayDodgeRow();
-        int lobby = lobbyId;
-        ctx.scheduler().later(SUMMARY_DELAY, () -> {
-            if (lobby != lobbyId) return;
-            scan();
-            lastGame = summaryText();
-            // Solos and doubles: a party is the whole team, so there's nothing to say.
-            if (summary.get() && teamSize() > 2 && lastGame != null) for (String line : lastGame.split("\n")) say(line);
-        });
     }
 
     /** "Found a game after 3 dodges (2m 14s)" in party chat. */
@@ -851,48 +837,6 @@ public final class LobbyPlugin implements Plugin {
         return paired;
     }
 
-    /** A pregame name's real name, once the game has started (or null). */
-    private String realName(String name) {
-        if (name.equalsIgnoreCase(myName())) return myName();
-        Integer id = entities.get(name.toLowerCase(Locale.ROOT));
-        if (id == null) id = pairedByTime().get(name);
-        return id == null ? null : realNames.get(id);
-    }
-
-    /** A player's Bed Wars team colour code, or 0. */
-    private char teamOf(String real) {
-        if (real == null || ctx.game().world() == null) return 0;
-        Player p = ctx.game().world().player(real);
-        Team t = p != null ? p.team() : null;
-        if (t == null) return 0;
-        return BEDWARS_TEAM.matcher(t.name() == null ? "" : t.name()).matches() || t.color() != 0 ? t.color() : 0;
-    }
-
-    /** The summary: each party with its players' real names, coloured by team. */
-    String summaryText() {
-        List<String> lines = new ArrayList<>();
-        int parties = 0;
-        for (Group g : groups) {
-            if (g.you || g.names.size() < 2) continue;
-            parties++;
-            StringBuilder people = new StringBuilder();
-            Set<Character> teams = new HashSet<>();
-            for (String n : g.names) {
-                String real = realName(n);
-                char team = teamOf(real);
-                if (team != 0) teams.add(team);
-                if (people.length() > 0) people.append("§8, ");
-                people.append(real == null ? "§8(hidden)" : "§" + (team != 0 ? team : '7') + real);
-                if (nickJoins.contains(n.toLowerCase(Locale.ROOT))) people.append(" §c(nick)");
-            }
-            String verdict = teams.size() > 1 ? " §8(split over " + teams.size() + " teams, likely not a party)" : "";
-            lines.add("§eParty of §b" + g.names.size() + "§7: " + people + verdict);
-        }
-        if (parties == 0) lines.add(0, "§eNo parties joined" + (before > 0 ? " §7(" + before + " were here before you)" : ""));
-        else if (before > 0) lines.add("§8" + before + " were in the lobby before you, so their parties are unknown");
-        return String.join("\n", lines);
-    }
-
     private void showList() {
         if (pregame && !started && !groups.isEmpty()) {
             List<String> sizes = new ArrayList<>();
@@ -905,12 +849,7 @@ public final class LobbyPlugin implements Plugin {
                     + " §7(" + String.join(", ", sizes) + ")" + (you > 1 ? " §7+ your party of " + you : "") + " " + countText());
             return;
         }
-        if (lastGame == null) {
-            say("§7No lobby seen yet");
-            return;
-        }
-        for (String line : lastGame.split("\n")) say(line);
-        say("§8(last game)");
+        say("§7Not in a Bed Wars lobby");
     }
 
     private void say(String text) {

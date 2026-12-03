@@ -5,8 +5,8 @@ Keep each line short and about what changes for players or plugin authors.
 
 ## 0.29.0
 - New built-in category, Lobby: says when a party joins or leaves your Bed Wars lobby and how big it is, and when a nick joins
-- Auto Dodge (off until you pick a trigger): parties of 2+, 3+ or 4+, nicks in the lobby, an open queue, or your party getting split; /l or /limbo, retries through Hypixel's cooldown, never in the last 2 seconds
-- Game start summary (off by default): each party with real names and team colours; /parties shows it again
+- Auto Dodge, each trigger with its own switch (all off by default): parties (2+, 3+ or 4+), nicks in the lobby, an open queue, or your party getting split; /l or /limbo, retries through Hypixel's cooldown, never in the last 2 seconds
+- /parties shows the parties in your lobby
 - Party chat notices for dodges and "Found a game after 3 dodges" (off by default)
 
 ## 0.28.3
