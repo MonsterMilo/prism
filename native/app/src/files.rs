@@ -582,7 +582,6 @@ pub struct SourceState {
     pub has_key: bool,
     pub enabled: bool,
     pub can_test: bool,
-    pub users: Vec<String>,
     /// last test: Some(true) works, Some(false) failed, None not tested
     pub ok: Option<bool>,
     pub status: String,
@@ -617,11 +616,6 @@ pub fn sources(home: &Path) -> Option<Vec<SourceState>> {
                 has_key: b(v, "hasKey"),
                 enabled: v.get("enabled").and_then(Value::as_bool).unwrap_or(true),
                 can_test: b(v, "canTest"),
-                users: v
-                    .get("users")
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-                    .unwrap_or_default(),
                 ok: v.get("ok").and_then(Value::as_bool),
                 status: s(v, "status"),
             })

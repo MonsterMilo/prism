@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.30.1
+- Sources and keys: shorter cards, with Hypixel and Mojang at the top
+
 ## 0.30.0
 - New built-in category, Anticheat: flags cheaters in your Bed Wars games and in /replay, with the reason when you hover the line
 - 16 checks, each with its own switch: Eagle, Scaffold, FastMine, Auto Tool, No Break Delay, Timer, Stasis, KB Displace, Kill Aura, Anti Fireball, AutoBlock, Auto Block-Hit, Auto Defend, Auto Clutch, Auto Block-In, Jump Reset

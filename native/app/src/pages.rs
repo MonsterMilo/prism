@@ -1749,12 +1749,9 @@ fn source_body(
             }
         });
     });
-    let mut line = vec![src.what.clone(), src.host.clone()];
-    if !src.users.is_empty() {
-        line.push(format!("Used by {}", src.users.join(", ")));
+    if !src.what.is_empty() {
+        ui.label(RichText::new(&src.what).size(12.5).color(t.muted));
     }
-    line.retain(|l| !l.is_empty());
-    ui.label(RichText::new(line.join("  ·  ")).size(12.5).color(t.muted));
     if !src.needs_key {
         return;
     }
@@ -1762,7 +1759,7 @@ fn source_body(
     ui.horizontal(|ui| {
         let buf = key_edits.entry(src.id.clone()).or_default();
         let hint = if src.has_key {
-            "Key saved · paste a new one to replace it"
+            "Key saved"
         } else {
             "Paste your key"
         };
