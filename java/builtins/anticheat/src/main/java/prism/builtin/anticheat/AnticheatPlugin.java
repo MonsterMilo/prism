@@ -16,6 +16,7 @@ import prism.api.Plugin;
 import prism.api.PluginContext;
 import prism.api.alert.AlertKind;
 import prism.api.alert.Route;
+import prism.api.chat.Style;
 import prism.api.command.Command;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.LocationEvent;
@@ -254,13 +255,14 @@ public final class AnticheatPlugin implements Plugin {
         if (!repeatOk((p.uuid != null ? p.uuid : name) + "|" + check, t)) return;
 
         Adapter.Team team = ac.teamOf(name);
-        String shown = (team != null ? team.prefix : "") + name + (team != null ? team.suffix : "");
+        String code = team != null ? Adapter.colour(team.prefix) : null;
+        String shown = code != null ? "§" + code + name : ctx.game().name(name);   // their team colour
         String v = Js.num(vl);
         String at = replay && clock != null ? clock.label() : null;
         String why = reason == null || reason.isEmpty() ? "" : "\n§7" + Character.toUpperCase(reason.charAt(0)) + reason.substring(1);
-        String hover = "§f" + name + " §7- §5" + c.label + " §8(VL " + v + ")" + why + "\n\n"
+        String hover = "§d" + c.label + "\n" + Style.HOVER_RULE + "\n" + shown + "§7: §eVL " + v + why + "\n\n"
                 + (at != null ? "§8Seen at " + at + " in this replay.\n" : "") + "§8" + c.about;
-        String line = "§5§l✦ §r" + (at != null ? "§8[Replay " + at + "] " : "") + shown + " §7flagged §5" + c.label + " §8(VL " + v + ")";
+        String line = Style.TAG + (at != null ? "§8[Replay " + at + "] " : "") + shown + " §7flagged §d" + c.label + Style.source("VL " + v);
 
         String partyLine = null;
         if (!replay) {
@@ -296,14 +298,16 @@ public final class AnticheatPlugin implements Plugin {
 
     private void check(String name) {
         List<String[]> rows = new ArrayList<>();
-        String shown;
+        String shown, code;
         synchronized (lock) {
             Engine.Player p = ac.find(name);
             if (p == null) {
-                ctx.game().chat("§5§l✦ §r§7Nothing seen from §f" + name + " §7yet §8(not in this game, or not near you)");
+                ctx.game().say("Nothing seen from " + ctx.game().name(name) + " §7yet §8(not in this game, or not near you)");
                 return;
             }
             shown = ac.nameOf(p);
+            Adapter.Team team = ac.teamOf(shown);
+            code = team != null ? Adapter.colour(team.prefix) : null;
             List<Checks.Check> flagged = new ArrayList<>(), clean = new ArrayList<>(), off = new ArrayList<>();
             for (Checks.Check c : Checks.ALL.values()) {
                 if (!Boolean.TRUE.equals(on.get(c.id).get())) off.add(c);
@@ -316,17 +320,16 @@ public final class AnticheatPlugin implements Plugin {
             });
             for (Checks.Check c : flagged) {
                 String vl = Js.num(Js.round(p.vl(c.id) * 10) / 10);
-                String text = "§7" + c.label + ": " + (alerted(p, c) ? "§cflagged §8(VL " + vl + ")" : "§eVL " + vl + "§8/" + Js.num(c.limit));
+                String text = c.label + Style.DASH + (alerted(p, c) ? "§cflagged" + Style.source("VL " + vl) : "§eVL " + vl + "§8/" + Js.num(c.limit));
                 String why = p.why.get(c.id);
-                rows.add(new String[] {text, "§f" + c.label + "\n" + (why != null ? "§7Last time: §f" + why : "§7" + c.about)});
+                rows.add(new String[] {text, "§d" + c.label + "\n" + Style.HOVER_RULE + "\n" + (why != null ? "§7Last time: §f" + why : "§7" + c.about)});
             }
-            if (!clean.isEmpty()) rows.add(new String[] {"§7Nothing on: §a" + labels(clean, "§8, §a"), null});
-            if (!off.isEmpty()) rows.add(new String[] {"§8Off: " + labels(off, ", "), null});
+            if (!clean.isEmpty()) rows.add(new String[] {"Nothing on" + Style.DASH + "§a" + labels(clean, "§7, §a"), null});
+            if (!off.isEmpty()) rows.add(new String[] {"Off" + Style.DASH + "§8" + labels(off, ", "), null});
         }
-        ctx.game().chat("§5§l✦ §r§7Cheat checks on §f" + shown);
-        for (int i = 0; i < rows.size(); i++) {
-            ctx.game().chat(" §5" + (i == rows.size() - 1 ? "┗" : "┣") + " " + rows.get(i)[0], rows.get(i)[1]);
-        }
+        ctx.game().say("Cheat checks" + Style.SEP + (code != null ? "§" + code + shown : ctx.game().name(shown)));
+        ctx.game().say(Style.RULE);
+        for (int i = 0; i < rows.size(); i++) ctx.game().say(Style.row(rows.get(i)[0], i == rows.size() - 1), rows.get(i)[1]);
     }
 
     private static boolean alerted(Engine.Player p, Checks.Check c) {

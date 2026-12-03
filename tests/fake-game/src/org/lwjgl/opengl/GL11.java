@@ -10,11 +10,21 @@ public final class GL11 {
     public static void glGetInteger(int pname, IntBuffer params) {
         params.put(0, 0).put(1, 0).put(2, 854).put(3, 480);
     }
-    public static void glBegin(int mode) { draws++; }
-    public static void glEnd() {}
+    public static void glBegin(int mode) { draws++; vertices = new StringBuilder(); }
+    public static void glEnd() {   // the chat tests read the [Prism] tag's gradient: each corner's x and colour
+        if (net.minecraft.client.gui.GuiNewChat.log && net.minecraft.client.gui.GuiNewChat.drawing && vertices.length() > 0) {
+            System.out.println("GAME GLYPHS at " + (int) net.minecraft.client.renderer.GlStateManager.tx + vertices);
+        }
+        vertices = new StringBuilder();
+    }
+    private static StringBuilder vertices = new StringBuilder();
+    private static String color = "";
     public static void glVertex2f(float x, float y) {}
+    public static void glVertex3f(float x, float y, float z) { vertices.append(' ').append(Math.round(x * 100) / 100f).append('=').append(color); }
     public static void glTexCoord2f(float s, float t) {}
-    public static void glColor4f(float r, float g, float b, float a) {}
+    public static void glColor4f(float r, float g, float b, float a) {
+        color = String.format("%02x%02x%02x", Math.round(r * 255), Math.round(g * 255), Math.round(b * 255));
+    }
     public static void glEnable(int cap) {}
     public static void glDisable(int cap) {}
     public static void glBlendFunc(int s, int d) {}

@@ -145,9 +145,9 @@ public final class HelpersPlugin implements Plugin {
             String[] about = team.chat(line, now);
             if (about == null) continue;
             switch (about[1]) {
-                case "final": teamBig.alert().player(about[0]).text("§fgot a §cfinal kill").send(); break;
-                case "bed": teamBig.alert().player(about[0]).text("§fbroke a §cbed").send(); break;
-                default: teamKills.alert().player(about[0]).text("§fgot a kill").send(); break;
+                case "final": teamBig.alert().player(about[0]).text("got a §cfinal kill").send(); break;
+                case "bed": teamBig.alert().player(about[0]).text("broke a §cbed").send(); break;
+                default: teamKills.alert().player(about[0]).text("got a kill").send(); break;
             }
         }
     }
@@ -186,7 +186,7 @@ public final class HelpersPlugin implements Plugin {
         List<String> parts = new ArrayList<>();
         if (trapsOn.get()) add(parts, "§aTraps", base.traps());
         if (upgradesOn.get()) add(parts, null, base.upgrades());
-        if (effectsOn.get()) add(parts, null, effects.line(me, now, name -> effectEnds.alert().text("§f" + name + " §eruns out in "
+        if (effectsOn.get()) add(parts, null, effects.line(me, now, name -> effectEnds.alert().text("§f" + name + " §7runs out in §e"
                 + Effects.WARN_S + "s").send()));
         if (teamOn.get()) add(parts, null, team.line(now));
         strip = parts.isEmpty() ? null : String.join(" §8| ", parts);

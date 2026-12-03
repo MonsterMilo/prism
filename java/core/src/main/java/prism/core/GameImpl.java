@@ -53,6 +53,55 @@ final class GameImpl implements Game {
         return data;
     }
 
+    // ------------------------------------------------------------------ name colours
+
+    /** Lower-case name -> the colour code the game shows it in, read from the tab list. */
+    private volatile java.util.Map<String, Character> colours = java.util.Collections.emptyMap();
+    private volatile long coloursAt;
+
+    @Override
+    public String name(String player) {
+        if (player == null || player.isEmpty()) return "";
+        if (ClientThread.isClientThread()) readColours();
+        Character c = colours.get(player.toLowerCase(java.util.Locale.ROOT));
+        return "\u00a7" + (c == null ? 'f' : c) + player;
+    }
+
+    /** Reads everyone's colour, at most once a second. Runs on the client thread (each tick, and from name()). */
+    void readColours() {
+        long now = System.currentTimeMillis();
+        if (now - coloursAt < 1000) return;
+        coloursAt = now;
+        try {
+            java.util.Map<String, Character> fresh = new java.util.HashMap<>();
+            for (prism.api.game.TabEntry e : data.tabList()) {
+                if (e.name() == null) continue;
+                char c = e.team() == null ? 0 : e.team().color();
+                if (!colour(c)) c = colourBefore(e.displayName(), e.name());
+                if (colour(c)) fresh.put(e.name().toLowerCase(java.util.Locale.ROOT), c);
+            }
+            colours = fresh;
+        } catch (RuntimeException ignored) {   // no world yet, or this client hides the tab list: white names
+        }
+    }
+
+    private static boolean colour(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }
+
+    /** The last colour code before {@code name} in the tab list's text for them (0: none). */
+    static char colourBefore(String display, String name) {
+        if (display == null) return 0;
+        int at = display.indexOf(name);
+        if (at < 0) return 0;
+        char last = 0;
+        for (int i = 0; i + 1 < at; i++) {
+            if (display.charAt(i) != '\u00a7') continue;
+            char c = Character.toLowerCase(display.charAt(i + 1));
+            if (colour(c)) last = c;
+            else if (c == 'r') last = 0;
+        }
+        return last;
+    }
+
     @Override public Draw draw() { return draw; }
 
     void chatService(ChatService s) { this.chatService = s; }

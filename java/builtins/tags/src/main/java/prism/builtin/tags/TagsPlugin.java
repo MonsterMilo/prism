@@ -15,6 +15,7 @@ import prism.api.Plugin;
 import prism.api.PluginContext;
 import prism.api.alert.AlertKind;
 import prism.api.alert.Route;
+import prism.api.chat.Style;
 import prism.api.command.Command;
 import prism.api.command.CommandCall;
 import prism.api.command.CommandException;
@@ -205,19 +206,20 @@ public final class TagsPlugin implements Plugin {
             boolean risky = Score.points(tagsOf(account)) + statPoints.getOrDefault(account, 0) >= RED;
             boolean leaves = f != null && f[0] >= 20 && f[1] * 100.0 / f[0] >= DC_SHOWN;
             if (!risky && !leaves) continue;
-            String name = nameOf(account);
+            String name = shown(account);
             if (name == null) continue;
             if (f == null || f[0] == 0) {
-                parts.add("§f" + name + " §8?");
-                hover.add("§f" + name + " §7- no disconnect data");
+                parts.add(name + " §8?");
+                hover.add(name + "§7: no disconnect data");
                 continue;
             }
             int pct = (int) Math.round(f[1] * 100.0 / f[0]), pts = Score.disconnects(f);
-            parts.add("§f" + name + " " + (pts > 0 ? "§c" : "§7") + pct + "%" + (pts > 0 ? " §8(+" + pts + ")" : ""));
-            hover.add("§f" + name + " §7- §f" + f[1] + "§7 of §f" + f[0] + "§7 final deaths are disconnects" + (pts > 0 ? " §8(+" + pts + " score)" : ""));
+            parts.add(name + " §e" + pct + "%" + (pts > 0 ? " §8(+" + pts + ")" : ""));
+            hover.add(name + "§7: §e" + f[1] + " §7of §f" + f[0] + " §7final deaths" + (pts > 0 ? " §8(+" + pts + " score)" : ""));
         }
         if (parts.isEmpty()) return;
-        ctx.game().chat("§d§l\u2726 §r§7Disconnects: " + String.join("§7, ", parts), String.join("\n", hover));
+        hover.add(0, "§dDisconnects\n" + Style.HOVER_RULE);
+        ctx.game().say("Disconnects" + Style.SEP + String.join("§7, ", parts), String.join("\n", hover));
     }
 
     private boolean usable(Source s) { return s.enabled() && s.hasKey(); }
@@ -378,7 +380,15 @@ public final class TagsPlugin implements Plugin {
             if (text.length() > 0) text.append("§7, ");
             text.append(t.color).append(t.type).append(" §8(").append(t.source).append(')');
         }
-        tagged.alert().player(name).text("is " + text).party(name + " is tagged: " + tags.get(0).type + " (" + tags.get(0).source + ")").send();
+        tagged.alert().player(name).text("is " + text).chat(Style.TAG + shown(id) + " §7is " + text).party(name + " is tagged: " + tags.get(0).type + " (" + tags.get(0).source + ")").send();
+    }
+
+    /** Their name (the real one once denicked) in their team colour. */
+    private String shown(UUID id) {
+        String name = nameOf(id);
+        if (name == null) return null;
+        for (TabEntry e : ctx.game().tabList()) if (id.equals(e.uuid())) return ctx.game().name(e.name()).substring(0, 2) + name;
+        return ctx.game().name(name);
     }
 
     private String nameOf(UUID id) {
@@ -409,7 +419,7 @@ public final class TagsPlugin implements Plugin {
     // ------------------------------------------------------------------ /tag
 
     private void tagCommand(CommandCall call) throws CommandException {
-        if (call.args().size() < 2) throw new CommandException("Usage: /tag <player> <reason>");
+        if (call.args().size() < 2) throw new CommandException("Usage: §e/tag <player> <reason>");
         if (!urchin.hasKey()) throw new CommandException("Add your Urchin key in Blacklist Tags (or Sources and keys) first");
         if (!urchin.enabled()) throw new CommandException("Urchin is turned off in Blacklist Tags");
         String name = call.arg(0);
@@ -423,14 +433,14 @@ public final class TagsPlugin implements Plugin {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("type", "sniper");
         m.put("reason", reason);
-        call.reply("Tagging " + name + " as a sniper...");
+        call.reply("Tagging " + ctx.game().name(name) + " §7as a sniper…");
         urchin.post("/v3/tags?uuid=" + Tag.plain(who), Json.write(m)).thenAccept(r -> ctx.scheduler().runOnClientThread(() -> {
             if (r.status() == 200 || r.status() == 201) {
                 Map<UUID, Long> a = asked.get("urchin");
                 if (a != null) a.remove(who);
                 Map<UUID, List<Tag>> f = found.get("urchin");
                 if (f != null) f.remove(who);
-                ctx.game().chat("§d§l\u2726 §r§fTagged " + name + " as a sniper on Urchin");
+                ctx.game().say("Tagged " + ctx.game().name(name) + " §7as a §cSniper" + Style.source("Urchin"));
             } else {
                 String why = r.error();
                 if (why.isEmpty()) {
@@ -441,7 +451,7 @@ public final class TagsPlugin implements Plugin {
                         why = "HTTP " + r.status();
                     }
                 }
-                ctx.game().chat("§d§l\u2726 §r§cCouldn't tag " + name + ": " + why);
+                ctx.game().say("§cCouldn't tag " + name + ": " + why);
             }
         }));
     }

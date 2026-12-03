@@ -148,7 +148,7 @@ final class PluginManager {
     void showMessages(java.util.function.BooleanSupplier s) { showMessages = s; }
 
     private void message(String text) {
-        if (text.startsWith("§c") || showMessages.getAsBoolean()) game.chat(Prism.LINE + text);
+        if (text.startsWith("§c") || showMessages.getAsBoolean()) game.say(text);
         else log.info(text.replaceAll("§.", ""));
     }
 
@@ -170,8 +170,8 @@ final class PluginManager {
             first = scan();
             publish();
         }
-        if (!first.isEmpty()) message("§fLoaded " + String.join(", ", first));
-        else message("§fLoaded");
+        if (!first.isEmpty()) message("Loaded §f" + String.join("§7, §f", first));
+        else message("Loaded");
         thread = new Thread(this::loop, "Prism Plugins");
         thread.setDaemon(true);
         thread.start();
@@ -317,7 +317,7 @@ final class PluginManager {
             if (e.info == null || !e.info.id().equals(id) || e.loaded != null) continue;
             if (e.error != null && e.error.startsWith("id '")) return e.error;   // another jar has its id
             e.error = null;
-            return enable(e) ? "Enabled " + e.info.name() : "";
+            return enable(e) ? "Enabled §f" + e.info.name() : "";
         }
         return "";
     }
@@ -341,7 +341,7 @@ final class PluginManager {
                     changed.addAll(scan());
                     publish();
                 }
-                if (!changed.isEmpty()) message("§f" + String.join(", ", changed));
+                if (!changed.isEmpty()) message(String.join("§7, ", changed));
                 syncSettings();
                 runActions();
             } catch (Throwable t) {
@@ -401,13 +401,13 @@ final class PluginManager {
             if (e.info == null) continue;
             boolean want = !disabled.contains(e.info.id());
             if (want && e.loaded == null && e.error == null) {
-                if (enable(e)) done.add("Enabled " + e.info.name());
+                if (enable(e)) done.add("Enabled §f" + e.info.name());
             } else if (!want && e.loaded != null) {
                 disable(e);
-                done.add("Disabled " + e.info.name());
+                done.add("Disabled §f" + e.info.name());
             }
         }
-        return String.join(", ", done);
+        return String.join("§7, ", done);
     }
 
     // ------------------------------------------------------------------ folder scan
@@ -453,7 +453,7 @@ final class PluginManager {
             Entry e = open(name, sig);
             entries.put(name, e);
             if (e.info == null || disabled.contains(e.info.id())) continue;
-            if (enable(e)) done.add(firstScan ? e.info.name() : (reload ? "Reloaded " : "Loaded ") + e.info.name());
+            if (enable(e)) done.add(firstScan ? e.info.name() : (reload ? "Reloaded §f" : "Loaded §f") + e.info.name());
         }
         lastSeen.clear();
         lastSeen.putAll(now);

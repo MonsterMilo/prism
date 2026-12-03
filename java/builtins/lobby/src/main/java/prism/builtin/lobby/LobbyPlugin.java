@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 import prism.api.Plugin;
 import prism.api.PluginContext;
 import prism.api.Scheduler;
+import prism.api.chat.Style;
 import prism.api.command.Command;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.LocationEvent;
@@ -37,7 +38,6 @@ import prism.api.settings.Setting;
  * it. Everything here runs on the client thread.
  */
 public final class LobbyPlugin implements Plugin {
-    static final String LINE = "§d§l✦ §r";
     private static final String[] WINDOWS = {"50 ms", "75 ms", "100 ms", "150 ms", "200 ms", "300 ms"};
     private static final String[] PARTY_SIZES = {"2+", "3+", "4+"};
     private static final String[] COUNTS = {"1+", "2+", "3+", "4+"};
@@ -523,11 +523,11 @@ public final class LobbyPlugin implements Plugin {
         partyWait = null;
         if (wait == null || wait.missing < 1 || started || dodged || !split.get() || !dodgeOn.get()) return;
         int size = partySize();
-        String what = "§eYour party didn't all make it in §7(" + (size - wait.missing) + "/" + size + " here)";
+        String what = "Your party didn't all make it in §8(" + (size - wait.missing) + "/" + size + " here)";
         // A nicked member who got here before you has no join line and no real name in tab.
         boolean maybeHere = before >= wait.missing;
         if (maybeHere || timeLeft() < CUTOFF || splitDodges >= SPLIT_DODGES) {
-            say(what + " §7(" + (maybeHere ? "they may already be here" : timeLeft() < CUTOFF ? "too close to the start to dodge" : "dodged twice in a row") + ")");
+            say(what + " §8(" + (maybeHere ? "they may already be here" : timeLeft() < CUTOFF ? "too close to the start to dodge" : "dodged twice in a row") + ")");
             return;
         }
         splitDodges++;
@@ -557,19 +557,19 @@ public final class LobbyPlugin implements Plugin {
             return null;
         }
         if (openDodged) return null;
-        String what = "§c" + (nicks.size() > 1 ? nicks.size() + " nicks" : "A nick") + " §7joined"
-                + (names.size() == 1 ? "" : " with a group of §b" + names.size()) + " " + countText();
+        String what = (nicks.size() > 1 ? "§e" + nicks.size() + " §7nicks" : "§7A §enick") + " §7joined"
+                + (names.size() == 1 ? "" : " with a group of §e" + names.size()) + " " + countText();
         String check = nickDodgeCheck();
         if ("dodge".equals(check)) {
             int total = lobbyNicks();
-            dodge(what + (total > nicks.size() ? " §7(§c" + total + " nicks §7in the lobby)" : ""),
+            dodge(what + (total > nicks.size() ? " §8(" + total + " nicks in the lobby)" : ""),
                     total > nicks.size() ? "Dodging: " + total + " nicks in the lobby" : nicks.size() == 1 ? "Dodging: a nick joined" : "Dodging: " + nicks.size() + " nicks joined");
             return new Nicks(nicks.size(), true, false, what);
         }
         boolean late = "late".equals(check);
         // Came as a party: said on the party's line (see addGroup).
         if (names.size() > 1 && teamSize() > 1) return new Nicks(nicks.size(), false, late, what);
-        if (nickAlerts.get()) say(what + (late ? " §7(too close to the start to dodge)" : ""));
+        if (nickAlerts.get()) say(what + (late ? " §8(too close to the start to dodge)" : ""));
         return null;
     }
 
@@ -625,13 +625,13 @@ public final class LobbyPlugin implements Plugin {
         StringBuilder sizeText = new StringBuilder();
         for (int s : sizes) sizeText.append(sizeText.length() > 0 ? " + " : "").append(s);
         String what = crowd
-                ? "§b" + names.size() + " §ejoined at once §7(likely " + sizeText + ")"
-                : "§e" + (you ? "Your party" : "Party") + " of §b" + names.size() + " §ejoined";
+                ? "§e" + names.size() + " §7joined at once §8(likely " + sizeText + ")"
+                : (you ? "Your party" : "Party") + " of §e" + names.size() + " §7joined";
         boolean showNicks = nicks != null && nickAlerts.get();
-        String nickNote = showNicks ? " §7· §c" + nicks.count + " nick" + (nicks.count == 1 ? "" : "s") : "";
+        String nickNote = showNicks ? " §8· §e" + nicks.count + " §7nick" + (nicks.count == 1 ? "" : "s") : "";
         boolean late = "late".equals(check) || (showNicks && nicks.late);
         if ("dodge".equals(check)) dodge(what + " " + countText() + nickNote, "Dodging: party of " + names.size() + " joined");
-        else if (late) say(what + " " + countText() + nickNote + " §7(too close to the start to dodge)");
+        else if (late) say(what + " " + countText() + nickNote + " §8(too close to the start to dodge)");
         else if (joins.get()) say(what + " " + countText() + nickNote);
         else if (showNicks) say(nicks.what);
         return first;
@@ -662,12 +662,12 @@ public final class LobbyPlugin implements Plugin {
         for (Group g : groups) g.names.removeIf(n -> names.contains(n.toLowerCase(Locale.ROOT)));
         groups.removeIf(g -> g.names.isEmpty());
         if (names.size() > 1 && teamSize() > 1 && leaves.get() && !started) {
-            say("§eParty of §b" + names.size() + " §eleft " + countText());
+            say("Party of §e" + names.size() + " §7left " + countText());
         }
     }
 
     private String countText() {
-        return max > 0 ? "§7(" + count + "/" + max + ")" : "";
+        return max > 0 ? "§8(" + count + "/" + max + ")" : "";
     }
 
     // ------------------------------------------------------------------ Auto Dodge
@@ -721,9 +721,9 @@ public final class LobbyPlugin implements Plugin {
     private void openQueueCheck(int waiting, boolean atLeast) {
         int min = openMin();
         if (dodged || started || waiting < 1 || !dodgeOn() || min == 0 || waiting < min) return;
-        String what = "§b" + waiting + (atLeast ? "+" : "") + " §ealready in the lobby " + countText();
+        String what = "§e" + waiting + (atLeast ? "+" : "") + " §7already in the lobby " + countText();
         if (timeLeft() < CUTOFF) {
-            say(what + " §7(too close to the start to dodge)");
+            say(what + " §8(too close to the start to dodge)");
             return;
         }
         openDodged = true;   // no more lobby lines: you're leaving
@@ -732,7 +732,7 @@ public final class LobbyPlugin implements Plugin {
 
     private void dodge(String what, String partyNotice) {
         dodged = true;
-        say("§cDodging: " + what);
+        say("§cDodging" + Style.SEP + what);
         if (pcDodges.get() && partySize() > 1) {
             // After the dodge command (two at once can get Hypixel's slow down).
             ctx.scheduler().later(500, () -> { if (System.currentTimeMillis() >= slowUntil) ctx.game().sendChat("/pc " + partyNotice); });
@@ -753,7 +753,7 @@ public final class LobbyPlugin implements Plugin {
             dodgeNext = null;
             dodgeTimer = ctx.scheduler().later(wait, () -> {
                 if (started) return;
-                if (timeLeft() < CUTOFF) say("§cDodge didn't go through §7(too close to the start after the slow down)");
+                if (timeLeft() < CUTOFF) say("§cDodge didn't go through §8(too close to the start after the slow down)");
                 else sendDodge(tries);
             });
             return;
@@ -769,10 +769,10 @@ public final class LobbyPlugin implements Plugin {
                 return;
             }
             if (timeLeft() < CUTOFF) {
-                say("§cDodge didn't go through §7(too close to the start to try again)");
+                say("§cDodge didn't go through §8(too close to the start to try again)");
                 return;
             }
-            say("§cDodge didn't go through, trying again §7(" + (tries + 1) + "/" + DODGE_TRIES + ")");
+            say("§cDodge didn't go through, trying again §8(" + (tries + 1) + "/" + DODGE_TRIES + ")");
             sendDodge(tries + 1);
         };
         Runnable next = dodgeNext;
@@ -787,7 +787,7 @@ public final class LobbyPlugin implements Plugin {
         dodgeNext = null;
         cancel(dodgeTimer);
         if (++slowTries > SLOW_TRIES) {
-            say("§cDodge didn't go through §7(Hypixel kept saying slow down)");
+            say("§cDodge didn't go through §8(Hypixel kept saying slow down)");
             return;
         }
         say("§cHypixel says slow down, dodging again in " + SLOW_WAIT / 1000 + "s");
@@ -851,17 +851,17 @@ public final class LobbyPlugin implements Plugin {
                 if (g.you) you = g.names.size();
                 else if (g.names.size() > 1) sizes.add(String.valueOf(g.names.size()));
             }
-            say(sizes.isEmpty() ? "§eNo parties yet" : "§b" + sizes.size() + " §e" + (sizes.size() == 1 ? "party" : "parties")
-                    + " §7(" + String.join(", ", sizes) + ")" + (you > 1 ? " §7+ your party of " + you : "") + " " + countText());
+            say(sizes.isEmpty() ? "No parties yet" : "§e" + sizes.size() + " §7" + (sizes.size() == 1 ? "party" : "parties")
+                    + " §8(" + String.join(", ", sizes) + ")" + (you > 1 ? " §7+ your party of §e" + you : "") + " " + countText());
             return;
         }
-        say("§7Not in a Bed Wars lobby");
+        say("Not in a Bed Wars lobby");
     }
 
     private static String plain(String s) { return s.replaceAll("\u00A7.", ""); }
 
     private void say(String text) {
-        ctx.game().chat(LINE + text);
+        ctx.game().say(text);
     }
 
     private static void cancel(Scheduler.Task t) {

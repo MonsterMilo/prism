@@ -46,6 +46,24 @@ public interface Game {
     void chat(String message, String hover);
 
     /**
+     * Shows a line in Prism's chat style: {@link prism.api.chat.Style#TAG}, then {@code message} in grey
+     * (colour codes in it still work). Safe to call from any thread.
+     */
+    default void say(String message) { chat(prism.api.chat.Style.TAG + prism.api.chat.Style.TEXT + message); }
+
+    /** {@link #say(String)} with {@code hover} shown when the mouse is over the line (null: none). */
+    default void say(String message, String hover) {
+        chat(prism.api.chat.Style.TAG + prism.api.chat.Style.TEXT + message, hover);
+    }
+
+    /**
+     * A player's name in the colour the game shows it in: their team colour in a game, else their
+     * colour in the tab list, else white. E.g. {@code "§cBob"}. Safe to call from any thread (off
+     * the client thread it uses what was seen up to a second ago).
+     */
+    default String name(String player) { return prism.api.chat.Style.VALUE + player; }
+
+    /**
      * Sends a chat message or a command (starting with {@code /}) to the server, as if the player
      * typed it. Prism commands don't run and {@link prism.api.event.ChatSendEvent} isn't raised.
      * Does nothing outside a world. Safe to call from any thread.

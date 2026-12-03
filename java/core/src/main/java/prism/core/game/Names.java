@@ -112,6 +112,7 @@ final class Names {
         {"GuiNewChat#scrollPos", "scrollPos", "field_146250_j", "j"},
         {"GameSettings#chatOpacity", "chatOpacity", "field_74357_r", "q"},
         {"GuiChat#inputField", "inputField", "field_146415_a", "a"},
+        {"FontRenderer#locationFontTexture", "locationFontTexture", "field_111273_g", "g"},
     };
 
     /** key, descriptor (MCP and Forge), MCP, SRG, vanilla, vanilla descriptor */
@@ -218,5 +219,8 @@ final class Names {
         {"GlStateManager#popMatrix", "()V", "popMatrix", "func_179121_F", "F", "()V"},
         {"GlStateManager#translate(FFF)V", "(FFF)V", "translate", "func_179109_b", "b", "(FFF)V"},
         {"GlStateManager#scale(FFF)V", "(FFF)V", "scale", "func_179152_a", "a", "(FFF)V"},
+        {"FontRenderer#getCharWidth", "(C)I", "getCharWidth", "func_78263_a", "a", "(C)I"},
+        {"FontRenderer#getUnicodeFlag", "()Z", "getUnicodeFlag", "func_82883_a", "a", "()Z"},
+        {"GlStateManager#enableTexture2D", "()V", "enableTexture2D", "func_179098_w", "w", "()V"},
     };
 }

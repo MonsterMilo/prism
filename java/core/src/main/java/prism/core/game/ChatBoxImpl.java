@@ -30,7 +30,9 @@ import prism.api.chat.ChatBox;
  * right and the face drawn in front, and hovering is moved the same way;</li>
  * <li>hotbar: the selection box (the second texture drawn by renderTooltip) is moved by how far
  * the slide still has to go;</li>
- * <li>hitboxes: the white outline of a player's hitbox is given their colour.</li>
+ * <li>hitboxes: the white outline of a player's hitbox is given their colour;</li>
+ * <li>tag: "Prism" in the [Prism] tag that starts Prism's lines is drawn again over the game's
+ * two-colour letters, blended smoothly from aqua through blue to pink.</li>
  * </ul>
  */
 public final class ChatBoxImpl implements ChatBox, Visuals {
@@ -40,6 +42,7 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
     private static final String PLAYER_INFO = "NetHandlerPlayClient#getPlayerInfo(Ljava/lang/String;)Lnet/minecraft/client/network/NetworkPlayerInfo;";
 
     private final Mapped m;
+    private final ClassLoader loader;
     private final Supplier<Object> minecraft;
     private final Consumer<Runnable> onClient;
     private final Logger log;
@@ -47,7 +50,7 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
     private final List<Function<String, String>> senders = new CopyOnWriteArrayList<>();
     private final List<Object> slides = new CopyOnWriteArrayList<>();
     private final List<Function<UUID, Integer>> hitboxes = new CopyOnWriteArrayList<>();
-    private boolean linesBroken, facesBroken, hotbarBroken, boxesBroken;
+    private boolean linesBroken, facesBroken, hotbarBroken, boxesBroken, tagsBroken;
 
     /** The drawn lines before setChatLine added a message's. */
     private Set<Object> before;
@@ -56,6 +59,7 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
 
     public ChatBoxImpl(String mappings, ClassLoader loader, Supplier<Object> minecraft, Consumer<Runnable> onClient, Logger log) {
         this.m = new Mapped(mappings, loader);
+        this.loader = loader;
         this.minecraft = minecraft;
         this.onClient = onClient;
         this.log = log;
@@ -198,12 +202,14 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
         final Object line;
         final int row, alpha;
         final String who;
+        final boolean tag;
 
-        Drawn(Object line, int row, int alpha, String who) {
+        Drawn(Object line, int row, int alpha, String who, boolean tag) {
             this.line = line;
             this.row = row;
             this.alpha = alpha;
             this.who = who;
+            this.tag = tag;
         }
     }
 
@@ -218,7 +224,9 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
         next = 0;
         moved = false;
         textSeen = false;
-        if (facesBroken || senders.isEmpty() || faces.isEmpty()) return;
+        tagNext = null;
+        boolean withFaces = !facesBroken && !senders.isEmpty() && !faces.isEmpty();
+        if (!withFaces && tagsBroken) return;
         try {
             Object mc = minecraft.get();
             List<?> drawn = (List<?>) m.get("GuiNewChat#drawnChatLines", chat);
@@ -236,26 +244,33 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
                 d = Math.max(0, Math.min(1, d * 10));
                 int alpha = (int) ((open ? 255 : 255 * d * d) * opacity);
                 if (alpha <= 3) continue;
-                String who = faces.get(line);
+                String who = withFaces ? faces.get(line) : null;
                 if (who != null && net != null && m.call(PLAYER_INFO, net, who) == null) who = null;   // no skin: no room
-                drawing.add(new Drawn(line, i, alpha, who));
+                boolean tag = !tagsBroken && tagged(line);
+                drawing.add(new Drawn(line, i, alpha, who, tag));
             }
         } catch (RuntimeException e) {
             facesBroken = true;
+            tagsBroken = true;
             drawing.clear();
             log.error("chat faces not available", e);
         }
     }
 
     /** drawChat is about to draw a line's background (or its scroll bar). */
-    public void beforeRect() { unmove(); }
+    public void beforeRect() {
+        drawTag();
+        unmove();
+    }
 
     /** drawChat is about to draw the next line's text. */
     public void beforeText() {
+        drawTag();
         unmove();
         textSeen = true;
         if (next >= drawing.size()) return;
         Drawn d = drawing.get(next++);
+        if (d.tag) tagNext = d;   // drawn over the game's text, once it's there
         if (d.who == null) return;
         try {
             m.callStatic("GlStateManager#pushMatrix");
@@ -276,6 +291,23 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
     /** drawChat is done: the faces go in front of the moved lines. */
     public void drawEnd(Object chat) {
         unmove();
+        if (tagNext != null) {   // the top line had the tag: drawChat already dropped its position, so set it again
+            try {
+                m.callStatic("GlStateManager#pushMatrix");
+                try {
+                    float scale = (Float) m.call("GuiNewChat#getChatScale", chat);
+                    m.callStatic("GlStateManager#translate(FFF)V", 2f, 20f, 0f);
+                    m.callStatic("GlStateManager#scale(FFF)V", scale, scale, 1f);
+                    if (tagNext.who != null) m.callStatic("GlStateManager#translate(FFF)V", (float) FACE, 0f, 0f);
+                    drawTag();
+                } finally {
+                    m.callStatic("GlStateManager#popMatrix");
+                }
+            } catch (RuntimeException e) {
+                tagsBroken = true;
+                log.error("chat tag gradient not available", e);
+            }
+        }
         if (drawing.isEmpty() || !textSeen) return;   // the text wasn't moved (another client's chat): no faces
         try {
             Object mc = minecraft.get();
@@ -333,6 +365,110 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
             facesBroken = true;
             log.error("chat faces failed", e);
         }
+    }
+
+    // ------------------------------------------------------------------ the [Prism] tag's gradient
+
+    /** How Prism's lines start (prism.api.chat.Style.TAG): the game draws "Prism" in aqua and pink. */
+    private static final String TAG_START = "\u00a78[", TAG_WORD = "Prism",
+            TAG_CODES = TAG_START + "\u00a7bPri\u00a7dsm\u00a78]";
+    /** Aqua, blue, pink. */
+    private static final int[] STOPS = {0x55FFFF, 0x5577FF, 0xFF55FF};
+    private static final int GL_QUADS = 7;
+    /** Whether a drawn line starts with the tag (lines are kept until the chat drops them). */
+    private final Map<Object, Boolean> tagged = new WeakHashMap<>();
+    /** The line whose text the game is drawing now, when it has the tag. */
+    private Drawn tagNext;
+    private java.lang.invoke.MethodHandle glBegin, glEnd, glColor, glTex, glVertex;
+
+    private boolean tagged(Object line) {
+        Boolean t = tagged.get(line);
+        if (t == null) {
+            Object text = m.call("IChatComponent#getFormattedText", m.call("ChatLine#getChatComponent", line));
+            String s = text == null ? "" : text.toString();
+            while (s.startsWith("\u00a7r")) s = s.substring(2);
+            t = s.startsWith(TAG_CODES);
+            tagged.put(line, t);
+        }
+        return t;
+    }
+
+    /**
+     * Draws "Prism" over the game's letters, glyph by glyph from the font texture, with each glyph's
+     * corners coloured along the gradient so it blends across the word (and inside each letter).
+     * Runs while the line's own position is still in effect, right after the game drew it.
+     */
+    private void drawTag() {
+        Drawn d = tagNext;
+        tagNext = null;
+        if (d == null || tagsBroken) return;
+        try {
+            Object fr = m.get("Minecraft#fontRendererObj", minecraft.get());
+            if ((Boolean) m.call("FontRenderer#getUnicodeFlag", fr)) return;   // other glyphs: the codes stay
+            if (glBegin == null) gl();
+            float x0 = (Integer) m.call("FontRenderer#getStringWidth", fr, TAG_START);
+            float width = (Integer) m.call("FontRenderer#getStringWidth", fr, TAG_WORD);
+            float y = -d.row * 9 - 8;
+            float a = d.alpha / 255f;
+            Object textures = m.call("Minecraft#getTextureManager", minecraft.get());
+            m.call("TextureManager#bindTexture", textures, m.get("FontRenderer#locationFontTexture", fr));
+            m.callStatic("GlStateManager#enableTexture2D");
+            m.callStatic("GlStateManager#enableBlend");
+            for (int pass = 0; pass < 2; pass++) {   // the shadow (a quarter as bright, 1 down and right), then the letters
+                float off = pass == 0 ? 1 : 0, dim = pass == 0 ? 0.25f : 1f;
+                glBegin.invoke(GL_QUADS);
+                float x = x0;
+                for (int i = 0; i < TAG_WORD.length(); i++) {
+                    char c = TAG_WORD.charAt(i);
+                    int w = (Integer) m.call("FontRenderer#getCharWidth", fr, c);
+                    float f = w - 1.01f;   // the glyph's drawn width, like FontRenderer.renderDefaultChar
+                    float u = (c % 16) * 8 / 128f, v = (c / 16) * 8 / 128f, du = f / 128f, dv = 7.99f / 128f;
+                    float l = x + off, r = x + f + off, top = y + off, bottom = y + 7.99f + off;
+                    vertex(color((x - x0) / width), dim, a, u, v, l, top);
+                    vertex(color((x - x0) / width), dim, a, u, v + dv, l, bottom);
+                    vertex(color((x + f - x0) / width), dim, a, u + du, v + dv, r, bottom);
+                    vertex(color((x + f - x0) / width), dim, a, u + du, v, r, top);
+                    x += w;
+                }
+                glEnd.invoke();
+            }
+        } catch (Throwable t) {
+            tagsBroken = true;
+            log.error("chat tag gradient not available", t);
+        } finally {
+            try {   // the game keeps its last colour: make it set the next one for real
+                m.callStatic("GlStateManager#color(FFFF)V", 0f, 0f, 0f, 0f);
+                m.callStatic("GlStateManager#color(FFFF)V", 1f, 1f, 1f, 1f);
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    private void vertex(int rgb, float dim, float a, float u, float v, float x, float y) throws Throwable {
+        glColor.invoke((rgb >> 16 & 255) / 255f * dim, (rgb >> 8 & 255) / 255f * dim, (rgb & 255) / 255f * dim, a);
+        glTex.invoke(u, v);
+        glVertex.invoke(x, y, 0f);
+    }
+
+    /** The gradient's colour at {@code t} (0 to 1 across the word). */
+    static int color(float t) {
+        t = Math.max(0, Math.min(1, t)) * (STOPS.length - 1);
+        int k = Math.min((int) t, STOPS.length - 2);
+        float f = t - k;
+        int a = STOPS[k], b = STOPS[k + 1], out = 0;
+        for (int sh = 16; sh >= 0; sh -= 8) out |= Math.round((a >> sh & 255) * (1 - f) + (b >> sh & 255) * f) << sh;
+        return out;
+    }
+
+    private void gl() throws ReflectiveOperationException {
+        Class<?> gl = Class.forName("org.lwjgl.opengl.GL11", false, loader);
+        java.lang.invoke.MethodHandles.Lookup l = java.lang.invoke.MethodHandles.publicLookup();
+        java.lang.invoke.MethodType f2 = java.lang.invoke.MethodType.methodType(void.class, float.class, float.class);
+        glBegin = l.findStatic(gl, "glBegin", java.lang.invoke.MethodType.methodType(void.class, int.class));
+        glEnd = l.findStatic(gl, "glEnd", java.lang.invoke.MethodType.methodType(void.class));
+        glColor = l.findStatic(gl, "glColor4f", f2.appendParameterTypes(float.class, float.class));
+        glTex = l.findStatic(gl, "glTexCoord2f", f2);
+        glVertex = l.findStatic(gl, "glVertex3f", f2.appendParameterTypes(float.class));
     }
 
     // ------------------------------------------------------------------ hotbar (GuiIngame.renderTooltip)

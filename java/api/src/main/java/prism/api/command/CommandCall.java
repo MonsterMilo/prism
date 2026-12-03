@@ -21,9 +21,9 @@ public interface CommandCall {
     /** Everything typed after the label, as is. */
     String rawArgs();
 
-    /** Shows a line in chat, tagged with the plugin's name. Supports {@code §} colour codes. */
+    /** Shows a line in Prism's chat style ({@link prism.api.Game#say(String)}). Supports {@code §} colour codes. */
     void reply(String message);
 
-    /** Shows a red line in chat, tagged with the plugin's name. */
+    /** Shows a red line in Prism's chat style. */
     void error(String message);
 }

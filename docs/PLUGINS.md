@@ -75,7 +75,21 @@ The game is single-threaded: its state may only be touched on the **client threa
   off the client thread. From elsewhere, hop over with `ctx.scheduler().runOnClientThread(...)`.
 - Never block the client thread (no network calls or sleeps in a handler). Do slow work on your own
   thread and come back with `runOnClientThread`.
-- `ctx.game().chat(...)` and `sendChat(...)` are safe from any thread. `chat(line, hover)` adds text shown when the mouse is over the line.
+- `ctx.game().say(...)`, `chat(...)` and `sendChat(...)` are safe from any thread. `say(line, hover)` and
+  `chat(line, hover)` add text shown when the mouse is over the line.
+
+### Chat style
+
+Use `ctx.game().say(text)` for your lines: it starts them with Prism's `[Prism]` tag (drawn as a smooth
+gradient) and makes the text grey, so plugins look like the rest of Prism. `prism.api.chat.Style` has the
+rest: colour only names and values (`NUMBER` yellow, `PLACE` light purple, `GOOD` green, `BAD` red,
+`VALUE` white), `source("Urchin")` last in dark grey, `SEP` (») between a title and its subject, `DASH`
+between a name and its detail, and `RULE` plus `row(text, last)` for lists. Put player names through
+`ctx.game().name(player)`: it gives the name in their team colour, which is how Prism always shows players.
+
+```java
+ctx.game().say(ctx.game().name("Kalamari_42") + " is a " + Style.BAD + "Sniper" + Style.source("Urchin"));
+```
 
 ## 5. Events
 
@@ -208,7 +222,7 @@ cheat.alert().player("Kalamari_42").text("Scaffold (3 flags)")
 - Cards are one HUD piece ("Alert cards") for every plugin, in the player's theme. Alerts about the
   same player share a card. Only a few show at once (Prism page > Alert cards); the rest wait,
   highest `priority` first.
-- Chat lines read `[Nick] Kalamari_42 is nicked` in the kind's colour; `chat(...)` sets your own line, `hover(...)` the text shown when the mouse is over it.
+- Chat lines read `[Prism] Kalamari_42 is nicked`, the name in its team colour; `chat(...)` sets your own line, `hover(...)` the text shown when the mouse is over it.
 - Sound plays `note.pling` unless you pick another with `sound(name, pitch)`. A burst plays once.
 - Party chat sends `/pc Kalamari_42 Nick: is nicked`, a little apart; `party(...)` sets your own
   message, `party(null)` sends none. Leave it off by default.

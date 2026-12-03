@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import prism.api.Plugin;
 import prism.api.PluginContext;
+import prism.api.chat.Style;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.LocationEvent;
 import prism.api.nicks.NickNamedEvent;
@@ -301,14 +302,14 @@ public final class StatsPlugin implements Plugin {
     void noKey() {
         if (toldNoKey) return;
         toldNoKey = true;
-        ctx.game().chat("§d§l\u2726 §r§7Add your Hypixel key in Sources and keys to see stats");
+        ctx.game().say(Style.WARN + "Add your Hypixel key in Sources and keys to see stats");
     }
 
     /** One hint per session when a monthly column is shown without a key for it. */
     private void noMonthKey() {
         if (toldNoMonthKey) return;
         toldNoMonthKey = true;
-        ctx.game().chat("§d§l\u2726 §r§7Add an Aurora or Urchin key in Stats to see monthly stats");
+        ctx.game().say(Style.WARN + "Add an Aurora or Urchin key in Stats to see monthly stats");
     }
 
     /** What Hypixel said about a player, asking again when it's old (or never asked). */
