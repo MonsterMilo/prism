@@ -573,6 +573,7 @@ wait_for "$L" "location .*BEDWARS_EIGHT_ONE"
 flag system "$(printf '%s\n' "Steve was killed by Tester." "Protect your bed and destroy the enemy beds." "Steve was killed by Tester." \
     "Alex was knocked into the void by Tester. FINAL KILL!" "Tester was killed by Steve." "BED DESTRUCTION > Blue Bed was dismantled by Tester!" \
     "BED DESTRUCTION > Your Bed was destroyed by Steve!" "[MVP+] Steve: Tester was killed by me." "Steve disconnected.")"
+wait_for "$L" "chat recv SYSTEM Steve disconnected."   # chat events come on the client thread a moment later: the title mustn't beat them
 flag title "§6§lVICTORY!"
 wait_for "$SJ" '"win"'
 python3 - "$SJ" <<'PY' || fail "wrong Bed Wars game: $(cat "$SJ")"
