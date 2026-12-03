@@ -40,6 +40,11 @@ final class GameImpl implements Game {
 
     @Override public prism.api.game.Sidebar sidebar() { return onClientThread().sidebar(); }
 
+    @Override public prism.api.screen.Container container() { return onClientThread().container(); }
+
+    /** For the menu hooks: a screen's chest menu, or null. */
+    prism.core.game.MenuSnap containerOf(Object screen) { return data.containerOf(screen); }
+
     private prism.core.game.GameData onClientThread() {
         if (ClientThread.clientThreadKnown() && !ClientThread.isClientThread()) {
             throw new IllegalStateException("game data is read on the client thread: use it in an event handler "

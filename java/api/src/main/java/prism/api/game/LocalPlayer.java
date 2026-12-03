@@ -24,4 +24,7 @@ public interface LocalPlayer extends Player {
      * null where a slot is empty. Always 36 entries. Armour is in {@link #armor()}.
      */
     java.util.List<Item> inventory();
+
+    /** The potion effects on you (Speed, Jump Boost...); empty when none. */
+    default java.util.List<Effect> effects() { return java.util.Collections.emptyList(); }
 }

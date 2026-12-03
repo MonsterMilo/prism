@@ -112,6 +112,8 @@ final class Snapshots {
         List<Item> inventory;
 
         @Override public List<Item> inventory() { return inventory; }
+        List<prism.api.game.Effect> effects = java.util.Collections.emptyList();
+        @Override public List<prism.api.game.Effect> effects() { return effects; }
         @Override public float maxHealth() { return maxHealth; }
         @Override public float absorption() { return absorption; }
         @Override public int food() { return food; }
@@ -214,4 +216,5 @@ final class Snapshots {
             return null;
         }
     }
+
 }

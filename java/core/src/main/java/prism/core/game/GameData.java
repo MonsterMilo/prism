@@ -75,8 +75,28 @@ public final class GameData {
             for (int i = 0; main != null && i < 36 && i < Array.getLength(main); i++) items[i] = item(Array.get(main, i));
             s.inventory = Collections.unmodifiableList(Arrays.asList(items));
             s.gameMode = mode(m.call("PlayerControllerMP#getCurrentGameType", m.get("Minecraft#playerController", mc)));
+            s.effects = effects(p);
             return s;
         });
+    }
+
+    /** 1.8's potion ids, by number. */
+    private static final String[] POTIONS = {null, "speed", "slowness", "haste", "mining_fatigue", "strength", "instant_health",
+            "instant_damage", "jump_boost", "nausea", "regeneration", "resistance", "fire_resistance", "water_breathing",
+            "invisibility", "blindness", "night_vision", "hunger", "weakness", "poison", "wither", "health_boost",
+            "absorption", "saturation"};
+
+    private List<prism.api.game.Effect> effects(Object player) {
+        Object all = m.call("EntityLivingBase#getActivePotionEffects", player);
+        if (!(all instanceof java.util.Collection) || ((java.util.Collection<?>) all).isEmpty()) return Collections.emptyList();
+        List<prism.api.game.Effect> out = new ArrayList<>();
+        for (Object e : ((java.util.Collection<?>) all).toArray()) {
+            int id = (Integer) m.call("PotionEffect#getPotionID", e);
+            String name = id > 0 && id < POTIONS.length ? POTIONS[id] : "effect_" + id;
+            out.add(new prism.api.game.Effect(name, (Integer) m.call("PotionEffect#getAmplifier", e),
+                    (Integer) m.call("PotionEffect#getDuration", e)));
+        }
+        return Collections.unmodifiableList(out);
     }
 
     public World world() {
@@ -190,6 +210,36 @@ public final class GameData {
             }
             return new SidebarSnap((String) m.call("ScoreObjective#getDisplayName", objective), lines);
         });
+    }
+
+    /** The open chest-like menu, or null. */
+    public prism.api.screen.Container container() {
+        return safe("container", null, () -> containerOf(m.get("Minecraft#currentScreen", minecraft.get())));
+    }
+
+    /** A screen's chest menu (a GuiChest), or null for any other screen. */
+    public MenuSnap containerOf(Object screen) {
+        if (screen == null || !m.cls("GuiChest").isInstance(screen)) return null;
+        Object lower = m.get("GuiChest#lowerChestInventory", screen);
+        Object name = lower == null ? null : m.call("IWorldNameable#getDisplayName", lower);
+        List<Item> items = new ArrayList<>();
+        List<int[]> at = new ArrayList<>();
+        Object container = m.get("GuiContainer#inventorySlots", screen);
+        for (Object slot : ((List<?>) m.get("Container#inventorySlots", container)).toArray()) {
+            if (m.get("Slot#inventory", slot) != lower) continue;
+            items.add(item(m.call("Slot#getStack", slot)));
+            at.add(new int[] {(Integer) m.get("Slot#xDisplayPosition", slot), (Integer) m.get("Slot#yDisplayPosition", slot)});
+        }
+        MenuSnap c = new MenuSnap();
+        c.title = name == null ? "" : (String) m.call("IChatComponent#getFormattedText", name);
+        c.items = items.toArray(new Item[0]);
+        c.xs = new int[at.size()];
+        c.ys = new int[at.size()];
+        for (int i = 0; i < at.size(); i++) {
+            c.xs[i] = at.get(i)[0];
+            c.ys[i] = at.get(i)[1];
+        }
+        return c;
     }
 
     // ------------------------------------------------------------------ pieces

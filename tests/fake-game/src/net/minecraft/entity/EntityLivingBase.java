@@ -4,5 +4,7 @@ public abstract class EntityLivingBase extends Entity {
     public float getHealth() { return health; }
     public float getMaxHealth() { return 20; }
     public float getAbsorptionAmount() { return absorption; }
+    public final java.util.Map<Integer, net.minecraft.potion.PotionEffect> effects = new java.util.concurrent.ConcurrentHashMap<>();
+    public java.util.Collection<net.minecraft.potion.PotionEffect> getActivePotionEffects() { return effects.values(); }
     public abstract net.minecraft.item.ItemStack getHeldItem();
 }

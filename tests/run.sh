@@ -17,13 +17,15 @@ hit() { awk '/menu layout$/{b=""; on=1; next} /^menu layout end/{last=b; on=0; n
 # a page out of view in the sidebar: scroll the sidebar down, then back up
 click_on() { local xy=""; sleep 0.3; for _ in $(seq 1 50); do xy=$(hit "$1") && break; sleep 0.1; done
   if [ -z "$xy" ] && [ "${1#page:}" != "$1" ]; then
-    for j in $(seq 1 20); do flag mouse "90 150"; if [ "$j" -le 10 ]; then flag wheel -120; else flag wheel 120; fi; sleep 0.5; hit "$1" >/dev/null && { sleep 0.5; xy=$(hit "$1"); break; }; done; flag mouse "200 120"
+    for j in $(seq 1 20); do flag mouse "90 150"; if [ "$j" -le 10 ]; then flag wheel -120; else flag wheel 120; fi; sleep 0.5; hit "$1" >/dev/null && { xy=$(hit "$1"); for _ in $(seq 1 10); do sleep 0.3; local n; n=$(hit "$1"); [ "$n" = "$xy" ] && break; xy=$n; done; break; }; done; flag mouse "200 120"
   fi
   [ -n "$xy" ] || fail "no '$1' in the menu"; flag click "$xy"; }
 # scrolls the menu body until an id is in view
 seek() { local y; sleep 0.3; for _ in $(seq 1 20); do y=$(hit "$1" | awk '{print $2}' || true); [ -n "$y" ] && [ "$y" -le 185 ] && return 0; flag mouse "200 120"; flag wheel -120; sleep 0.3; done; fail "can't scroll to '$1'"; }
 screen_is() { for _ in $(seq 1 50); do grep "GAME SCREEN" "$W/out.txt" | tail -1 | grep -q "GAME SCREEN $1$" && return 0; sleep 0.1; done; fail "screen should be $1"; }
 wait_for() { for _ in $(seq 1 100); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 0.1; done; fail "timed out waiting for '$2' in $(basename "$1")"; }
+# a card can wait behind the tag cards a new game brings (three on screen at most)
+wait_card() { for _ in $(seq 1 300); do grep -q "card shown: $1" "$L" 2>/dev/null && return 0; sleep 0.1; done; fail "no card '$1'"; }
 
 (cd "$ROOT/java" && gradle -q build)
 (cd "$ROOT" && cargo build -q -p prism-agent)
@@ -102,7 +104,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 '"Duels":{"wins":130,"losses":50,"classic_duel_wins":120,"classic_duel_losses":40,"current_winstreak_mode_classic_duel":3}}}}'
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b2":   # new, status hidden, low level
             code, body = 200, '{"success":true,"player":{"displayname":"RiskGuy","firstLogin":%d,"achievements":{"bedwars_level":20}}}' % (int(__import__("time").time() * 1000) - 86400000)
-        elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b5":   # 30 of 100 final deaths were disconnects
+        elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b5":   # 30 of 100 final deaths were disconnects (27 over the free 3%)
             code, body = 200, '{"success":true,"player":{"displayname":"CleanGuy","lastLogin":1,"lastLogout":2,"achievements":{"bedwars_level":300},' \
                 '"stats":{"Bedwars":{"final_deaths_bedwars":100,"void_final_deaths_bedwars":60,"entity_attack_final_deaths_bedwars":10}}}}'
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "007":   # RealGuy, who SkinNick is
@@ -166,7 +168,7 @@ ls "$W/home/cache/plugins/$GAME/" | grep -q "builtin-stats.jar" || fail "built-i
 echo "ok  injected, core started on the game's class loader, plugin loaded, built-in Stats, chat on client thread"
 
 # hooks
-grep -q "hooks placed: 13" "$W/home/logs/prism.log" || fail "not all 13 hooks placed"
+grep -q "hooks placed: 15" "$W/home/logs/prism.log" || fail "not all 15 hooks placed"
 wait_for "$W/home/logs/prism.log" "counts tick=[1-9][0-9]* overlay=[1-9][0-9]* world=[1-9]"
 grep -q "overlay size 427x240 pt 0.5" "$W/home/logs/prism.log" || fail "overlay event values wrong"
 wait_for "$W/out.txt" "DRAW text '§dHook"
@@ -326,7 +328,7 @@ wait_for "$O" "§d§l✦ §r§fEnabled HookTest"
 wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
 say "/prism plugins"
 wait_for "$O" "Plugins (2): §aExample"
-grep -q "Built in: §aStats§f, §aNicks§f, §aBlacklist Tags§f, §aPregame§f, §aAnticheat$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Pregame, Anticheat) on their own line"
+grep -q "Built in: §aStats§f, §aNicks§f, §aBlacklist Tags§f, §aPregame§f, §aAnticheat§f, §aHelpers$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Pregame, Anticheat, Helpers) on their own line"
 echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"
 
 # in-game menu
@@ -351,7 +353,7 @@ click_on "prism/menu.theme<"
 wait_for "$C/prism.settings.json" '"menu.theme": "Classic"'
 click_on "prism/menu.layout#Drawer"   # the drawer layout: pages as rows, settings open under them
 wait_for "$C/prism.settings.json" '"menu.layout": "Drawer"'
-flag mouse "320 150"; for _ in 1 2 3; do flag wheel -120; sleep 0.2; done; sleep 0.5   # HookTest's row is at the bottom: bring it fully into view
+flag mouse "320 150"; for _ in 1 2 3 4 5 6; do flag wheel -120; sleep 0.2; done; sleep 0.5   # HookTest's row is at the bottom: bring it fully into view
 click_on "page:hooktest"
 for _ in $(seq 1 50); do hit "hooktest/general.flag" > /dev/null && break; sleep 0.1; done
 flag mouse "320 150"; sleep 0.3   # the drawer is short on this small screen: scroll the settings into view
@@ -368,7 +370,7 @@ click_on "prism/chat.pluginMessages"
 wait_for "$C/prism.settings.json" '"chat.pluginMessages": false'
 sed -i 's/"menu.layout": "Drawer"/"menu.layout": "Sidebar"/' "$C/prism.settings.json"   # the app switches it back
 for _ in $(seq 1 50); do hit "page:prism" >/dev/null && break; sleep 0.1; done
-flag mouse "90 150"; for _ in 1 2 3 4; do flag wheel -120; sleep 0.2; done; flag mouse "200 120"   # the page list scrolls on this small screen
+flag mouse "90 150"; for _ in 1 2 3 4 5 6; do flag wheel -120; sleep 0.2; done; flag mouse "200 120"   # the page list scrolls on this small screen
 for _ in $(seq 1 50); do hit "page:catalog" >/dev/null && break; sleep 0.1; done   # only the sidebar lists it
 hit "page:catalog" >/dev/null || fail "the layout didn't switch back to the sidebar"
 flag mouse "90 150"; flag wheel 360; flag mouse "200 120"   # and back to the top
@@ -869,6 +871,54 @@ wait_for "$L" "location .*mini7E"
 grep -q '"key": "dodge.parties"' "$C/lobby.schema.json" || fail "no Auto Dodge settings in the Pregame schema"
 echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change, §k names aren't nicks, open queue"
 
+# built-in Helpers: generator and event timers, traps, upgrades, effects, teammates; the shop helper
+grep -q "enabled Helpers " "$L" || fail "built-in Helpers not enabled"
+flag location "mini9A BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"
+wait_for "$L" "location .*mini9A"
+flag system "Protect your bed and destroy the enemy beds."
+wait_for "$L" "hud Game timers: §b◆ §fDiamond I | §f0:3[01] | §2◆ §fEmerald I | §f1:3[56] | §7Beds gone | §f\(30:00\|29:59\)"
+flag stand "$(printf '20 66.5 20 §eTier §cII\n20 66.2 20 §b§lDiamond\n20 65.9 20 §eSpawns in §c9 §eseconds')"
+wait_for "$L" "hud Game timers: §b◆ §fDiamond II | §f0:0[789]"
+flag sidebar "§fSudden Death in §a9:59"
+wait_for "$L" "hud Game timers: .*§7Sudden death | §f9:5[0-9] | §7Game end | §f19:5[0-9]$"
+grep "hud Game timers" "$L" | tail -1 | grep -q "Beds gone" && fail "a past event still shown"
+flag system "Diamond Generators have been upgraded to Tier III"
+wait_for "$L" "hud Game timers: §b◆ §fDiamond III | §f0:1[012]"
+flag system "$(printf 'Tester purchased Reveal Trap\nAlice purchased Sharpened Swords\nAlice purchased Reinforced Armor II\nTester purchased Golden Forge\nTester purchased Wool')"
+wait_for "$L" "hud Status strip: §aTraps §fReveal §8| §fSharp §8· §fProt II §8· §fForge II$"
+flag system "Reveal trap set off by Bob from Blue team!"
+wait_for "$L" "hud Status strip: §fSharp §8· §fProt II §8· §fForge II$"
+flag effect "1 600 1"
+wait_for "$L" "hud Status strip: .* §8| §bSpeed II §f[23][0-9]s"
+S0=$(grep -c "GAME SOUND" "$O")
+flag effect "8 110 0"
+wait_for "$L" "hud Status strip: .*§aJump §e§l[1-5]s"
+for _ in $(seq 1 50); do [ "$(grep -c "GAME SOUND" "$O")" -gt "$S0" ] && break; sleep 0.1; done
+[ "$(grep -c "GAME SOUND" "$O")" -gt "$S0" ] || fail "no sound as Jump Boost ran out"
+flag system "Bob was killed by Alice. FINAL KILL!"
+wait_card "Alice \[Teammate"
+flag system "Alice was knocked into the void by Bob."
+wait_for "$L" "hud Status strip: .*§fAlice §e[45]s"
+flag system "Alice disconnected."
+wait_for "$L" "hud Status strip: .*§7Alice §8DC"
+# the Item Shop: what you can't afford dimmed, what you have marked; left clicks sent as middle clicks
+flag shop 1
+screen_is net.minecraft.client.gui.inventory.GuiChest
+wait_for "$O" "GAME RECT b0101014 at 44,36"
+wait_for "$O" "GAME RECT 6055ff55 at 62,36"
+wait_for "$O" "GAME RECT b0101014 at 80,36"
+grep -q "GAME RECT [0-9a-f]* at 26,36" "$O" && fail "an affordable item was tinted"
+flag menuclick 10
+wait_for "$O" "GAME CLICK 10 button 2 mode 3"
+flag menuclick 40
+wait_for "$O" "GAME CLICK 40 button 0 mode 0"
+flag key 1
+screen_is null
+flag location "lobby9 BEDWARS lobby9 LOBBY -"
+wait_for "$L" "location .*lobby9"
+grep -q "\[helpers\].*\(failed\|error\)\|menu tints failed\|menu drawing not available" "$L" && fail "helpers errors in the log"
+echo "ok  helpers: generator and event timers (holograms, sidebar, upgrades), traps, upgrades, effects, teammates, shop tints, middle clicks"
+
 # built-in Anticheat: the game's packets written back to bytes and read like a recording. Cheater
 # blocks right after every hit (Auto Block-Hit, reason on hover, card); Mate does too but is on your team.
 grep -q "enabled Anticheat " "$L" || fail "built-in Anticheat not enabled"
@@ -877,7 +927,7 @@ wait_for "$L" "location .*mini8A"
 sleep 1.2   # your name for the teammate rule is read once a second
 flag packets "$(python3 "$ROOT/tests/anticheat-fight.py")"
 wait_for "$O" "CHAT\[Client thread\]: §5§l✦ §r§9B Cheater §7flagged §5Auto Block-Hit §8(VL 2) HOVER{§fCheater §7- §5Auto Block-Hit §8(VL 2)|§7Blocked with their sword right after 10 of their last 10 hits"
-wait_for "$L" "card shown: Cheater \[Cheat Auto Block-Hit (VL 2)\]"
+wait_card "Cheater \[Cheat Auto Block-Hit (VL 2)\]"
 sleep 0.3
 grep -q "Mate §7flagged" "$O" && fail "a teammate was flagged"
 say "/check Cheater"
@@ -958,8 +1008,8 @@ cp "$ROOT/java/example-plugin/build/libs/example-plugin.jar" "$W/home/plugins/ex
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
 for _ in $(seq 1 100); do tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" && break; sleep 0.1; done
 tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded Example" || fail "re-inject didn't load"
-for _ in $(seq 1 50); do grep -q "hooks placed: 13" "$W/home/logs/prism.log" && break; sleep 0.1; done
-grep -q "hooks placed: 13" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
+for _ in $(seq 1 50); do grep -q "hooks placed: 15" "$W/home/logs/prism.log" && break; sleep 0.1; done
+grep -q "hooks placed: 15" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
 wait_for "$W/home/logs/prism.log" "enabled, connected=true server=embedded"   # attached to the open connection
 echo "ok  injected again, hooks placed again"
 echo "ALL PASSED"

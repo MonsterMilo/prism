@@ -70,4 +70,7 @@ public interface Game {
 
     /** The scoreboard on the right of the screen, or null if there's none. */
     prism.api.game.Sidebar sidebar();
+
+    /** The chest-like menu that's open (a server's shop or menu), or null when there's none. */
+    default prism.api.screen.Container container() { return null; }
 }

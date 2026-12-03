@@ -158,3 +158,25 @@ M net/minecraft/client/renderer/entity/RenderManager getEntityRenderObject
 C net/minecraft/network/play/server/S45PacketTitle
 M net/minecraft/network/play/server/S45PacketTitle getType
 M net/minecraft/network/play/server/S45PacketTitle getMessage
+# potion effects on you (Helpers' effect timers)
+M net/minecraft/entity/EntityLivingBase getActivePotionEffects
+C net/minecraft/potion/PotionEffect
+M net/minecraft/potion/PotionEffect getPotionID
+M net/minecraft/potion/PotionEffect getDuration
+M net/minecraft/potion/PotionEffect getAmplifier
+# the open chest menu (Helpers' shop helper)
+F net/minecraft/client/Minecraft currentScreen
+C net/minecraft/client/gui/inventory/GuiContainer
+F net/minecraft/client/gui/inventory/GuiContainer inventorySlots
+C net/minecraft/client/gui/inventory/GuiChest
+F net/minecraft/client/gui/inventory/GuiChest lowerChestInventory
+C net/minecraft/inventory/Container
+F net/minecraft/inventory/Container inventorySlots
+C net/minecraft/inventory/Slot
+F net/minecraft/inventory/Slot xDisplayPosition
+F net/minecraft/inventory/Slot yDisplayPosition
+F net/minecraft/inventory/Slot slotNumber
+F net/minecraft/inventory/Slot inventory
+M net/minecraft/inventory/Slot getStack
+C net/minecraft/world/IWorldNameable
+M net/minecraft/world/IWorldNameable getDisplayName

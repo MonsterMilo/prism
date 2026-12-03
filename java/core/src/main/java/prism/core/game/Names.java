@@ -47,6 +47,12 @@ final class Names {
         {"GameSettings", "net.minecraft.client.settings.GameSettings", "avh"},
         {"RenderManager", "net.minecraft.client.renderer.entity.RenderManager", "biu"},
         {"S45PacketTitle", "net.minecraft.network.play.server.S45PacketTitle", "hv"},
+        {"PotionEffect", "net.minecraft.potion.PotionEffect", "pf"},
+        {"GuiContainer", "net.minecraft.client.gui.inventory.GuiContainer", "ayl"},
+        {"GuiChest", "net.minecraft.client.gui.inventory.GuiChest", "ayr"},
+        {"Container", "net.minecraft.inventory.Container", "xi"},
+        {"Slot", "net.minecraft.inventory.Slot", "yg"},
+        {"IWorldNameable", "net.minecraft.world.IWorldNameable", "op"},
     };
 
     /** key, MCP, SRG, vanilla */
@@ -86,6 +92,14 @@ final class Names {
         {"RenderManager#viewerPosX", "viewerPosX", "field_78730_l", "h"},
         {"RenderManager#viewerPosY", "viewerPosY", "field_78731_m", "i"},
         {"RenderManager#viewerPosZ", "viewerPosZ", "field_78728_n", "j"},
+        {"Minecraft#currentScreen", "currentScreen", "field_71462_r", "m"},
+        {"GuiContainer#inventorySlots", "inventorySlots", "field_147002_h", "h"},
+        {"GuiChest#lowerChestInventory", "lowerChestInventory", "field_147015_w", "w"},
+        {"Container#inventorySlots", "inventorySlots", "field_75151_b", "c"},
+        {"Slot#xDisplayPosition", "xDisplayPosition", "field_75223_e", "f"},
+        {"Slot#yDisplayPosition", "yDisplayPosition", "field_75221_f", "g"},
+        {"Slot#slotNumber", "slotNumber", "field_75222_d", "e"},
+        {"Slot#inventory", "inventory", "field_75224_c", "d"},
     };
 
     /** key, descriptor (MCP and Forge), MCP, SRG, vanilla, vanilla descriptor */
@@ -172,5 +186,11 @@ final class Names {
         {"RenderManager#getEntityRenderObject", "(Lnet/minecraft/entity/Entity;)Lnet/minecraft/client/renderer/entity/Render;", "getEntityRenderObject", "func_78713_a", "a", "(Lpk;)Lbiv;"},
         {"S45PacketTitle#getType", "()Lnet/minecraft/network/play/server/S45PacketTitle$Type;", "getType", "func_179807_a", "a", "()Lhv$a;"},
         {"S45PacketTitle#getMessage", "()Lnet/minecraft/util/IChatComponent;", "getMessage", "func_179805_b", "b", "()Leu;"},
+        {"EntityLivingBase#getActivePotionEffects", "()Ljava/util/Collection;", "getActivePotionEffects", "func_70651_bq", "bl", "()Ljava/util/Collection;"},
+        {"PotionEffect#getPotionID", "()I", "getPotionID", "func_76456_a", "a", "()I"},
+        {"PotionEffect#getDuration", "()I", "getDuration", "func_76459_b", "b", "()I"},
+        {"PotionEffect#getAmplifier", "()I", "getAmplifier", "func_76458_c", "c", "()I"},
+        {"Slot#getStack", "()Lnet/minecraft/item/ItemStack;", "getStack", "func_75211_c", "d", "()Lzx;"},
+        {"IWorldNameable#getDisplayName", "()Lnet/minecraft/util/IChatComponent;", "getDisplayName", "func_145748_c_", "f_", "()Leu;"},
     };
 }

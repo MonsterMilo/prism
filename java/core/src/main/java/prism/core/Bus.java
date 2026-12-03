@@ -43,6 +43,12 @@ final class Bus {
         return event;
     }
 
+    /** Whether anyone listens for this event type (to skip building one every frame for nobody). */
+    boolean hasListeners(Class<?> type) {
+        for (Handler h : handlers) if (h.type.isAssignableFrom(type)) return true;
+        return false;
+    }
+
     private void failed(Handler h, Object event, Throwable t) {
         String who = (h.owner == null ? "core" : h.owner.name) + " failed handling " + event.getClass().getSimpleName();
         StackTraceElement[] st = t.getStackTrace();

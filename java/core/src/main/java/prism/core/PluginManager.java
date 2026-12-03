@@ -222,7 +222,7 @@ final class PluginManager {
     }
 
     /** Prism's built-in categories, in menu order: {@code builtin/<name>.plugin} (a plugin jar) inside the core jar. */
-    static final String[] BUILTINS = {"stats", "nicks", "tags", "lobby", "anticheat"};
+    static final String[] BUILTINS = {"stats", "nicks", "tags", "lobby", "anticheat", "helpers"};
 
     private static int builtinIndex(String file) {
         for (int i = 0; i < BUILTINS.length; i++) if (file.equals("builtin/" + BUILTINS[i] + ".jar")) return i;
