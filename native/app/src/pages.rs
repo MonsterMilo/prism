@@ -1749,8 +1749,15 @@ fn source_body(
             }
         });
     });
-    if !src.what.is_empty() {
-        ui.label(RichText::new(&src.what).size(12.5).color(t.muted));
+    if !src.what.is_empty() || !src.users.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            if !src.what.is_empty() {
+                ui.label(RichText::new(&src.what).size(12.5).color(t.muted));
+            }
+            if !src.users.is_empty() {
+                ui.label(RichText::new(format!("Used by {}", src.users.join(", "))).size(12.5).color(t.faint));
+            }
+        });
     }
     if !src.needs_key {
         return;

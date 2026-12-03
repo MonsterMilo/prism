@@ -12,6 +12,7 @@ import prism.api.Plugin;
 import prism.api.PluginContext;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.LocationEvent;
+import prism.api.nicks.NickNamedEvent;
 import prism.api.game.Sidebar;
 import prism.api.game.TabEntry;
 import prism.api.hypixel.Location;
@@ -44,6 +45,8 @@ public final class StatsPlugin implements Plugin {
     /** The game the columns are for: "bedwars", "duels", "skywars" or null (none). */
     private volatile String game;
     private NametagLine tagLine;
+    /** Nicks that Nicks named this server: their tab UUID -> the real account. */
+    private final Map<UUID, UUID> named = new ConcurrentHashMap<>();
     private final Pregame pregame = new Pregame(this);
     private Accounts accounts;
     private final List<TabColumn> columns = new ArrayList<>();
@@ -111,7 +114,9 @@ public final class StatsPlugin implements Plugin {
         show.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         tags.onChange(v -> tagLine.clear());
         sort.onChange(v -> applySort());
+        ctx.events().on(NickNamedEvent.class, e -> named.put(e.nick(), e.account()));
         ctx.events().on(LocationEvent.class, e -> {
+            named.clear();
             clearCells();
             pregame.reset();
             rebuild();   // Bed Wars and Duels have their own columns
@@ -191,8 +196,11 @@ public final class StatsPlugin implements Plugin {
         Map<UUID, Bedwars> next = new ConcurrentHashMap<>();
         for (TabEntry e : ctx.game().tabList()) {
             UUID id = e.uuid();
-            if (id == null || id.version() != 4) continue;   // Hypixel's NPCs and nicks aren't real accounts
-            Looked l = lookUp(id, time);
+            if (id == null) continue;
+            // Hypixel's NPCs and nicks aren't real accounts; a nick Nicks named shows its player's stats
+            UUID account = id.version() == 4 ? id : named.get(id);
+            if (account == null) continue;
+            Looked l = lookUp(account, time);
             boolean known = l != null && l.player != null;
             Columns.View v = new Columns.View();
             if (known) {
@@ -202,7 +210,7 @@ public final class StatsPlugin implements Plugin {
                 else v.sky = Sky.from(l.player, prefix);
             }
             if (wantGuild && tab) {
-                v.guild = guilds.of(id);
+                v.guild = guilds.of(account);
                 v.guildPending = v.guild == null;
             }
             if (v.bedwars != null) next.put(id, v.bedwars);

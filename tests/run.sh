@@ -101,6 +101,8 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b5":   # 30 of 100 final deaths were disconnects
             code, body = 200, '{"success":true,"player":{"displayname":"CleanGuy","lastLogin":1,"lastLogout":2,"achievements":{"bedwars_level":300},' \
                 '"stats":{"Bedwars":{"final_deaths_bedwars":100,"void_final_deaths_bedwars":60,"entity_attack_final_deaths_bedwars":10}}}}'
+        elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "007":   # RealGuy, who SkinNick is
+            code, body = 200, '{"success":true,"player":{"displayname":"RealGuy","achievements":{"bedwars_level":77},"stats":{"Bedwars":{"final_kills_bedwars":777,"final_deaths_bedwars":100}}}}'
         elif u.path == "/v2/player": code, body = 200, '{"success":true,"player":null}'
         elif u.path == "/v2/guild" and q.get("player", [""])[0] == "000000000000400080000000000000fd":
             code, body = 200, '{"success":true,"guild":{"name":"Testers","tag":"TST","exp":260000,"members":[' \
@@ -494,13 +496,16 @@ echo "ok  name tags: stats line above the name (with the game's labels, and afte
 
 # pregame (the sidebar is waiting): the first time someone talks, their stats go in chat, once each
 flag sidebar "§fWaiting..."
-hear "[MVP+] k3j9x0q2m1: hi" "Nobody_Here: hey" "[MVP+] k3j9x0q2m1: hello again" "Tester: me"
+hear "[MVP+] k3j9x0q2m1: hi" "§a[VIP] Nobody_Here§f: hey" "[MVP+] k3j9x0q2m1: hello again" "Tester: me"
 wait_for "$O" "✦ §r§f\[§f1§f0§f5§f✫§f\] §fk3j9x0q2m1 §7FKDR §a3.00 §7WLR §22.00 §7WS §74"
-wait_for "$O" "✦ §r§7Nobody_Here §8- not an account"
+for _ in $(seq 1 60); do grep -q "card shown: Nobody_Here \[Nick is nicked\]" "$L" && break; sleep 0.2; done
+grep -q "card shown: Nobody_Here \[Nick is nicked\]" "$L" || fail "a pregame talker who isn't an account wasn't called a nick"
 sleep 0.5
+grep -q "Nobody_Here §8-" "$O" && fail "Stats also wrote a line for a nick"
+grep -q "card shown: k3j9x0q2m1 \[Nick" "$L" && fail "a real account called a nick in pregame"
 [ "$(grep -c '✦ §r§f\[.*k3j9x0q2m1 §7FKDR' "$O")" = 1 ] || fail "pregame stats sent twice for one player"
 grep -q "✦ §r§f\[.*Tester §7FKDR\|✦ §r§7Tester §8-" "$O" && fail "pregame stats for yourself"
-echo "ok  pregame: stats in chat when someone talks, once each, nicks noted, not for yourself"
+echo "ok  pregame: stats in chat when someone talks, once each, not for yourself; talkers who aren't accounts are nicks"
 
 # /player: a window with someone's stats; your party (only on Hypixel); a guild's top members; nicks; Esc closes
 panel_has() { for _ in $(seq 1 50); do grep -q "$1" "$L" && return 0; sleep 0.1; done; fail "the window never showed '$1'"; }
@@ -752,7 +757,11 @@ shade CleanGuy 70ff5555 || fail "disconnects didn't make a light red row: $F"
 echo "$F" | grep -q "GAME TEXT §.TagGuy" && fail "a name was recoloured: $F"
 wait_for "$O" "§f§lTagGuy§r §7is §cSniper §8(Urchin)"
 wait_for "$L" "card shown: TagGuy \[Tagged is"
-grep -q "/v3/players.*0000000000a" "$W/api-posts" && fail "a nick was looked up"
+tr -d ' \n' < "$W/api-posts" | grep -q "/v3/players{[^}]*0000000000a" && fail "a nick was looked up"
+# a nick Nicks named (SkinNick is RealGuy): the real player's tags are asked for and their stats show on the nick's row
+tr -d ' \n' < "$W/api-posts" | grep -q "/v3/players{[^}]*00000000000040008000000000000007" || fail "a named nick's real account wasn't looked up for tags"
+for _ in $(seq 1 30); do tabkey; tabframe | grep -q "GAME TEXT §f777 at" && break; sleep 0.3; done
+tabframe | grep -q "GAME TEXT §f777 at" || fail "a named nick's row didn't get the real player's stats: $(tabframe)"
 grep -q "/v3/player/blacklist" "$W/api-posts" || fail "Aurora not asked"
 say "/prism set tags general.verified true"   # Tricklist's tag isn't confirmed
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "TrickGuy§r §6CC" || break; sleep 0.2; done
@@ -804,8 +813,22 @@ flag location "mini7C BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"   # the dodge went
 wait_for "$L" "location .*mini7C"
 sleep 3.5
 [ "$(grep -c "SERVER GOT C01PacketChatMessage /l$" "$O")" = 2 ] || fail "kept dodging after the world changed"
+# pregame names in tab and the world are "§k" + the join line's name: that's no nick
+flag tabadd "00000000-0000-2000-8000-0000000000c1 §kQz9 -"
+sleep 0.2
+flag system "Qz9 has joined (3/16)!"
+sleep 0.8
+grep -q "A nick §7joined" "$O" && fail "a pregame player (§k name in tab) was called a nick"
+# open queue: your own join line comes right after the new location, before its event
+say "/prism set lobby dodge.open true"
+sleep 0.3
+flag location "mini7D BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"
+flag system "Tester has joined (9/16)!"
+wait_for "$O" "§cDodging: §b[0-9]*+* §ealready in the lobby §7(9/16)"
+flag location "mini7E BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"
+wait_for "$L" "location .*mini7E"
 grep -q '"key": "dodge.parties"' "$C/lobby.schema.json" || fail "no Auto Dodge settings in the Pregame schema"
-echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change"
+echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change, §k names aren't nicks, open queue"
 
 # built-in Anticheat: the game's packets written back to bytes and read like a recording. Cheater
 # blocks right after every hit (Auto Block-Hit, reason on hover, card); Mate does too but is on your team.

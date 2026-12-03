@@ -834,11 +834,13 @@ final class Engine {
     private double speedMul(Player p, double t) { return 1 + 0.2 * (p.speedAmp > 0 ? p.speedAmp : 0); }
 
     private static final double[] FEET = {-0.3, 0.3};
+    /** Feet for "could they be standing here": positions come in 1/32 steps, so someone on the very edge can show up to 1/32 past it. */
+    private static final double[] STAND = {-0.3 - 1 / 32.0 - 0.001, 0.3 + 1 / 32.0 + 0.001};
 
     /** Anything solid under the 0.6-wide feet within {@code depth} blocks (or an unknown chunk). */
     private boolean supportBelow(double x, double y, double z, double depth) {
         World w = world;
-        for (double ox : FEET) for (double oz : FEET) {
+        for (double ox : STAND) for (double oz : STAND) {
             int bx = fl(x + ox), bz = fl(z + oz);
             if (!w.known(bx, bz)) return true;
             for (int yy = fl(y - 0.001); yy >= fl(y - depth); yy--) if (w.solidAt(bx, yy, bz)) return true;
@@ -869,7 +871,7 @@ final class Engine {
     /** A block (or unknown ground) within a block under the feet: one placed after {@code placedBefore} doesn't count, one that went after {@code goneSince} does. */
     private boolean couldStand(double x, double y, double z, double placedBefore, double goneSince) {
         World w = world;
-        for (double ox : FEET) for (double oz : FEET) {
+        for (double ox : STAND) for (double oz : STAND) {
             int bx = fl(x + ox), bz = fl(z + oz);
             if (!w.known(bx, bz)) return true;
             for (int yy = fl(y - 0.001); yy >= fl(y - 1.0); yy--) {

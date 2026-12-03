@@ -175,6 +175,8 @@ public final class LobbyPlugin implements Plugin {
     // ------------------------------------------------------------------ lobby state
 
     private void onLocation(Location loc) {
+        if (loc == handled) return;   // already seen at a chat line (the event comes a tick later)
+        handled = loc;
         // A world change after a dodge: it went through, one more in the row.
         if (dodged) {
             long now = System.currentTimeMillis();
@@ -189,6 +191,7 @@ public final class LobbyPlugin implements Plugin {
     }
 
     private String teamMode;
+    private Location handled;
 
     private void reset() {
         lobbyAt = System.currentTimeMillis();
@@ -235,7 +238,7 @@ public final class LobbyPlugin implements Plugin {
             Set<String> current = new HashSet<>();
             for (TabEntry e : tab) {
                 if (e.name() == null) continue;
-                String lower = e.name().toLowerCase(Locale.ROOT);
+                String lower = plain(e.name()).toLowerCase(Locale.ROOT);   // pregame names are "§k" + the join line's name
                 current.add(lower);
                 tabSeen.add(lower);
                 // Only your party shows with real names (version 4 UUIDs) in pregame.
@@ -251,7 +254,7 @@ public final class LobbyPlugin implements Plugin {
             if (pl.name() == null) continue;
             int id = pl.entityId();
             if (!started && spawnIds.add(id)) {
-                String lower = pl.name().toLowerCase(Locale.ROOT);
+                String lower = plain(pl.name()).toLowerCase(Locale.ROOT);
                 entities.put(lower, id);
                 spawns.add(new Spawn(id, lower, now));
             }
@@ -272,6 +275,9 @@ public final class LobbyPlugin implements Plugin {
             dodgeTimer = ctx.scheduler().later(cooldownWait(text), () -> { if (dodgeNext == next) next.run(); });
             return;
         }
+        // Hypixel sends your own join line right after the new location, before its event
+        Location here = ctx.hypixel().location();
+        if (here != null && here != handled) onLocation(here);
         if (readPartyLine(text) || !pregame || started) return;
         scan();
         if (text.equals(START)) {
@@ -851,6 +857,8 @@ public final class LobbyPlugin implements Plugin {
         }
         say("§7Not in a Bed Wars lobby");
     }
+
+    private static String plain(String s) { return s.replaceAll("\u00A7.", ""); }
 
     private void say(String text) {
         ctx.game().chat(LINE + text);
