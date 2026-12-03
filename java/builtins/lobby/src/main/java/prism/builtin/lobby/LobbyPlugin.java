@@ -139,7 +139,7 @@ public final class LobbyPlugin implements Plugin {
         window = p.choice("window", "Party window", "100 ms", WINDOWS).describe("Join lines this close together count as one party");
 
         Section d = ctx.settings().section("dodge", "Auto dodge").describe("Never in the last 2 seconds before the start");
-        dodgeOn = d.toggle("on", "Auto dodge", true).describe("Turns every dodge below on or off");
+        dodgeOn = d.toggle("on", "Auto dodge", false).describe("Turns every dodge below on or off");
         partyOn = d.toggle("parties", "Parties", false).describe("Dodges when a party joins");
         partyDodge = d.choice("partysize", "Party size", "3+", PARTY_SIZES).describe("How big a party it dodges");
         nickOn = d.toggle("nicks", "Nicks", false).describe("Dodges when nicks are in the lobby");
