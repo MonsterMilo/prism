@@ -531,6 +531,15 @@ impl App {
                 });
             }
             let build = self.install.as_ref().ok().map(|i| i.build.clone());
+            self.icon_textures.retain(|pid, _| self.icons.contains_key(pid));
+            for (pid, icon) in &self.icons {
+                if !self.icon_textures.contains_key(pid) {
+                    let (w, h, px) = icon.as_ref();
+                    let img = egui::ColorImage::from_rgba_unmultiplied([*w, *h], px);
+                    let tex = ui.ctx().load_texture(format!("game-icon-{pid}"), img, egui::TextureOptions::LINEAR);
+                    self.icon_textures.insert(*pid, tex);
+                }
+            }
             for g in &self.games {
                 // injected with another build of Prism (from before an update)
                 let older = g.injected && build.is_some() && g.build.is_some() && g.build != build;
@@ -562,12 +571,11 @@ impl App {
                 };
                 widgets::card(ui, |ui| {
                     ui.horizontal(|ui| {
-                        widgets::icon_tile(
-                            ui,
-                            Icon::Cube,
-                            if col == t.faint { t.muted } else { col },
-                            44.0,
-                        );
+                        let tint = if col == t.faint { t.muted } else { col };
+                        match self.icon_textures.get(&g.pid) {
+                            Some(tex) => widgets::image_tile(ui, tex, tint, 44.0),
+                            None => widgets::icon_tile(ui, Icon::Cube, tint, 44.0),
+                        };
                         ui.add_space(4.0);
                         ui.vertical(|ui| {
                             // room for the buttons on the right: none, one, or Unload and Reload
@@ -583,8 +591,10 @@ impl App {
                             ui.set_max_width(ui.available_width() - buttons);
                             ui.spacing_mut().item_spacing.y = 0.0;
                             ui.add_space(3.0);
-                            ui.add(egui::Label::new(semi(&g.title, 15.0).color(t.text)).truncate());
-                            widgets::status(ui, word, col);
+                            let (name, detail) = g.client();
+                            ui.add(egui::Label::new(semi(&name, 15.0).color(t.text)).truncate())
+                                .on_hover_text(&g.title);
+                            widgets::status_detail(ui, word, col, &detail);
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if working {

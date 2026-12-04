@@ -119,10 +119,18 @@ struct Snapshot {
     app_log: String,
     /// each game's line from the agent (bin\status-<pid>): "starting", "started", "failed: …", "stayed loaded"
     agent: HashMap<u32, String>,
+    /// each game window's icon (its client's logo), once read
+    icons: HashMap<u32, Arc<Icon>>,
 }
 
+/// A window icon as RGBA: (width, height, pixels).
+type Icon = (usize, usize, Vec<u8>);
+
+/// Window icons already read (None: not set yet, asked again a little later).
+type IconCache = HashMap<u32, (Option<Arc<Icon>>, Instant)>;
+
 impl Snapshot {
-    fn read(home: &std::path::Path) -> Snapshot {
+    fn read(home: &std::path::Path, icon_cache: &mut IconCache) -> Snapshot {
         let taken = Instant::now();
         #[allow(unused_mut)]
         let mut games = prism_inject::list_games();
@@ -167,7 +175,15 @@ impl Snapshot {
         let sources = files::sources(home);
         let agent = files::agent_status(home, &games.iter().map(|g| g.pid).collect::<Vec<_>>());
         let app_log = files::log_tail(home, "app.log", 200);
-        Snapshot { taken, games, plugins, disabled, schemas, values, sources, log, app_log, agent }
+        icon_cache.retain(|pid, _| games.iter().any(|g| g.pid == *pid));
+        for g in &games {
+            let stale = icon_cache.get(&g.pid).is_none_or(|(icon, at)| icon.is_none() && at.elapsed() > Duration::from_secs(5));
+            if stale {
+                icon_cache.insert(g.pid, (prism_inject::window_icon(g.pid).map(Arc::new), Instant::now()));
+            }
+        }
+        let icons = icon_cache.iter().filter_map(|(pid, (icon, _))| icon.clone().map(|i| (*pid, i))).collect();
+        Snapshot { taken, games, plugins, disabled, schemas, values, sources, log, app_log, agent, icons }
     }
 }
 
@@ -222,9 +238,10 @@ fn spawn_update_checker(jobs: mpsc::Sender<Job>, enabled: Arc<AtomicBool>, ctx: 
 fn spawn_refresher(home: PathBuf, ctx: egui::Context) -> (mpsc::Sender<()>, mpsc::Receiver<Snapshot>) {
     let (ask_tx, ask_rx) = mpsc::channel::<()>();
     let (snap_tx, snap_rx) = mpsc::channel();
+    let mut icon_cache = IconCache::new();
     std::thread::spawn(move || loop {
         // a bad jar or file must not end this thread (the app would freeze on a stale list)
-        let snap = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Snapshot::read(&home)));
+        let snap = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Snapshot::read(&home, &mut icon_cache)));
         if let Ok(snap) = snap {
             if snap_tx.send(snap).is_err() {
                 return;
@@ -245,6 +262,9 @@ struct App {
     install: Result<files::Install, String>,
     settings: files::Settings,
     games: Vec<GameProcess>,
+    /// each game window's icon, and the texture made from it
+    icons: HashMap<u32, Arc<Icon>>,
+    icon_textures: HashMap<u32, egui::TextureHandle>,
     plugins: Vec<files::PluginFile>,
     /// plugin ids switched off
     disabled: Vec<String>,
@@ -351,6 +371,8 @@ impl App {
             install,
             settings,
             games: Vec::new(),
+            icons: HashMap::new(),
+            icon_textures: HashMap::new(),
             plugins: Vec::new(),
             disabled: Vec::new(),
             schemas: HashMap::new(),
@@ -507,6 +529,7 @@ impl App {
         self.agent = snap.agent;
         let reload: Vec<u32> = done.into_iter().filter(|pid| self.reloading.remove(pid) && live.contains(pid)).collect();
         self.games = snap.games;
+        self.icons = snap.icons;
         self.plugins = snap.plugins;
         self.disabled = snap.disabled;
         self.schemas = snap.schemas;
