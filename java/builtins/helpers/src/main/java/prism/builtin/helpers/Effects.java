@@ -105,7 +105,7 @@ final class Effects {
             if (label == null) continue;
             int s = e.seconds();
             if (s > 3600) continue;   // a map's own endless effect
-            check(e.id(), label, s, warn);
+            if (!e.id().equals("mining_fatigue")) check(e.id(), label, s, warn);   // a trap running out needs no warning
             append(out, label + (e.amplifier() > 0 ? " " + Gens.roman(e.amplifier() + 1) : ""), s);
         }
         if (milkUntil > now) {

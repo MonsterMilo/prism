@@ -37,7 +37,7 @@ public final class StatsPlugin implements Plugin {
     static final String[] MODES = {"This mode", "Overall"};
 
     private PluginContext ctx;
-    private Source hypixel;
+    private Source hypixel, aurora;
     private Setting<Boolean> show, colours, tags, talk;
     private Setting<String> mode, sort;
     private Setting<List<String>> picks, tagPicks, duelPicks, duelTagPicks, skyPicks, skyTagPicks;
@@ -94,7 +94,8 @@ public final class StatsPlugin implements Plugin {
         picks = tab.columns("columns", "Bed Wars columns", COLUMNS, labels(Stat.STARS, Stat.FKDR, Stat.WLR, Stat.FINALS, Stat.WINS),
                 Columns.options(BEDWARS)).describe("Drag to reorder");
         sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, Stat.labels()).describe("Stronger players first in each team");
-        Source aurora = ctx.sources().source("aurora", "Aurora", "Monthly stats", "api.bordic.xyz").key("?key");
+        aurora = ctx.sources().source("aurora", "Aurora", "Monthly stats, and stats without a Hypixel key", "api.bordic.xyz").key("?key")
+                .optionalKey();   // its saved Hypixel profiles need no key
         Source urchin = ctx.sources().source("urchin", "Urchin", "Monthly stats", "api.urchin.gg").key("X-API-Key");
         monthly = new Monthly(aurora, urchin, () -> period != null && "This month".equals(period.get()));
         Section above = ctx.settings().section("nametags", "Name tags").describe("A line of stats above players' names");
@@ -198,10 +199,16 @@ public final class StatsPlugin implements Plugin {
         }
         boolean tab = show.get() && !columns.isEmpty(), above = tags.get();
         boolean on = now != null && (tab || above);
-        if (on && !hypixel.hasKey()) {   // nothing to show without the player's key
+        Source from = statsFrom();
+        if (from != lookedFrom) {   // a key added or Aurora turned on/off: what was looked up came from elsewhere
+            lookedFrom = from;
+            generation.incrementAndGet();
+            looked.clear();
+        }
+        if (on && statsFrom() == null) {   // nothing to show without the player's key (or Aurora)
             noKey();
             on = false;
-        }
+        } else if (on && statsFrom() == aurora) auroraNote();
         if (on != active) {
             active = on;
             if (!on) clearCells();
@@ -310,6 +317,28 @@ public final class StatsPlugin implements Plugin {
         ctx.game().say(Style.WARN + "Add your Hypixel key in Sources and keys to see stats");
     }
 
+    private boolean toldAurora;
+
+    /** Once a session: stats come from Aurora's saved profiles, which can be behind. */
+    void auroraNote() {
+        if (toldAurora) return;
+        toldAurora = true;
+        ctx.game().say("Stats from Aurora" + Style.SEP + "no Hypixel key, so they can be out of date");
+    }
+
+    /** Where players' stats come from: Hypixel with the player's key, else Aurora's saved profiles, else null. */
+    Source statsFrom() {
+        if (hypixel.hasKey()) return hypixel;
+        return aurora != null && aurora.usable() ? aurora : null;
+    }
+
+    private java.util.concurrent.CompletableFuture<Reply> profile(UUID id) {
+        Source s = statsFrom();
+        String plain = id.toString().replace("-", "");
+        if (s == null) s = hypixel;   // answers "no key"
+        return s == aurora ? aurora.get("/v3/cache/hypixel?uuid=" + plain) : hypixel.get("/v2/player?uuid=" + plain);
+    }
+
     /** One hint per session when a monthly column is shown without a key for it. */
     private void noMonthKey() {
         if (toldNoMonthKey) return;
@@ -360,9 +389,10 @@ public final class StatsPlugin implements Plugin {
         Looked l = looked.get(id);
         if (l != null && !l.pending && !l.failed)
             return java.util.concurrent.CompletableFuture.completedFuture(l);
-        return hypixel.get("/v2/player?uuid=" + id.toString().replace("-", "")).thenApply(r -> {
+        int asked = generation.get();
+        return profile(id).thenApply(r -> {
             Looked n = read(r, l);
-            looked.put(id, n);
+            if (generation.get() == asked) looked.put(id, n);
             return n;
         });
     }
@@ -372,17 +402,24 @@ public final class StatsPlugin implements Plugin {
         Looked before = looked.get(id);
         looked.put(id, new Looked(before == null ? null : before.player, time, true, false));
         asking.incrementAndGet();
-        hypixel.get("/v2/player?uuid=" + id.toString().replace("-", "")).whenComplete((r, t) -> {
+        int asked = generation.get();
+        profile(id).whenComplete((r, t) -> {
             asking.decrementAndGet();
-            looked.put(id, read(r, before));
+            if (generation.get() == asked) looked.put(id, read(r, before));
         });
     }
+
+    /** Where the saved lookups came from; they're dropped when that changes. */
+    private volatile Source lookedFrom;
+    /** Bumped when the saved lookups are dropped, so answers still on their way are thrown away. */
+    private final java.util.concurrent.atomic.AtomicInteger generation = new java.util.concurrent.atomic.AtomicInteger();
 
     /** A failed reply in a few words. */
     static String why(Reply r) {
         if (r == null) return "no answer";
         if (r.status() == 401 || r.status() == 403) return "key refused";
         if (r.status() == 429) return "rate limited";
+        if (r.status() == 404) return "no saved stats";
         if (r.status() != 0) return "Hypixel answered " + r.status();
         return r.error() == null || r.error().isEmpty() ? "no answer" : r.error();
     }

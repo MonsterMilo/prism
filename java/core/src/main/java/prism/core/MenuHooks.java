@@ -57,6 +57,45 @@ final class MenuHooks {
         }
     }
 
+    // Slot by slot (Lunar): the tints worked out once a tick, each drawn as its slot is
+    private Object tintScreen;
+    private long tintTick = -1;
+    private MenuSnap tintMenu;
+    private int[] tints;
+    private java.lang.reflect.Field slotNumber;
+
+    /** A chest menu's slot was just drawn: its tint goes over it (only on clients where {@link #drawn} has no spot). */
+    void slotDrawn(Object screen, Object slot) {
+        if (broken || !bus.hasListeners(ContainerDrawEvent.class)) return;
+        long tick = ClientThread.ticks();
+        if (screen != tintScreen || tick != tintTick) {
+            tintScreen = screen;
+            tintTick = tick;
+            tints = null;
+            tintMenu = game.containerOf(screen);
+            if (tintMenu != null) {
+                ContainerDrawEvent e = bus.post(new ContainerDrawEvent(tintMenu));
+                int[] t = new int[tintMenu.size()];
+                boolean any = false;
+                for (int i = 0; i < t.length; i++) any |= (t[i] = e.tintOf(i)) != 0;
+                if (any) tints = t;
+            }
+        }
+        int[] t = tints;
+        MenuSnap menu = tintMenu;
+        if (t == null || menu == null || !resolve()) return;
+        try {
+            int i = slotNumber.getInt(slot);   // the chest's slots come first, in the menu's order
+            if (i < 0 || i >= t.length || t[i] == 0) return;
+            disableDepth.invoke(null);
+            game.draw().rect(menu.x(i), menu.y(i), menu.x(i) + 16, menu.y(i) + 16, t[i]);
+            enableDepth.invoke(null);
+        } catch (Exception ex) {
+            broken = true;
+            log.error("menu tints failed", ex);
+        }
+    }
+
     boolean clicked(Object[] args) {
         if (!bus.hasListeners(ContainerClickEvent.class)) return false;
         MenuSnap menu = game.containerOf(args[0]);
@@ -74,6 +113,8 @@ final class MenuHooks {
             Class<?> gl = Class.forName(Remap.cls(mappings, "net.minecraft.client.renderer.GlStateManager"), false, loader);
             disableDepth = gl.getMethod(Remap.member(mappings, "disableDepth", "func_179097_i"));
             enableDepth = gl.getMethod(Remap.member(mappings, "enableDepth", "func_179126_j"));
+            Class<?> slot = Class.forName(Remap.cls(mappings, "net.minecraft.inventory.Slot"), false, loader);
+            slotNumber = slot.getField(Remap.member(mappings, "slotNumber", "field_75222_d"));
             resolved = true;
         } catch (Throwable t) {
             broken = true;

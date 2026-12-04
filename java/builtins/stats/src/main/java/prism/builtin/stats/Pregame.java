@@ -40,7 +40,7 @@ final class Pregame {
         LocalPlayer me = ctx.game().player();
         if (me != null && (me.shownName().equalsIgnoreCase(name) || me.name().equalsIgnoreCase(name))) return;
         if (!inPregame(ctx) || !seen.add(name.toLowerCase(Locale.ROOT))) return;
-        if (!stats.hypixel().hasKey()) {
+        if (stats.statsFrom() == null) {
             stats.noKey();
             return;
         }

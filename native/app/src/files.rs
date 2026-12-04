@@ -506,6 +506,8 @@ pub struct SectionSchema {
     pub folded: bool,
     /// A table of toggles (alert routes): the column names, row by row; empty for a normal section.
     pub columns: Vec<String>,
+    /// "list" (a row each), "compact" (one line each, description on hover) or "tiles" (toggles side by side)
+    pub layout: String,
     pub settings: Vec<SettingSchema>,
 }
 
@@ -574,6 +576,7 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
             description: str_of(sec, "description"),
             folded: sec.get("folded").and_then(Value::as_bool).unwrap_or(false),
             columns: strings(sec, "columns"),
+            layout: sec.get("layout").and_then(Value::as_str).unwrap_or("list").to_string(),
             settings,
         });
     }

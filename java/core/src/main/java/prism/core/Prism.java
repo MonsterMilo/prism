@@ -21,7 +21,7 @@ import prism.core.net.Connections;
  */
 public final class Prism {
 
-    public static final String VERSION = "0.38.2";
+    public static final String VERSION = "0.39.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -36,6 +36,8 @@ public final class Prism {
     private static volatile AlertService alerts;
     private static volatile SourceService sources;
     private static PluginSettings coreSettings;
+    /** Menu tints drawn slot by slot (where the hook before the menu's labels has no spot, as on Lunar). */
+    private static volatile boolean slotTints;
 
     private Prism() {}
 
@@ -121,6 +123,10 @@ public final class Prism {
 
                 public void menuDrawn(Object screen) { menus.drawn(screen); }
 
+                public void menuSlotDrawn(Object screen, Object slot) {
+                    if (slotTints) menus.slotDrawn(screen, slot);
+                }
+
                 public boolean menuClicked(Object[] args) { return menus.clicked(args); }
 
                 public prism.core.game.ChatBoxImpl chatBox() { return chatBox; }
@@ -144,6 +150,7 @@ public final class Prism {
             log.info("hooks placed: " + hooks.install());
             // faces move each line's text: without the hook before it's drawn (Lunar draws the chat its own way) there are none
             chatBox.facesAvailable(hooks.placed("chat-draw-text"));
+            slotTints = !hooks.placed("menu-draw") && hooks.placed("menu-slot");
             conns.attachCurrent(ClientThread.minecraft());
             plugins = new PluginManager(dir, Prism.class.getClassLoader(), bus, game, connections, commands);
             coreSettings = new PluginSettings(new PluginInfo("prism", "Prism", VERSION, ""), dir.resolve("config"),

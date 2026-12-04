@@ -40,6 +40,12 @@ public final class TabRenderer {
 
         /** Plugins' lines under the server's footer; empty for none. */
         default List<String> footer() { return new ArrayList<>(); }
+
+        /** Whether a plugin hides some of the server's footer lines. */
+        default boolean hidingFooter() { return false; }
+
+        /** Whether this server footer line (plain text) is hidden. */
+        default boolean hideFooter(String plain) { return false; }
     }
 
     private static final int GAP = 6, ROW = 9;
@@ -62,7 +68,7 @@ public final class TabRenderer {
     public boolean render(Object overlay, int width, Object scoreboard, Object objective, Model model) {
         if (failed) return false;
         List<String> heads = model.headings();
-        if (heads.isEmpty() && !model.labelled() && model.footer().isEmpty()) return false;
+        if (heads.isEmpty() && !model.labelled() && model.footer().isEmpty() && !hidesSomething(overlay, model)) return false;
         try {
             draw(overlay, width, scoreboard, objective, model, heads);
             return true;
@@ -153,7 +159,7 @@ public final class TabRenderer {
         int boxW = cellW * gridCols + (gridCols - 1) * 5;
         int fontH = (Integer) m.get("FontRenderer#FONT_HEIGHT", fr);
         List<String> header = lines(fr, m.get("GuiPlayerTabOverlay#header", overlay), width - 50);
-        List<String> footer = new ArrayList<>(lines(fr, m.get("GuiPlayerTabOverlay#footer", overlay), width - 50));
+        List<String> footer = serverFooter(fr, m.get("GuiPlayerTabOverlay#footer", overlay), width - 50, model);
         for (String line : model.footer()) footer.addAll(wrap(fr, line, width - 50));
         for (String s : header) boxW = Math.max(boxW, width(fr, s));
         for (String s : footer) boxW = Math.max(boxW, width(fr, s));
@@ -244,6 +250,50 @@ public final class TabRenderer {
         if (component == null) return new ArrayList<>();
         String text = (String) m.call("IChatComponent#getFormattedText", component);
         return (List<String>) m.call("FontRenderer#listFormattedStringToWidth", fr, text, max);
+    }
+
+    /** Whether a plugin hides one of the server's footer lines that's there now. */
+    private boolean hidesSomething(Object overlay, Model model) {
+        if (!model.hidingFooter()) return false;
+        try {
+            Object footer = m.get("GuiPlayerTabOverlay#footer", overlay);
+            if (footer == null) return false;
+            String text = (String) m.call("IChatComponent#getUnformattedText", footer);
+            for (String line : text.split("\n")) if (model.hideFooter(line.replaceAll("\u00A7.", "").trim())) return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+        return false;
+    }
+
+    /** The server's footer, less the lines plugins hide, each wrapped to {@code max}. */
+    private List<String> serverFooter(Object fr, Object component, int max, Model model) {
+        if (component == null) return new ArrayList<>();
+        if (!model.hidingFooter()) return new ArrayList<>(lines(fr, component, max));
+        String text = (String) m.call("IChatComponent#getFormattedText", component);
+        List<String> out = new ArrayList<>();
+        String carry = "";   // colours from the lines before, which the next line goes on with
+        for (String line : text.split("\n", -1)) {
+            String plain = line.replaceAll("\u00A7.", "").trim();
+            String shown = carry + line;
+            carry = lastColours(shown);
+            if (model.hideFooter(plain)) continue;
+            out.addAll(wrap(fr, shown, max));
+        }
+        return out;
+    }
+
+    /** The colour and style codes still in effect at the end of {@code s}. */
+    private static String lastColours(String s) {
+        StringBuilder codes = new StringBuilder();
+        for (int i = 0; i + 1 < s.length(); i++) {
+            if (s.charAt(i) != '\u00A7') continue;
+            char c = Character.toLowerCase(s.charAt(i + 1));
+            if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == 'r') codes.setLength(0);
+            if (c != 'r') codes.append('\u00A7').append(c);
+            i++;
+        }
+        return codes.toString();
     }
 
     @SuppressWarnings("unchecked")

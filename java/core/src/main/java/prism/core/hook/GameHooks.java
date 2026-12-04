@@ -47,6 +47,9 @@ public final class GameHooks {
         /** A menu's slots are drawn (inside the menu's own coordinates); its labels and tooltip come next. */
         default void menuDrawn(Object screen) {}
 
+        /** A chest menu slot was drawn (its item is on screen): args are {screen, slot}. Only used where menu-draw has no spot. */
+        default void menuSlotDrawn(Object screen, Object slot) {}
+
         /** A menu slot was clicked: args are {screen, slot, button, mode}; button and mode may be replaced. True cancels. */
         default boolean menuClicked(Object[] args) { return false; }
 
@@ -155,6 +158,12 @@ public final class GameHooks {
                 "net/minecraft/client/gui/inventory/GuiContainer", "drawGuiContainerForegroundLayer", "func_146979_b", "(II)V",
                 new int[] {0}, args -> {
                     t.menuDrawn(args[0]);
+                    return false;
+                }).optional());
+        // Lunar wraps the call above with its own: then each slot's tint goes on as the slot is drawn
+        hooks.add(Hook.tail("menu-slot", "net/minecraft/client/gui/inventory/GuiContainer", "drawSlot", "func_146977_a",
+                "(Lnet/minecraft/inventory/Slot;)V", new int[] {0, 1}, args -> {
+                    t.menuSlotDrawn(args[0], args[1]);
                     return false;
                 }).optional());
         hooks.add(Hook.head("menu-click", "net/minecraft/client/gui/inventory/GuiContainer", "handleMouseClick", "func_146984_a",
