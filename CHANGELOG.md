@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.38.2
+- Sniper score: account signs count 1.5x under 100 stars (still not red on their own)
+
 ## 0.38.1
 - Sniper score: a new or low-level account no longer turns red on its own; those signs only add to a tag or disconnects
 

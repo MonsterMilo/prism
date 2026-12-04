@@ -21,7 +21,7 @@ import prism.core.net.Connections;
  */
 public final class Prism {
 
-    public static final String VERSION = "0.38.1";
+    public static final String VERSION = "0.38.2";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
