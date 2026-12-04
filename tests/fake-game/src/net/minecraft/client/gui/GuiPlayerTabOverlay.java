@@ -19,6 +19,8 @@ public class GuiPlayerTabOverlay extends Gui {
 
     public void setFooter(net.minecraft.util.IChatComponent footer) { this.footer = footer; }
 
+    public void setHeader(net.minecraft.util.IChatComponent header) { this.header = header; }
+
     public String getPlayerName(NetworkPlayerInfo info) { return info.getGameProfile().getName(); }
 
     public void renderPlayerlist(int width, net.minecraft.scoreboard.Scoreboard scoreboard, net.minecraft.scoreboard.ScoreObjective objective) {

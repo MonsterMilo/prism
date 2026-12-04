@@ -454,6 +454,7 @@ public final class StatsPlugin implements Plugin {
         if (loc != null) return !loc.inGame() ? null : loc.is("BEDWARS") ? "bedwars" : loc.is("DUELS") ? "duels"
                 : loc.is("SKYWARS") ? "skywars" : null;
         Sidebar side = ctx.game().sidebar();
+        if (side != null && side.lobby()) return null;
         String title = side == null ? "" : side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT);
         return title.contains("BED WARS") ? "bedwars" : title.contains("DUELS") ? "duels" : title.contains("SKYWARS") ? "skywars" : null;
     }

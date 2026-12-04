@@ -49,4 +49,10 @@ public interface TabList {
      * gets each line's plain text, without colours. Null shows them all again. Every plugin's rule applies.
      */
     default void hideFooterLines(java.util.function.Predicate<String> line) {}
+
+    /**
+     * Hides the server's header lines (at the top of the tab list) that {@code line} says yes to; it
+     * gets each line's plain text, without colours. Null shows them all again. Every plugin's rule applies.
+     */
+    default void hideHeaderLines(java.util.function.Predicate<String> line) {}
 }

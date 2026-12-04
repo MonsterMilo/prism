@@ -28,6 +28,7 @@ final class Vanilla {
         m.put("field_71474_y", "t");
         m.put("field_74319_N", "aA");
         m.put("field_74330_P", "aC");
+        m.put("field_75222_d", "e");
         m.put("field_78288_b", "a");
         m.put("func_146158_b", "d");
         m.put("func_146227_a", "a");
@@ -39,6 +40,7 @@ final class Vanilla {
         m.put("func_146274_d", "k");
         m.put("func_146281_b", "m");
         m.put("func_146286_b", "b");
+        m.put("func_146977_a", "a");
         m.put("func_146979_b", "b");
         m.put("func_146984_a", "a");
         m.put("func_147108_a", "a");

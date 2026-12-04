@@ -7,8 +7,13 @@ next release go under "Unreleased" (main only releases when the version changes)
 ## Unreleased
 - Chat tabs: switching back to All no longer freezes for a moment on a long chat (it puts back the newest 300 messages)
 - Blacklist Tags: hover the "is tagged" line to see each tag's reason
+- Blacklist Tags: the party chat line lists every tag and all its sources
 - Stats: "In replays" (off by default) shows stat columns in the tab list while watching a Hypixel replay
 - Team hitboxes are on by default (they show when hitboxes are on with F3+B)
+- "Hide tab ads" takes out MC.HYPIXEL.NET as well as STORE.HYPIXEL.NET, in lobbies too
+- Loaded while in a lobby: no stats or tag lookups there (the lobby's sidebar looked like a game's)
+- Badlion: the chest menu hooks are placed (a name was missing); Hypixel's China address counts as Hypixel
+- Plugins: `TabList.hideHeaderLines` and `Sidebar.lobby()`
 
 ## 0.40.0
 - Report a bug: a small link under Log in the app sends a note and Prism's logs (keys taken out) to Prism's maker

@@ -412,10 +412,21 @@ public final class TagsPlugin implements Plugin {
             if (text.length() > 0) text.append("§7, ");
             text.append(tag);
         }
+        // party chat: every tag with all its sources, "Sniper (Urchin, Aurora), Cheater (Xadia)"
+        Map<String, List<String>> bySource = new LinkedHashMap<>();
+        for (Tag t : tags) {
+            List<String> from = bySource.computeIfAbsent(t.type, k -> new ArrayList<>());
+            if (!from.contains(t.source)) from.add(t.source);
+        }
+        StringBuilder party = new StringBuilder();
+        for (Map.Entry<String, List<String>> e : bySource.entrySet()) {
+            if (party.length() > 0) party.append(", ");
+            party.append(e.getKey()).append(" (").append(String.join(", ", e.getValue())).append(')');
+        }
         String who = shown(id);
         tagged.alert().player(name).text("is " + text).chat(Style.TAG + who + " §7is " + text)
                 .hover(who + "\n" + Style.HOVER_RULE + "\n" + hover)
-                .party(name + " is tagged: " + tags.get(0).type + " (" + tags.get(0).source + ")").send();
+                .party(name + " is tagged: " + party).send();
     }
 
     /** A tag's reason fits a hover box this wide (characters). */
@@ -470,7 +481,8 @@ public final class TagsPlugin implements Plugin {
         Location loc = ctx.hypixel().location();
         if (loc != null) return loc.inGame();
         Sidebar side = ctx.game().sidebar();
-        String title = side == null ? "" : side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT);
+        if (side == null || side.lobby()) return false;
+        String title = side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT);
         return title.contains("BED WARS") || title.contains("DUELS") || title.contains("SKYWARS");
     }
 

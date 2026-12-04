@@ -78,7 +78,8 @@ final class HypixelService implements Hypixel {
         String host = address.toLowerCase(java.util.Locale.ROOT);
         int colon = host.lastIndexOf(':');
         if (colon > 0) host = host.substring(0, colon);
-        return host.equals("hypixel.net") || host.endsWith(".hypixel.net");
+        if (host.endsWith(".")) host = host.substring(0, host.length() - 1);   // "mc.hypixel.net." is the same server
+        return host.equals("hypixel.net") || host.endsWith(".hypixel.net") || host.endsWith(".hypixel.net.cn");
     }
 
     @Override public boolean connected() { return connected; }

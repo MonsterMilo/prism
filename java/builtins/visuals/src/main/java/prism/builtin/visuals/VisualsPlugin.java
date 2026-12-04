@@ -49,7 +49,7 @@ public final class VisualsPlugin implements Plugin {
         Section g = ctx.settings().section("game", "In game");
         hotbarOn = g.toggle("hotbar", "Hotbar slide", false).describe("The selection box slides between slots");
         hitboxesOn = g.toggle("hitboxes", "Team hitboxes", true).describe("Hitboxes (F3+B) in each player's team colour, arrows in their shooter's");
-        Setting<Boolean> storeAd = g.toggle("storead", "Hide store ad", true).describe("Takes the STORE.HYPIXEL.NET line out of the tab list");
+        Setting<Boolean> storeAd = g.toggle("storead", "Hide tab ads", true).describe("Takes the MC.HYPIXEL.NET and STORE.HYPIXEL.NET lines out of the tab list");
         storeAd.onChange(v -> applyStoreAd(v));
         applyStoreAd(storeAd.get());
 
@@ -125,6 +125,7 @@ public final class VisualsPlugin implements Plugin {
 
     private void applyStoreAd(boolean hide) {
         ctx.tab().hideFooterLines(hide ? line -> line.toLowerCase(java.util.Locale.ROOT).contains("store.hypixel.net") : null);
+        ctx.tab().hideHeaderLines(hide ? line -> line.toLowerCase(java.util.Locale.ROOT).contains("mc.hypixel.net") : null);
     }
 
     private void applyHitboxes() {

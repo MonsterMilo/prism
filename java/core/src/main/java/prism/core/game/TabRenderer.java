@@ -46,6 +46,12 @@ public final class TabRenderer {
 
         /** Whether this server footer line (plain text) is hidden. */
         default boolean hideFooter(String plain) { return false; }
+
+        /** Whether a plugin hides some of the server's header lines. */
+        default boolean hidingHeader() { return false; }
+
+        /** Whether this server header line (plain text) is hidden. */
+        default boolean hideHeader(String plain) { return false; }
     }
 
     private static final int GAP = 6, ROW = 9;
@@ -158,8 +164,8 @@ public final class TabRenderer {
         int y = 10;
         int boxW = cellW * gridCols + (gridCols - 1) * 5;
         int fontH = (Integer) m.get("FontRenderer#FONT_HEIGHT", fr);
-        List<String> header = lines(fr, m.get("GuiPlayerTabOverlay#header", overlay), width - 50);
-        List<String> footer = serverFooter(fr, m.get("GuiPlayerTabOverlay#footer", overlay), width - 50, model);
+        List<String> header = serverLines(fr, m.get("GuiPlayerTabOverlay#header", overlay), width - 50, model.hidingHeader() ? model::hideHeader : null);
+        List<String> footer = serverLines(fr, m.get("GuiPlayerTabOverlay#footer", overlay), width - 50, model.hidingFooter() ? model::hideFooter : null);
         for (String line : model.footer()) footer.addAll(wrap(fr, line, width - 50));
         for (String s : header) boxW = Math.max(boxW, width(fr, s));
         for (String s : footer) boxW = Math.max(boxW, width(fr, s));
@@ -252,36 +258,55 @@ public final class TabRenderer {
         return (List<String>) m.call("FontRenderer#listFormattedStringToWidth", fr, text, max);
     }
 
-    /** Whether a plugin hides one of the server's footer lines that's there now. */
+    /** Whether a plugin hides one of the server's header or footer lines that's there now. */
     private boolean hidesSomething(Object overlay, Model model) {
-        if (!model.hidingFooter()) return false;
+        return (model.hidingHeader() && hides(overlay, "GuiPlayerTabOverlay#header", model::hideHeader))
+                || (model.hidingFooter() && hides(overlay, "GuiPlayerTabOverlay#footer", model::hideFooter));
+    }
+
+    private boolean hides(Object overlay, String field, java.util.function.Predicate<String> hidden) {
         try {
-            Object footer = m.get("GuiPlayerTabOverlay#footer", overlay);
-            if (footer == null) return false;
-            String text = (String) m.call("IChatComponent#getUnformattedText", footer);
-            for (String line : text.split("\n")) if (model.hideFooter(line.replaceAll("\u00A7.", "").trim())) return true;
+            Object component = m.get(field, overlay);
+            if (component == null) return false;
+            String text = (String) m.call("IChatComponent#getFormattedText", component);
+            for (String line : text.split("\n")) if (hidden.test(line.replaceAll("\u00A7.", "").trim())) return true;
         } catch (RuntimeException e) {
-            return false;
+            if (!toldHideFailed) {
+                toldHideFailed = true;
+                log.warn("can't read the tab list's header or footer: " + e);
+            }
         }
         return false;
     }
 
-    /** The server's footer, less the lines plugins hide, each wrapped to {@code max}. */
-    private List<String> serverFooter(Object fr, Object component, int max, Model model) {
+    private boolean toldHideFailed;
+
+    /** The server's header or footer, less the lines {@code hidden} says yes to (null: none), each wrapped to {@code max}. */
+    private List<String> serverLines(Object fr, Object component, int max, java.util.function.Predicate<String> hidden) {
         if (component == null) return new ArrayList<>();
-        if (!model.hidingFooter()) return new ArrayList<>(lines(fr, component, max));
+        if (hidden == null) return new ArrayList<>(lines(fr, component, max));
         String text = (String) m.call("IChatComponent#getFormattedText", component);
         List<String> out = new ArrayList<>();
         String carry = "";   // colours from the lines before, which the next line goes on with
+        boolean hid = false;
         for (String line : text.split("\n", -1)) {
             String plain = line.replaceAll("\u00A7.", "").trim();
             String shown = carry + line;
             carry = lastColours(shown);
-            if (model.hideFooter(plain)) continue;
+            if (!plain.isEmpty() && hidden.test(plain)) {
+                hid = true;
+                continue;
+            }
             out.addAll(wrap(fr, shown, max));
+        }
+        if (hid) {   // the blank lines that spaced out what's gone go too
+            while (!out.isEmpty() && blank(out.get(0))) out.remove(0);
+            while (!out.isEmpty() && blank(out.get(out.size() - 1))) out.remove(out.size() - 1);
         }
         return out;
     }
+
+    private static boolean blank(String line) { return line.replaceAll("\u00A7.", "").trim().isEmpty(); }
 
     /** The colour and style codes still in effect at the end of {@code s}. */
     private static String lastColours(String s) {
