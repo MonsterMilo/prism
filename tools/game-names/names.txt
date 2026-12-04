@@ -221,3 +221,5 @@ F net/minecraft/client/gui/FontRenderer locationFontTexture
 M net/minecraft/client/gui/FontRenderer getCharWidth
 M net/minecraft/client/gui/FontRenderer getUnicodeFlag
 M net/minecraft/client/renderer/GlStateManager enableTexture2D
+M net/minecraft/client/renderer/GlStateManager disableTexture2D
+M net/minecraft/client/renderer/GlStateManager bindTexture

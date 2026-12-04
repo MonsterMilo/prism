@@ -233,5 +233,7 @@ final class Names {
         {"FontRenderer#getCharWidth", "(C)I", "getCharWidth", "func_78263_a", "a", "(C)I"},
         {"FontRenderer#getUnicodeFlag", "()Z", "getUnicodeFlag", "func_82883_a", "a", "()Z"},
         {"GlStateManager#enableTexture2D", "()V", "enableTexture2D", "func_179098_w", "w", "()V"},
+        {"GlStateManager#disableTexture2D", "()V", "disableTexture2D", "func_179090_x", "x", "()V"},
+        {"GlStateManager#bindTexture", "(I)V", "bindTexture", "func_179144_i", "i", "(I)V"},
     };
 }

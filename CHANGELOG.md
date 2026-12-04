@@ -5,6 +5,7 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Lunar: the crosshair could turn into a white box after lines above names were drawn; the game now sets its texture again afterwards
 
 ## 0.41.0
 - Chat tabs: switching back to All no longer freezes for a moment on a long chat (it puts back the newest 300 messages)
