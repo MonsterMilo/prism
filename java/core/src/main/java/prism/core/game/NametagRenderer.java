@@ -80,6 +80,7 @@ public final class NametagRenderer {
             Object scoreboard = m.call("World#getScoreboard", world);
             boolean score = scoreboard != null && m.call("Scoreboard#getObjectiveInDisplaySlot", scoreboard, 2) != null;
             Object myTeam = teamOf(scoreboard, me);
+            boolean drew = false;
             for (Object p : ((List<?>) m.get("World#playerEntities", world)).toArray()) {
                 if (p == me || p == viewer || labelled.contains(p)) continue;
                 // the game hides a sneaking player's name through walls and an invisible one's altogether
@@ -95,13 +96,29 @@ public final class NametagRenderer {
                 if (render == null) continue;
                 // where the name goes: one row up when the score under it shows
                 draw(render, p, lines, x, y + (score && d < SCORE_DIST_SQ ? ROW : 0), z, (int) MAX_DIST);
+                drew = true;
                 said("world");
             }
+            if (drew) resync();
         } catch (Throwable t) {
             fail(t);
         } finally {
             labelled.clear();
         }
+    }
+
+    /**
+     * The name label drawing was called outside the game's own entity pass, where a client's own
+     * label code (Lunar's) can change the texture or colour behind the game's back. The game then
+     * thinks its last texture is still bound and skips binding it again: the crosshair drew as a
+     * white box. So it's made to set texture, texture switch and colour for real next time.
+     */
+    private void resync() {
+        m.callStatic("GlStateManager#bindTexture", 0);
+        m.callStatic("GlStateManager#disableTexture2D");
+        m.callStatic("GlStateManager#enableTexture2D");
+        m.callStatic("GlStateManager#color(FFFF)V", 0f, 0f, 0f, 0f);
+        m.callStatic("GlStateManager#color(FFFF)V", 1f, 1f, 1f, 1f);
     }
 
     /** A player's scoreboard team, or null. */

@@ -11,6 +11,8 @@ public class GlStateManager {
     public static void enableDepth() {}
     public static void enableBlend() {}
     public static void enableTexture2D() {}
+    public static void disableTexture2D() {}
+    public static void bindTexture(int texture) { if (texture == 0) System.out.println("GAME TEXTURE unbound"); }
     public static void enableRescaleNormal() {}
     public static void tryBlendFuncSeparate(int a, int b, int c, int d) {}
     public static void pushMatrix() { stack.push(tx); }

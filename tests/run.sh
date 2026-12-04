@@ -552,6 +552,7 @@ for _ in $(seq 1 25); do [ "$(grep -c 'GAME LABELS end' "$O")" -ge 2 ] && break;
 grep -q "GAME LABEL §f\[§f1§f0§f5§f✫§f\] §7FKDR §a3.00 at y=0.28" "$O" || fail "no stats line where Lunar draws the name"
 [ "$(grep -c 'GAME LABEL .*FKDR' "$O")" = 2 ] || fail "stats lines drawn twice, or above someone without stats"
 grep -q "drawn after the world" "$L" || fail "no log line for lines drawn after the world"
+grep -q "GAME TEXTURE unbound" "$O" || fail "after drawing lines outside the game's own pass, the game's texture state wasn't set again"
 grep -q "GAME LABEL .*(bright through walls)" "$O" && fail "a line above a name was drawn after the depth was cleared (bright through walls)"
 grep -q "name tags on this client" "$L" && fail "name tag errors in the log"
 echo "ok  name tags: stats line above the name (with the game's labels, and after the world)"
