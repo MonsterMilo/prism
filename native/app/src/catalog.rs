@@ -99,11 +99,16 @@ pub fn parse(json: &serde_json::Value, src: &Source) -> Vec<Entry> {
             let sha = s(&p["jar"]["sha256"]).to_lowercase();
             let size = p["jar"]["size"].as_u64().unwrap_or(0);
             let allowed = format!("{}{}/releases/download/", src.downloads, repo).to_lowercase();
+            // what's left after ".../releases/download/" is exactly "<tag>/<file>.jar"
+            let rest = jar_url.get(allowed.len()..).unwrap_or("");
             let ok = files::valid_id(&id)
-                && !repo.is_empty()
-                && !repo.contains("..")
+                && !files::is_builtin_id(&id)
+                && valid_repo(&repo)
                 && jar_url.to_lowercase().starts_with(&allowed)
                 && !jar_url.contains("..")
+                && !jar_url.contains(['%', '?', '#', '\\'])
+                && rest.split('/').count() == 2
+                && rest.split('/').all(|seg| !seg.is_empty())
                 && sha.len() == 64
                 && sha.chars().all(|c| c.is_ascii_hexdigit())
                 && size > 0
@@ -126,6 +131,17 @@ pub fn parse(json: &serde_json::Value, src: &Source) -> Vec<Entry> {
         .collect();
     out.sort_by_key(|e| e.name.to_lowercase());
     out
+}
+
+/// "owner/name" as GitHub allows them.
+fn valid_repo(repo: &str) -> bool {
+    let Some((owner, name)) = repo.split_once('/') else { return false };
+    (1..=39).contains(&owner.len())
+        && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && (1..=100).contains(&name.len())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        && name != "."
+        && name != ".."
 }
 
 pub fn fetch(src: &Source) -> Result<Vec<Entry>, String> {

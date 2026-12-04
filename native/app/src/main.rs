@@ -171,7 +171,12 @@ fn update_source() -> update::Source {
     // debug builds only: a local test server instead of GitHub
     #[cfg(debug_assertions)]
     if let (Ok(api), Ok(downloads)) = (std::env::var("PRISM_UPDATE_API"), std::env::var("PRISM_UPDATE_DOWNLOADS")) {
-        return update::Source { api, downloads };
+        // a test key (hex) for a local release; the built-in key otherwise
+        let key = std::env::var("PRISM_UPDATE_KEY").ok().and_then(|h| {
+            let b: Vec<u8> = (0..h.len() / 2).filter_map(|i| u8::from_str_radix(h.get(i * 2..i * 2 + 2)?, 16).ok()).collect();
+            b.try_into().ok()
+        });
+        return update::Source { api, downloads, key: key.unwrap_or(update::UPDATE_KEY) };
     }
     update::Source::github()
 }

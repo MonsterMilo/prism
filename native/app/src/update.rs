@@ -1,9 +1,10 @@
 //! Updates: finds the newest GitHub Release of Prism, downloads its Prism.exe, checks it and swaps
 //! it in for the running exe. The agent and core are inside the exe, so one file updates all three.
 //!
-//! A release is trusted only as far as GitHub is: the download must come from this project's
-//! releases and match the SHA-256 published next to it (which catches a broken download, not a
-//! hostile GitHub). Code signing will add a real signature check.
+//! Every update must carry an Ed25519 signature (Prism.exe.sig) from the key only the release job
+//! holds, over its version, SHA-256 and size. The public half is built in (UPDATE_KEY, the same as
+//! tools/update-key.pub.pem), so a changed release, a hostile GitHub or a TLS-inspecting proxy
+//! can't get another exe in. A release without a signature isn't offered.
 
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
@@ -16,6 +17,12 @@ use std::time::Duration;
 pub const REPO: &str = "MonsterMilo/prism";
 const EXE_ASSET: &str = "Prism.exe";
 const SHA_ASSET: &str = "Prism.exe.sha256";
+const SIG_ASSET: &str = "Prism.exe.sig";
+/// The public key updates are signed with (tools/update-key.pub.pem).
+pub const UPDATE_KEY: [u8; 32] = [
+    0xb4, 0xc7, 0xf0, 0x21, 0x74, 0x65, 0xf9, 0x62, 0x77, 0x6b, 0xd6, 0x06, 0x49, 0x5c, 0x09, 0x63,
+    0x40, 0xc5, 0xd2, 0xa0, 0x11, 0x5b, 0x57, 0x2b, 0x91, 0xb0, 0x55, 0x33, 0x85, 0x6d, 0xc8, 0xa7,
+];
 /// A Prism.exe is a few MB; anything this big is not one.
 const MAX_EXE: u64 = 200 << 20;
 
@@ -25,6 +32,8 @@ pub struct Source {
     pub api: String,
     /// download URLs must start with this
     pub downloads: String,
+    /// the Ed25519 public key a release's signature must verify with
+    pub key: [u8; 32],
 }
 
 impl Source {
@@ -32,6 +41,7 @@ impl Source {
         Source {
             api: format!("https://api.github.com/repos/{REPO}/releases/latest"),
             downloads: format!("https://github.com/{REPO}/releases/download/"),
+            key: UPDATE_KEY,
         }
     }
 }
@@ -46,6 +56,8 @@ pub struct Release {
     /// bytes
     pub exe_size: u64,
     sha_url: String,
+    sig_url: String,
+    key: [u8; 32],
 }
 
 /// "0.11.1" or "v0.11.1"; None for anything else, pre-releases ("0.12.0-beta") included.
@@ -149,7 +161,8 @@ pub fn release_from_json(
             .flatten()
             .find(|a| a["name"].as_str() == Some(name))
     };
-    let (Some(exe), Some(sha)) = (asset(EXE_ASSET), asset(SHA_ASSET)) else {
+    // no signature (yet): not offered
+    let (Some(exe), Some(sha), Some(sig)) = (asset(EXE_ASSET), asset(SHA_ASSET), asset(SIG_ASSET)) else {
         return Ok(None);
     };
     let url = |a: &serde_json::Value| -> Result<String, String> {
@@ -167,7 +180,25 @@ pub fn release_from_json(
         exe_url: url(exe)?,
         exe_size: exe["size"].as_u64().unwrap_or(0),
         sha_url: url(sha)?,
+        sig_url: url(sig)?,
+        key: src.key,
     }))
+}
+
+/// What a release's signature covers: its version, the exe's SHA-256 (hex) and size, so an old
+/// signed exe can't be passed off as a newer version.
+pub fn signed_message(version: &str, sha256_hex: &str, size: u64) -> String {
+    format!("prism-update\n{version}\n{sha256_hex}\n{size}\n")
+}
+
+/// Whether `sig_hex` (128 hex digits) is `key`'s signature of `message`.
+pub fn signature_ok(key: &[u8; 32], message: &[u8], sig_hex: &str) -> bool {
+    let sig_hex = sig_hex.trim();
+    if sig_hex.len() != 128 || !sig_hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return false;
+    }
+    let sig: Vec<u8> = (0..64).filter_map(|i| u8::from_str_radix(&sig_hex[i * 2..i * 2 + 2], 16).ok()).collect();
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(message, &sig).is_ok()
 }
 
 /// `path` with `suffix` added to its file name.
@@ -195,6 +226,13 @@ pub fn download(rel: &Release, exe: &Path, progress: &AtomicU64) -> Result<PathB
     if want.len() != 64 || !want.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("the release's checksum file is broken".into());
     }
+    let sig = get(&rel.sig_url)
+        .map_err(|e| format!("can't download the signature: {}", describe(e)))?
+        .into_body()
+        .with_config()
+        .limit(1024)
+        .read_to_string()
+        .map_err(|e| format!("can't download the signature: {e}"))?;
 
     let resp = get(&rel.exe_url).map_err(|e| format!("download failed: {}", describe(e)))?;
     let mut body = resp.into_body().into_reader().take(MAX_EXE + 1);
@@ -226,8 +264,12 @@ pub fn download(rel: &Release, exe: &Path, progress: &AtomicU64) -> Result<PathB
         if head.as_slice() != b"MZ" {
             return Err("the download isn't a Windows program".to_string());
         }
-        if hex(&hash.finalize()) != want {
+        let got = hex(&hash.finalize());
+        if got != want {
             return Err("the download doesn't match its checksum".to_string());
+        }
+        if !signature_ok(&rel.key, signed_message(&rel.version, &got, total).as_bytes(), &sig) {
+            return Err("the download isn't signed by Prism's release key".to_string());
         }
         Ok(())
     })();
@@ -452,7 +494,56 @@ mod tests {
         Source {
             api: format!("{base}/api/latest"),
             downloads: format!("{base}/dl/"),
+            key: test_key().1,
         }
+    }
+
+    /// A key pair for the tests (the real private key is only in the release job).
+    fn test_key() -> (ring::signature::Ed25519KeyPair, [u8; 32]) {
+        use ring::signature::KeyPair;
+        let pair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[7u8; 32]).unwrap();
+        let public: [u8; 32] = pair.public_key().as_ref().try_into().unwrap();
+        (pair, public)
+    }
+
+    fn sign(version: &str, body: &[u8]) -> String {
+        let msg = signed_message(version, &hex(&Sha256::digest(body)), body.len() as u64);
+        hex(test_key().0.sign(msg.as_bytes()).as_ref())
+    }
+
+    #[test]
+    fn built_in_key_is_the_release_key() {
+        // tools/update-key.pub.pem is what the release job checks its signature with
+        let pem = include_str!("../../../tools/update-key.pub.pem");
+        let b64: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+        let table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut bits = 0u32;
+        let mut n = 0;
+        let mut der = Vec::new();
+        for c in b64.chars().filter(|c| *c != '=') {
+            bits = bits << 6 | table.find(c).unwrap() as u32;
+            n += 6;
+            if n >= 8 {
+                n -= 8;
+                der.push((bits >> n) as u8);
+            }
+        }
+        assert_eq!(der.len(), 44);
+        assert_eq!(der[12..], UPDATE_KEY);
+    }
+
+    #[test]
+    fn signatures() {
+        let body = b"MZ prism";
+        let sig = sign("1.2.3", body);
+        let key = test_key().1;
+        let msg = |v: &str, size: u64| signed_message(v, &hex(&Sha256::digest(body)), size);
+        assert!(signature_ok(&key, msg("1.2.3", 8).as_bytes(), &sig));
+        // another version, size or key: refused
+        assert!(!signature_ok(&key, msg("1.2.4", 8).as_bytes(), &sig));
+        assert!(!signature_ok(&key, msg("1.2.3", 9).as_bytes(), &sig));
+        assert!(!signature_ok(&UPDATE_KEY, msg("1.2.3", 8).as_bytes(), &sig));
+        assert!(!signature_ok(&key, msg("1.2.3", 8).as_bytes(), "nope"));
     }
 
     fn release_json(base: &str, tag: &str, exe_size: usize) -> serde_json::Value {
@@ -463,6 +554,7 @@ mod tests {
                 {"name": "prism-api.jar", "browser_download_url": format!("{base}/dl/v/prism-api.jar"), "size": 10},
                 {"name": "Prism.exe", "browser_download_url": format!("{base}/dl/v/Prism.exe"), "size": exe_size},
                 {"name": "Prism.exe.sha256", "browser_download_url": format!("{base}/dl/v/Prism.exe.sha256"), "size": 80},
+                {"name": "Prism.exe.sig", "browser_download_url": format!("{base}/dl/v/Prism.exe.sig"), "size": 129},
             ]
         })
     }
@@ -555,6 +647,10 @@ mod tests {
         let mut none = release_json("https://h", "v0.12.0", 5);
         none["assets"] = json!([]);
         assert_eq!(release_from_json(&none, &s, "0.11.0"), Ok(None));
+        // no signature (yet): not offered
+        let mut unsigned = release_json("https://h", "v0.12.0", 5);
+        unsigned["assets"].as_array_mut().unwrap().retain(|a| a["name"] != "Prism.exe.sig");
+        assert_eq!(release_from_json(&unsigned, &s, "0.11.0"), Ok(None));
     }
 
     /// A tiny HTTP server answering each path with a fixed body (one request per connection).
@@ -573,11 +669,13 @@ mod tests {
     fn checks_downloads_and_swaps() {
         let exe_bytes: Vec<u8> = b"MZ new prism".iter().copied().chain(vec![7u8; 200_000]).collect();
         let sha = hex(&Sha256::digest(&exe_bytes));
+        let sig = sign("9.0.0", &exe_bytes);
         let base = serve_dynamic(move |base| {
             vec![
                 ("/api/latest".into(), 200, release_json(base, "v9.0.0", exe_bytes.len()).to_string().into_bytes()),
                 ("/dl/v/Prism.exe".into(), 200, exe_bytes.clone()),
                 ("/dl/v/Prism.exe.sha256".into(), 200, format!("{sha}  Prism.exe\n").into_bytes()),
+                ("/dl/v/Prism.exe.sig".into(), 200, format!("{sig}\n").into_bytes()),
             ]
         });
         let s = src(&base);
@@ -609,18 +707,23 @@ mod tests {
     fn refuses_bad_downloads() {
         let good: Vec<u8> = b"MZ prism".to_vec();
         let good_sha = hex(&Sha256::digest(&good));
-        let cases: Vec<(&str, Vec<u8>, String, usize)> = vec![
-            ("checksum", good.clone(), "0".repeat(64), good.len()),
-            ("broken-checksum-file", good.clone(), "nope".into(), good.len()),
-            ("not-exe", b"<html>".to_vec(), hex(&Sha256::digest(b"<html>")), 6),
-            ("short", good.clone(), good_sha.clone(), good.len() + 5),
+        let good_sig = sign("9.0.0", &good);
+        let cases: Vec<(&str, Vec<u8>, String, usize, String)> = vec![
+            ("checksum", good.clone(), "0".repeat(64), good.len(), good_sig.clone()),
+            ("broken-checksum-file", good.clone(), "nope".into(), good.len(), good_sig.clone()),
+            ("not-exe", b"<html>".to_vec(), hex(&Sha256::digest(b"<html>")), 6, sign("9.0.0", b"<html>")),
+            ("short", good.clone(), good_sha.clone(), good.len() + 5, good_sig.clone()),
+            // signed for another version (an old release passed off as new), or not signed right
+            ("old-signature", good.clone(), good_sha.clone(), good.len(), sign("8.0.0", &good)),
+            ("bad-signature", good.clone(), good_sha.clone(), good.len(), "0".repeat(128)),
         ];
-        for (name, body, sha, size) in cases {
+        for (name, body, sha, size, sig) in cases {
             let base = serve_dynamic(move |base| {
                 vec![
                     ("/api/latest".into(), 200, release_json(base, "v9.0.0", size).to_string().into_bytes()),
                     ("/dl/v/Prism.exe".into(), 200, body.clone()),
                     ("/dl/v/Prism.exe.sha256".into(), 200, sha.clone().into_bytes()),
+                    ("/dl/v/Prism.exe.sig".into(), 200, sig.clone().into_bytes()),
                 ]
             });
             let rel = check(&src(&base), "0.11.0").unwrap().unwrap();

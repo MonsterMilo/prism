@@ -67,6 +67,8 @@ jobs:
     needs: [test, windows]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # the update signing key is a secret of this environment, which only main can use
+    environment: release
     permissions:
       contents: write
     concurrency: release
@@ -77,10 +79,20 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE_KEY: ${{ secrets.PRISM_UPDATE_KEY }}
         run: |
           v=$(tools/version.sh)
           if gh release view "v$v" >/dev/null 2>&1; then echo "v$v is already released"; exit 0; fi
           tools/version.sh --notes > notes.md
           (cd dist && sha256sum Prism.exe > Prism.exe.sha256)
+          # the app only takes an update signed with this key (over version, SHA-256 and size)
+          if [ -z "$UPDATE_KEY" ]; then echo "::error::PRISM_UPDATE_KEY isn't set in the release environment"; exit 1; fi
+          umask 077
+          key=$(mktemp); printf '%s\n' "$UPDATE_KEY" > "$key"
+          printf 'prism-update\n%s\n%s\n%s\n' "$v" "$(cut -d' ' -f1 dist/Prism.exe.sha256)" "$(stat -c %s dist/Prism.exe)" > signed.txt
+          openssl pkeyutl -sign -inkey "$key" -rawin -in signed.txt -out sig.bin
+          rm -f "$key"
+          openssl pkeyutl -verify -pubin -inkey tools/update-key.pub.pem -rawin -in signed.txt -sigfile sig.bin
+          od -An -tx1 sig.bin | tr -d ' \n' > dist/Prism.exe.sig
           gh release create "v$v" --target "$GITHUB_SHA" --title "Prism $v" --notes-file notes.md \
-            dist/Prism.exe dist/Prism.exe.sha256 dist/prism-api.jar dist/example-plugin.jar
+            dist/Prism.exe dist/Prism.exe.sha256 dist/Prism.exe.sig dist/prism-api.jar dist/example-plugin.jar
