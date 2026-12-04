@@ -27,7 +27,7 @@ final class PanelScreen implements View {
     private float scroll, maxScroll, lastHeight = 60;
     private float cx, cy, cw, ch, bodyTop, bodyH, closeX, closeY;
     private int mouseX, mouseY;
-    private Theme T = Theme.FROST;
+    private Theme T = Theme.CLASSIC;
     private String lastLog = "";
 
     PanelScreen(ScreenFactory screens, Supplier<String> themeName, Logger log) {

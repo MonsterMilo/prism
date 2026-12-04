@@ -20,7 +20,7 @@ public final class Menu implements View {
     // corner radii (GUI units): window, card, controls and sidebar items
     private static final float R_WIN = 10, R_CARD = 7, R_CTRL = 5;
     /** The current theme's colours; set at the start of every frame. */
-    private Theme T = Theme.FROST;
+    private Theme T = Theme.CLASSIC;
     private static final int[] PALETTE = {
         0xFFFFFFFF, 0xFFB37DFF, 0xFFFF7AD9, 0xFF4FD1FF, 0xFF6DD68C, 0xFFFFD166,
         0xFFFF9F43, 0xFFFF6B6B, 0xFF55FFFF, 0xFFAAAAAA, 0xFF555555, 0xFF000000,
@@ -921,10 +921,14 @@ public final class Menu implements View {
                     SMALL, Boolean.FALSE.equals(r.ok) && r.enabled ? T.bad : T.muted, false);
         }
         boolean on = r.enabled;
-        float swx = x + w - 26, swy = ty + (Text.height(BODY) - 10) / 2;
-        drawSwitch(swx, swy, on);
         String sid = r.id;
-        if (visible) hit(id + ".on", swx - 2, swy - 2, 22, 14, () -> page.setSource(sid, !on));
+        if (style != 2) {
+            float swx = x + w - 26, swy = ty + (Text.height(BODY) - 10) / 2;
+            drawSwitch(swx, swy, on);
+            if (visible) hit(id + ".on", swx - 2, swy - 2, 22, 14, () -> page.setSource(sid, !on));
+        } else if (!on) {   // a plugin's page has one switch per feature: the source's own is on Sources and keys
+            smallButton(id + ".on", "Turn on", x + w - 8, ty + (Text.height(BODY) - 13) / 2, visible, () -> page.setSource(sid, true));
+        }
         ty += Text.height(BODY) + 1;
         // on a plugin's own page, what that plugin uses it for; on Sources and keys, every use
         String what = r.whats.containsKey(page.title()) ? r.whats.get(page.title()) : r.what;
@@ -1149,12 +1153,15 @@ public final class Menu implements View {
             @SuppressWarnings("unchecked") Setting<Boolean> b = (Setting<Boolean>) tiles.get(i);
             float tx = x + 8 + (i % cols) * (tw + TILE_GAP), ty = y + 1 + (i / cols) * (TILE_H + TILE_GAP);
             if (ty + TILE_H <= clipTop || ty >= clipTop + clipH) continue;
-            boolean on = Boolean.TRUE.equals(b.get());
+            boolean on = Boolean.TRUE.equals(b.get()), live = b.active();
             boolean hv = hover(tx, ty, tw, TILE_H) && mouseY >= clipTop && mouseY < clipTop + clipH;
-            control(tx, ty, tw, TILE_H, hv ? T.ctrlHover : T.ctrl);
+            float fade = Paint.fade;
+            if (!live) Paint.fade = fade * OFF_FADE;
+            control(tx, ty, tw, TILE_H, hv && live ? T.ctrlHover : T.ctrl);
             Text.draw(Text.fit(b.label(), tw - 32, BODY, false), tx + 6, ty + (TILE_H - Text.height(BODY)) / 2, BODY, on ? T.text : T.muted, false);
             drawSwitch(tx + tw - 22, ty + (TILE_H - 10) / 2, on);
-            hit(page.id() + "/" + b.key(), tx, ty, tw, TILE_H, () -> b.set(!on));
+            Paint.fade = fade;
+            if (live) hit(page.id() + "/" + b.key(), tx, ty, tw, TILE_H, () -> b.set(!on));
             if (hv) tip(b.description());
         }
     }
@@ -1218,10 +1225,13 @@ public final class Menu implements View {
                 Setting<?> s = items.get(r * n + i);
                 if (s.type() != SettingType.TOGGLE) continue;
                 @SuppressWarnings("unchecked") Setting<Boolean> b = (Setting<Boolean>) s;
-                boolean on = Boolean.TRUE.equals(b.get());
+                boolean on = Boolean.TRUE.equals(b.get()), live = b.active();
                 float sx = cx[i] - 9, sy = ry + (GRID_ROW - 10) / 2;
+                float fade = Paint.fade;
+                if (!live) Paint.fade = fade * OFF_FADE;
                 drawSwitch(sx, sy, on);
-                if (visible) hit(page.id() + "/" + s.key(), sx - 2, sy - 2, 22, 14, () -> b.set(!on));
+                Paint.fade = fade;
+                if (visible && live) hit(page.id() + "/" + s.key(), sx - 2, sy - 2, 22, 14, () -> b.set(!on));
             }
         }
     }
@@ -1249,7 +1259,23 @@ public final class Menu implements View {
             if (r != null) sourceRow(sourcesPage(), id, r, x, y, w, clipTop, clipH, true, 2);
             return;
         }
-        boolean rowHover = hover(x + 3, y, w - 6, h) && mouseY >= clipTop && mouseY < clipTop + clipH;
+        // greyed out and not clickable while a switch it needs is off
+        boolean live = s.active();
+        float fade = Paint.fade;
+        if (!live) Paint.fade = fade * OFF_FADE;
+        try {
+            drawRowBody(page, s, id, x, y, w, h, visible && live, clipTop, clipH, compact);
+        } finally {
+            Paint.fade = fade;
+        }
+    }
+
+    /** How faint a setting is while a switch it needs is off. */
+    private static final float OFF_FADE = 0.4f;
+
+    private void drawRowBody(MenuModel.Page page, Setting<?> s, String id, float x, float y, float w, float h, boolean visible,
+                             float clipTop, float clipH, boolean compact) {
+        boolean rowHover = visible && hover(x + 3, y, w - 6, h) && mouseY >= clipTop && mouseY < clipTop + clipH;
         if (rowHover) Paint.round(x + 3, y, w - 6, h, R_CTRL, T.rowHover);
         if (rowHover && compact) tip(s.description());
         // the label and description get the row less the control beside them (two lines at most)

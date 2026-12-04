@@ -157,8 +157,19 @@ Also `text(...)` and decimal sliders. A choice with more than a few options show
 list; picks show as one row of chips, numbered in the order the player clicks them, so use them
 instead of a choice per slot. Keep labels short and descriptions to what the setting does.
 
-`section.source(urchin)` puts a source's on switch and key box among your settings (see 10). It's the
-same switch and key as on Sources and keys, so the player can set the key in either place.
+A setting that only matters while a switch is on can say so: it's greyed out (and can't be
+clicked) while that toggle, or a source, is off. The value is kept; check `active()` where it matters.
+
+```java
+Setting<Boolean> dodge = d.toggle("on", "Auto dodge", false);
+Setting<String> size = d.choice("size", "Party size", "3+", "2+", "3+", "4").needs(dodge);
+Setting<Boolean> lookups = s.toggle("lookups", "Look nicks up", true).needs(urchin);   // a source
+size.active();                               // false while Auto dodge is off
+```
+
+`section.source(urchin)` puts a source's key box among your settings (see 10), the same key as on
+Sources and keys. The source's on switch stays on Sources and keys; your page shows a Turn on button
+while it's off.
 
 Tab list columns get an editor that looks like the tab list: `columns(...)` takes a `ColumnOption`
 per column (name, heading, group, a sample cell for each of three example players). The player drags

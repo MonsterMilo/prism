@@ -504,6 +504,9 @@ final class PluginSettings implements Settings {
         volatile String source;
         volatile List<ColumnOption> columns = Collections.emptyList();
         volatile Runnable action;
+        /** What it {@link #needs}: a toggle of this plugin, or a source (null if nothing). */
+        private volatile SettingImpl<?> parent;
+        private volatile prism.api.source.Source needSource;
 
         SettingImpl(String key, String label, SettingType type, T def, Codec<T> codec) {
             this.key = key;
@@ -532,6 +535,36 @@ final class PluginSettings implements Settings {
             description = text == null ? "" : text;
             schemaDirty = true;
             return this;
+        }
+
+        private PluginSettings owner() { return PluginSettings.this; }
+
+        @Override
+        public Setting<T> needs(Setting<Boolean> on) {
+            if (!(on instanceof SettingImpl) || ((SettingImpl<?>) on).owner() != PluginSettings.this || ((SettingImpl<?>) on).type != SettingType.TOGGLE) {
+                throw new IllegalArgumentException("needs() takes a toggle of the same plugin");
+            }
+            for (SettingImpl<?> p = (SettingImpl<?>) on; p != null; p = p.parent) {
+                if (p == this) throw new IllegalArgumentException("needs() would go round in a circle");
+            }
+            parent = (SettingImpl<?>) on;
+            schemaDirty = true;
+            return this;
+        }
+
+        @Override
+        public Setting<T> needs(prism.api.source.Source source) {
+            needSource = source;
+            schemaDirty = true;
+            return this;
+        }
+
+        @Override
+        public boolean active() {
+            prism.api.source.Source src = needSource;
+            if (src != null && !src.enabled()) return false;
+            SettingImpl<?> p = parent;
+            return p == null || (Boolean.TRUE.equals(p.value) && p.active());
         }
 
         @Override
@@ -681,6 +714,8 @@ final class PluginSettings implements Settings {
             m.put("description", description);
             if (!type.valueless()) m.put("default", codec.encode(def));
             if (type == SettingType.SOURCE) m.put("source", source);
+            if (parent != null) m.put("needs", parent.key);
+            if (needSource != null) m.put("needsSource", needSource.id());
             if (type == SettingType.SLIDER) {
                 m.put("min", decimal ? (Object) min : (Object) (long) min);
                 m.put("max", decimal ? (Object) max : (Object) (long) max);

@@ -689,6 +689,7 @@ flag key 1
 screen_is null
 grep -q '"columns"' "$C/stats.schema.json" || fail "no column options in the schema"
 grep -q '"folded": true' "$C/stats.schema.json" || fail "Duels and SkyWars not folded in the schema"
+grep -q '"needs": "tab.show"' "$C/stats.schema.json" || fail "tab settings don't grey out under Stats in tab"
 # in a Bed Wars game: the new columns, the guild from one guild lookup
 flag location "mini4D BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"
 wait_for "$L" "location .*mini4D"
@@ -815,16 +816,16 @@ flag location "mini6F BEDWARS - BEDWARS_EIGHT_ONE Lighthouse"
 wait_for "$L" "location .*mini6F"
 # a row's shade: the GAME RECT at the same height as the name's text
 shade() { local y; y=$(echo "$F" | grep "GAME TEXT $1" | head -1 | sed 's/.*,//'); [ -n "$y" ] && echo "$F" | grep -q "GAME RECT $2 at [0-9]*,$y\$"; }
-for _ in $(seq 1 60); do tabkey; F=$(tabframe); echo "$F" | grep -q "XadGuy§r §7C at" && shade CleanGuy 70ff5555 && echo "$F" | grep -q "TrickGuy§r §6CC at" && break; sleep 0.3; done
+for _ in $(seq 1 60); do tabkey; F=$(tabframe); echo "$F" | grep -q "XadGuy§r §7C at" && shade CleanGuy 70ff8a1f && echo "$F" | grep -q "TrickGuy§r §6CC at" && break; sleep 0.3; done
 F=$(tabframe)
 echo "$F" | grep -q "GAME TEXT TagGuy§r §cS at" || fail "Urchin's Sniper tag didn't show (S): $F"
-shade TagGuy 90aa0000 || fail "a Sniper's row isn't dark red: $F"
+shade TagGuy 90b34700 || fail "a Sniper's row isn't dark orange: $F"
 echo "$F" | grep -q "GAME TEXT RiskGuy§r §eR at" || fail "Aurora's tag didn't show (R): $F"
-shade RiskGuy 70ff5555 || fail "Aurora's tag + stats didn't make a light red row: $F"
+shade RiskGuy 70ff8a1f || fail "Aurora's tag + stats didn't make an orange row: $F"
 echo "$F" | grep -q "GAME TEXT TrickGuy§r §6CC at" || fail "Tricklist's tag didn't show: $F"
 echo "$F" | grep -q "GAME TEXT XadGuy§r §7C at" || fail "Xadia's tag didn't show: $F"
 echo "$F" | grep -q "GAME TEXT CleanGuy at" || fail "an untagged player got icons, or their name changed: $F"
-shade CleanGuy 70ff5555 || fail "disconnects didn't make a light red row: $F"
+shade CleanGuy 70ff8a1f || fail "disconnects didn't make an orange row: $F"
 echo "$F" | grep -q "GAME TEXT §.TagGuy" && fail "a name was recoloured: $F"
 wait_for "$O" "${TAG}§.TagGuy §7is §cSniper §8(Urchin)"
 wait_for "$L" "card shown: TagGuy \[Tagged is"
@@ -855,6 +856,11 @@ wait_for "$C/tags.json" '"general.icons": true'
 grep -q "urchin" "$C/prism.sources.json" || fail "reset took a key away"
 flag key 1
 screen_is null
+say "/score CleanGuy"   # where the points come from
+wait_for "$O" "${TAG}§7§.CleanGuy §8» §7§.[0-9]* §7points"
+grep -q "§8- §fDisconnects 30% §7" "$O" || fail "/score didn't list the disconnects"
+say "/score TagGuy"
+wait_for "$O" "§8- §cSniper §7150 §8(Urchin)"
 say "/tag TagGuy queue sniping"
 wait_for "$O" "Tagged §.TagGuy §7as a §cSniper §8(Urchin)"
 tr -d ' \n' < "$W/api-posts" | grep -q '/v3/tags?uuid=000000000000400080000000000000b1{"type":"sniper","reason":"queuesniping"}' || fail "/tag sent the wrong thing: $(cat "$W/api-posts")"
@@ -863,7 +869,7 @@ wait_for "$O" "SkinNick isn't in your game (nicks can't be tagged)"
 grep -q '"key": "sources.source-urchin"' "$C/tags.schema.json" || fail "no Urchin key box in Blacklist Tags"
 grep -q '"source": "aurora"' "$C/nicks.schema.json" || fail "no Aurora key box in Nicks"
 grep -q "urkey\|trickkey\|xadkey" "$L" && fail "a key reached the log"
-echo "ok  blacklist tags: Urchin, Aurora, Tricklist, Xadia icons, red rows from tags and stats, alerts, disconnects at game start, checked only, /tag, key boxes"
+echo "ok  blacklist tags: Urchin, Aurora, Tricklist, Xadia icons, orange rows from tags and stats, alerts, disconnects at game start, checked only, /tag, key boxes"
 
 # built-in Pregame: parties joining a Bed Wars pregame (join lines close together), leaves, Auto Dodge with retries
 grep -q "enabled Pregame " "$L" || fail "built-in Pregame not enabled"
@@ -971,7 +977,7 @@ echo "ok  helpers: generator and event timers (holograms, sidebar, upgrades), tr
 
 # built-in Visuals: the chat cleaner, chat tabs, search and faces; the hotbar slide; hitboxes in team colours
 grep -q "enabled Visuals " "$L" || fail "built-in Visuals not enabled"
-chatframe() { awk '/^GAME CHATFRAME$/{prev=cur; cur=""; next} /^GAME (CHATLINE|FACE)/{cur=cur $0 "\n"} END{printf "%s", prev}' "$O"; }
+chatframe() { awk '/^GAME CHATFRAME$/{prev=cur; cur=""; next} /^GAME (CHATLINE|FACE|FACEBG)/{cur=cur $0 "\n"} END{printf "%s", prev}' "$O"; }
 flag system "$(printf '%s\n' '§9Party §8> §b[MVP§c+§b] Bob§f: party hello' '§b[MVP§c+§b] Steve §6joined the lobby!' '§2Guild > §7Pal§f: guild hi' '§b[MVP§c+§b] Alice§f: hello all')"
 wait_for "$O" "GAME CHAT 1 §b\[MVP§c+§b\] Alice§f: hello all"
 grep -q "GAME CHAT 1 §9P §8> §b\[MVP§c+§b\] Bob§f: party hello" "$O" || fail "Party > not shortened"
@@ -990,28 +996,34 @@ echo "$G" | head -1 | grep -q "^GAME GLYPHS at 2 7.0=154040 .*=3d1640$" || fail 
 echo "$G" | tail -1 | grep -q "^GAME GLYPHS at 2 6.0=55ffff .* 18.0=[0-9a-f]*ff .*=f457ff$" || fail "the [Prism] tag isn't drawn as a gradient: $G"
 echo "$F" | grep -q "GAME CHATLINE §b\[MVP§c+§b\] Alice§f: hello all at 11$" || fail "no room for Alice's face: $F"
 echo "$F" | grep -q "GAME FACE at 2," || fail "no face drawn: $F"
+echo "$F" | grep -q "GAME FACEBG at 324,-[0-9]* to 333$" || fail "a line with a face didn't get a wider background: $F"
 echo "$F" | grep -q "GAME CHATLINE §2G > §7Pal§f: guild hi at 2$" || fail "a line moved for a player not in the tab list: $F"
 ROW=$(echo "$F" | grep "^GAME CHATLINE" | grep -n "Alice§f: hello all" | cut -d: -f1)
 MY=$((208 - (ROW - 1) * 9))   # Alice's line (row 0 is the newest, at y 208)
 flag mouse "30 $MY"
 flag click "30 $MY"   # the word under the mouse is found past the face
 wait_for "$O" "GAME CHAT HOVER x=18 §b\[MVP§c+§b\] Alice"
-flag click "40 218"   # the Party tab
+# the tabs sit at the right end of the input line; where each one is comes from the debug line
+TABS_AT=$(grep "^PRISM CHAT TABS" "$O" | tail -1)
+tab_at() { echo "$TABS_AT" | tr ' ' '\n' | grep "^$1=" | cut -d= -f2 | tr ',' ' '; }
+[ -n "$(tab_at PARTY)" ] || fail "no chat tabs laid out: $TABS_AT"
+[ "$(tab_at ALL | cut -d' ' -f2)" -ge 226 ] || fail "the chat tabs aren't on the input line: $TABS_AT"
+flag click "$(tab_at PARTY)"   # the Party tab
 sleep 0.5
 F=$(chatframe)
 echo "$F" | grep -q "party hello" || fail "the Party tab hid party chat: $F"
 echo "$F" | grep -q "hello all\|guild hi" && fail "the Party tab showed other chat: $F"
-flag click "40 218"   # Party again: back to All
+flag click "$(tab_at PARTY)"   # Party again: back to All
 sleep 0.5
 chatframe | grep -q "hello all" || fail "All didn't come back"
-flag click "40 218"   # Party, then the All tab
+flag click "$(tab_at PARTY)"   # Party, then the All tab
 sleep 0.5
 chatframe | grep -q "hello all" && fail "the Party tab showed other chat (second time)"
-flag click "10 218"
+flag click "$(tab_at ALL)"
 sleep 0.5
 F=$(chatframe)
 echo "$F" | grep -q "hello all" && echo "$F" | grep -q "guild hi" || fail "the All tab didn't bring the chat back: $F"
-flag click "130 218"   # Search, then type
+flag click "$(tab_at SEARCH)"   # Search, then type
 flag chars "guild"
 sleep 0.5
 F=$(chatframe)

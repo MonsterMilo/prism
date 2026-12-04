@@ -89,11 +89,11 @@ public final class NicksPlugin implements Plugin {
         Section ext = ctx.settings().section("sources", "External sources").describe("Each needs your key");
         // each source's key first, then what uses it
         ext.source(aurora);
-        numbers = ext.toggle("numbers", "Number denicker", true).describe("Names nicks from the numbers in kill and bed lines");
-        range = ext.choice("range", "Number range", "200", RANGES).describe("How far off a number may be");
+        numbers = ext.toggle("numbers", "Number denicker", true).describe("Names nicks from the numbers in kill and bed lines").needs(aurora);
+        range = ext.choice("range", "Number range", "200", RANGES).describe("How far off a number may be").needs(numbers);
         ext.source(denickerApi);
-        denicker = ext.toggle("denicker", "Denicker API", true).describe("Looks nicks up in the Denicker database");
-        submit = ext.toggle("submit", "Submit to Denicker", false).describe("Sends nicks named from skins and numbers, if your key can add nicks");
+        denicker = ext.toggle("denicker", "Denicker API", true).describe("Looks nicks up in the Denicker database").needs(denickerApi);
+        submit = ext.toggle("submit", "Submit to Denicker", false).describe("Sends nicks named from skins and numbers, if your key can add nicks").needs(denicker);
         mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
 
         spotted = ctx.alerts().kind("nick", "Nick", 0xFFFF5555, Route.CARD);

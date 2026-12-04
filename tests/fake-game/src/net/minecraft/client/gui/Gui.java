@@ -2,7 +2,10 @@ package net.minecraft.client.gui;
 public class Gui {
     public static int rects;
     public static void drawRect(int l, int t, int r, int b, int color) {
-        if (GuiNewChat.drawing) return;
+        if (GuiNewChat.drawing) {   // a chat line's own background starts at 0; anything further right is Prism's
+            if (GuiNewChat.log && l > 0) System.out.println("GAME FACEBG at " + l + "," + t + " to " + r);
+            return;
+        }
         rects++;
         // in the tab list, shades other than the game's own (rows and box) are logged
         if (FontRenderer.logAll && color != 553648127 && color != Integer.MIN_VALUE)

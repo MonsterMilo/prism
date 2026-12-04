@@ -17,7 +17,7 @@ public interface MenuModel {
     float opacity();
 
     /** The colour theme's name (see {@link Theme}). */
-    default String theme() { return "Frost"; }
+    default String theme() { return "Classic"; }
 
     /** The layout: "Sidebar" (pages on the left, a window in the middle) or "Drawer" (a panel on the right). */
     default String layout() { return "Sidebar"; }

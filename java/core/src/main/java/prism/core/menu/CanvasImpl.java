@@ -10,7 +10,7 @@ import prism.api.hud.Palette;
  */
 final class CanvasImpl implements Canvas {
     private float ox, oy, s = 1, baseFade = 1;
-    private Theme theme = Theme.FROST;
+    private Theme theme = Theme.CLASSIC;
     private final PaletteImpl palette = new PaletteImpl();
 
     /** Places the next piece: its top left at (x, y) GUI units, drawn at {@code scale}, everything faded by {@code fade}. */

@@ -342,6 +342,11 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
             int lines = (Integer) m.call("GuiNewChat#getLineCount", chat);
             int scroll = (Integer) m.get("GuiNewChat#scrollPos", chat);
             boolean open = (Boolean) m.call("GuiNewChat#getChatOpen", chat);
+            try {
+                chatWidth = (int) Math.ceil((Integer) m.call("GuiNewChat#getChatWidth", chat) / (Float) m.call("GuiNewChat#getChatScale", chat));
+            } catch (RuntimeException e) {
+                chatWidth = 0;   // no wider backgrounds, the rest still works
+            }
             float opacity = (Float) m.get("GameSettings#chatOpacity", m.get("Minecraft#gameSettings", mc)) * 0.9f + 0.1f;
             Object net = m.call("Minecraft#getNetHandler", mc);
             for (int i = 0; i + scroll < drawn.size() && i < lines; i++) {
@@ -366,10 +371,25 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
         }
     }
 
+    /** The chat's width inside drawChat (its own units), for the wider backgrounds; 0 = unknown. */
+    private int chatWidth;
+
     /** drawChat is about to draw a line's background (or its scroll bar). */
     public void beforeRect() {
         drawTag();
         unmove();
+        // a line with a face is moved right by it: its background reaches that much further, so the
+        // end of a long first line stays on the dark box
+        if (next >= drawing.size() || chatWidth <= 0) return;
+        Drawn d = drawing.get(next);
+        if (d.who == null) return;
+        try {
+            int y = -d.row * 9;
+            m.callStatic("Gui#drawRect", chatWidth + 4, y - 9, chatWidth + 4 + FACE, y, (d.alpha / 2) << 24);
+        } catch (RuntimeException e) {
+            chatWidth = 0;
+            log.error("chat face background failed", e);
+        }
     }
 
     /** drawChat is about to draw the next line's text. */

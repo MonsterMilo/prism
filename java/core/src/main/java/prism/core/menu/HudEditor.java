@@ -23,7 +23,7 @@ final class HudEditor implements View {
     private final ScreenFactory screens;
     private final Supplier<String> themeName;
     private final Logger log;
-    private Theme T = Theme.FROST;
+    private Theme T = Theme.CLASSIC;
     private Object minecraft;
     private long openedAt;
     private int W, H, mouseX, mouseY;

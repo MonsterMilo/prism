@@ -6,6 +6,7 @@ mod catalog;
 mod files;
 mod keys;
 mod pages;
+mod report;
 #[path = "../../shared/secret.rs"]
 mod secret;
 mod settings_ui;
@@ -85,6 +86,8 @@ enum Job {
     Catalog(Result<Vec<catalog::Entry>, String>),
     /// plugin id, and whether its jar is in the plugins folder now
     Installed(String, Result<(), String>),
+    /// the bug report went (or why not)
+    Reported(Result<(), String>),
 }
 
 /// What the plugin catalog offers for one plugin.
@@ -314,12 +317,22 @@ struct App {
     confirm_reset: Option<String>,
     /// sources with a key saved (the setup shows "Key saved" before the game has seen them)
     saved_keys: HashSet<String>,
+    /// the Report a bug window, while open
+    report: Option<Report>,
+}
+
+/// The Report a bug window: the note being typed, and how sending went.
+#[derive(Default)]
+struct Report {
+    note: String,
+    sending: bool,
+    error: Option<String>,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext) -> Self {
         theme::install_fonts(&cc.egui_ctx);
-        let theme = theme::Theme::named("Frost");
+        let theme = theme::Theme::named("Classic");
         theme::apply(&cc.egui_ctx, &theme);
         let home = files::home();
         let install = files::install(&home);
@@ -383,6 +396,7 @@ impl App {
             confirm_remove: None,
             confirm_reset: None,
             saved_keys,
+            report: None,
         };
         // so installed plugins can show "Update to …"
         if app.settings.check_updates {
@@ -417,6 +431,17 @@ impl App {
             Some(p) if catalog::compare_versions(&entry.version, &p.version).is_some_and(|o| o.is_gt()) => Offer::Update,
             Some(_) => Offer::Installed,
         }
+    }
+
+    fn send_report(&mut self, ctx: &egui::Context) {
+        let Some(rep) = self.report.as_mut() else { return };
+        rep.sending = true;
+        rep.error = None;
+        let (home, note, tx, ctx) = (self.home.clone(), rep.note.trim().to_string(), self.jobs_tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Job::Reported(report::send(&home, &note)));
+            ctx.request_repaint();
+        });
     }
 
     fn install_plugin(&mut self, entry: catalog::Entry) {
@@ -622,6 +647,21 @@ impl eframe::App for App {
                         Err(e) => self.catalog_error = Some(e),
                     }
                 }
+                Job::Reported(r) => {
+                    files::app_log(&self.home, &format!("bug report: {}", r.as_ref().err().map_or("sent", |e| e.as_str())));
+                    match r {
+                        Ok(()) => {
+                            self.report = None;
+                            self.status = Some(("Sent. Thanks for the report!".into(), true));
+                        }
+                        Err(e) => {
+                            if let Some(rep) = self.report.as_mut() {
+                                rep.sending = false;
+                                rep.error = Some(e);
+                            }
+                        }
+                    }
+                }
                 Job::Installed(id, r) => {
                     self.installing.remove(&id);
                     let name = self.catalog.iter().flatten().find(|e| e.id == id).map_or(id.clone(), |e| e.name.clone());
@@ -726,7 +766,7 @@ fn release_instance() {
 fn single_instance() -> bool {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_RESTORE};
     let name: Vec<u16> = "Local\\PrismApp".encode_utf16().chain([0]).collect();
     // kept open for the life of the process
     let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
@@ -734,15 +774,61 @@ fn single_instance() -> bool {
         INSTANCE.store(handle, Ordering::SeqCst);
         return true;
     }
-    let title: Vec<u16> = "Prism".encode_utf16().chain([0]).collect();
-    let hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
-    if !hwnd.is_null() {
+    if let Some(hwnd) = running_window() {
         unsafe {
             ShowWindow(hwnd, SW_RESTORE);
             SetForegroundWindow(hwnd);
         }
     }
     false
+}
+
+/// The other Prism's window: titled "Prism" and owned by a process running an exe with our name. A
+/// title alone isn't enough (an Explorer window on a folder named Prism has it too).
+#[cfg(windows)]
+fn running_window() -> Option<windows_sys::Win32::Foundation::HWND> {
+    use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM};
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId};
+
+    struct Search {
+        exe: String,
+        me: u32,
+        found: HWND,
+    }
+    fn file_name(path: &str) -> String {
+        path.rsplit(['\\', '/']).next().unwrap_or(path).to_ascii_lowercase()
+    }
+    unsafe extern "system" fn each(hwnd: HWND, data: LPARAM) -> BOOL {
+        let search = &mut *(data as *mut Search);
+        let mut title = [0u16; 16];
+        let n = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
+        if n <= 0 || String::from_utf16_lossy(&title[..n as usize]) != "Prism" {
+            return 1;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 || pid == search.me {
+            return 1;
+        }
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return 1;
+        }
+        let mut path = [0u16; 1024];
+        let mut len = path.len() as u32;
+        let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut len) != 0;
+        CloseHandle(process);
+        if ok && file_name(&String::from_utf16_lossy(&path[..len as usize])) == search.exe {
+            search.found = hwnd;
+            return 0;   // stop
+        }
+        1
+    }
+    let exe = std::env::current_exe().ok()?;
+    let mut search = Search { exe: file_name(&exe.to_string_lossy()), me: std::process::id(), found: std::ptr::null_mut() };
+    unsafe { EnumWindows(Some(each), &mut search as *mut Search as LPARAM) };
+    (!search.found.is_null()).then_some(search.found)
 }
 
 #[cfg(not(windows))]

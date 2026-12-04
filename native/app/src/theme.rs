@@ -95,15 +95,15 @@ fn base(name: &'static str, light: bool) -> Theme {
 const NAMES: [&str; 6] = ["Frost", "Classic", "Neon", "Midnight", "Cozy", "Mono"];
 
 impl Theme {
-    /// The theme with this name (any case); Frost if there's none.
+    /// The theme with this name (any case); Classic (the default) if there's none.
     pub fn named(name: &str) -> Theme {
         match name.to_ascii_lowercase().as_str() {
-            "classic" => classic(),
+            "frost" => frost(),
             "neon" => neon(),
             "midnight" => midnight(),
             "cozy" => cozy(),
             "mono" => mono(),
-            _ => frost(),
+            _ => classic(),
         }
     }
 
@@ -519,7 +519,7 @@ mod tests {
             assert_eq!(Theme::named(n).name, n);
             assert_eq!(Theme::named(&n.to_uppercase()).name, n);
         }
-        assert_eq!(Theme::named("nope").name, "Frost");
+        assert_eq!(Theme::named("nope").name, "Classic");
     }
 
     #[test]
