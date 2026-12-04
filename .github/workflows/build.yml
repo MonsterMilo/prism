@@ -37,18 +37,14 @@ jobs:
         with: { gradle-version: '8.14.3' }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         if: steps.done.outputs.skip != 'true'
-        with: { toolchain: stable, components: clippy, targets: x86_64-pc-windows-gnu }
+        with: { toolchain: stable, components: clippy }
       - name: Versions and release notes agree
         run: tools/version.sh
-      - name: MinGW (the Windows-target clippy compiles ring's C code)
-        if: steps.done.outputs.skip != 'true'
-        run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64
       - name: Rust checks
         if: steps.done.outputs.skip != 'true'
         run: |
           cargo test --locked --workspace
           cargo clippy --locked --workspace -- -D warnings
-          cargo clippy --locked --workspace --target x86_64-pc-windows-gnu -- -D warnings
       - name: Game tests
         if: steps.done.outputs.skip != 'true'
         run: tests/run.sh
@@ -62,7 +58,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with: { gradle-version: '8.14.3' }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with: { toolchain: stable }
+        with: { toolchain: stable, components: clippy }
+      # here rather than cross-compiled on Linux, where installing MinGW for ring's C code took half an hour
+      - name: Clippy (Windows)
+        run: cargo clippy --locked --workspace -- -D warnings
       - name: Build
         shell: pwsh
         run: |
