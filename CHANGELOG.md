@@ -4,7 +4,7 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
+## 0.42.1
 - App: client logos are built in, so Lunar, Badlion and Minecraft show theirs right away
 - Menu: no more short freeze the first time it opens; its text is drawn ahead in the background
 
