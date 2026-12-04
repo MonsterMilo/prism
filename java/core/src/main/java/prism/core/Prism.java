@@ -21,7 +21,7 @@ import prism.core.net.Connections;
  */
 public final class Prism {
 
-    public static final String VERSION = "0.37.2";
+    public static final String VERSION = "0.38.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -91,7 +91,10 @@ public final class Prism {
                 public <E> E post(E event) { return b.post(event); }
                 public int[] screenSize(float partialTicks) { return game.drawImpl().screenSize(); }
                 public void channelActive(Object manager, Object ctx) { conns.onChannelActive(manager, ctx); }
-                public void tick() { ClientThread.markTick(); }
+                public void tick() {
+                    ClientThread.markTick();
+                    chatBox.tick();
+                }
                 public boolean chatReceived(Object packet) { return chat.received(packet); }
                 public boolean chatSending(Object[] args) { return chat.sending(args); }
                 public boolean chatTyped(Object screen, String message, boolean addToChat) {
@@ -139,6 +142,8 @@ public final class Prism {
                 }
             });
             log.info("hooks placed: " + hooks.install());
+            // faces move each line's text: without the hook before it's drawn (Lunar draws the chat its own way) there are none
+            chatBox.facesAvailable(hooks.placed("chat-draw-text"));
             conns.attachCurrent(ClientThread.minecraft());
             plugins = new PluginManager(dir, Prism.class.getClassLoader(), bus, game, connections, commands);
             coreSettings = new PluginSettings(new PluginInfo("prism", "Prism", VERSION, ""), dir.resolve("config"),
@@ -217,6 +222,9 @@ public final class Prism {
             own.on(prism.api.event.TickEvent.class, e -> {
                 m.tick();
                 game.readColours();
+            });
+            own.on(prism.api.event.ChatReceiveEvent.class, e -> {
+                if (e.type() == prism.api.event.ChatReceiveEvent.Type.ACTION_BAR && !e.isCancelled()) chatBox.serverActionBar();
             });
             own.on(prism.api.event.RenderOverlayEvent.class, e -> hudService.drawOverlay(e.width(), e.height()));
             PrismCommand.register(commands, plugins, catalog, VERSION, mappings, m::open, hudService::openEditorLater);   // before plugins can claim /prism

@@ -6,9 +6,23 @@ import net.minecraft.client.renderer.GlStateManager;
 public class GuiIngame extends Gui {
     private final GuiNewChat chat = new GuiNewChat();
     private int updateCounter;
+    private String recordPlaying = "";
+    private int recordPlayingUpFor;
+    private boolean recordIsPlaying;
     public GuiNewChat getChatGUI() { return chat; }
     public int getUpdateCounter() { return updateCounter; }
-    public void updateTick() { updateCounter++; }
+    public void updateTick() {
+        updateCounter++;
+        if (recordPlayingUpFor > 0) recordPlayingUpFor--;
+    }
+
+    /** The action bar (1.8 keeps it in the "record playing" text): logged when what shows changes. */
+    public void setRecordPlaying(String text, boolean isPlaying) {
+        if (!text.equals(recordPlaying) || recordPlayingUpFor == 0) System.out.println("GAME ACTIONBAR " + text);
+        recordPlaying = text;
+        recordPlayingUpFor = 60;
+        recordIsPlaying = isPlaying;
+    }
 
     public void renderGameOverlay(float partialTicks) {
         if (partialTicks < 0) return;   // a second return, to check TAIL hooks every exit

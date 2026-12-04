@@ -43,11 +43,12 @@ public final class VisualsPlugin implements Plugin {
         Section c = ctx.settings().section("chat", "Chat");
         tabsOn = c.toggle("tabs", "Chat tabs", true).describe("Tabs over the chat box: All, Party and Guild");
         searchOn = c.toggle("search", "Chat search", true).describe("A Search tab that finds recent messages as you type");
-        headsOn = c.toggle("heads", "Chat heads", true).describe("Player faces before their messages");
+        // faces need the chat drawn the game's way (not on Lunar): no switch where they can't show
+        if (chat != null && chat.headsAvailable()) headsOn = c.toggle("heads", "Chat heads", false).describe("Player faces before their messages");
         cleaner.settings(ctx.settings().section("cleaner", "Chat cleaner"));
         Section g = ctx.settings().section("game", "In game");
-        hotbarOn = g.toggle("hotbar", "Hotbar slide", true).describe("The selection box slides between slots");
-        hitboxesOn = g.toggle("hitboxes", "Team hitboxes", true).describe("Hitboxes (F3+B) in each player's team colour");
+        hotbarOn = g.toggle("hotbar", "Hotbar slide", false).describe("The selection box slides between slots");
+        hitboxesOn = g.toggle("hitboxes", "Team hitboxes", false).describe("Hitboxes (F3+B) in each player's team colour");
 
         ctx.events().on(ChatReceiveEvent.class, e -> {
             cleaner.chat(e);
@@ -65,7 +66,7 @@ public final class VisualsPlugin implements Plugin {
             ctx.events().on(ChatScreenKeyEvent.class, tabs::key);
             tabsOn.onChange(v -> applyTabs());
             searchOn.onChange(v -> applyTabs());
-            headsOn.onChange(v -> applyHeads());
+            if (headsOn != null) headsOn.onChange(v -> applyHeads());
             applyTabs();
             applyHeads();
         }
@@ -101,6 +102,7 @@ public final class VisualsPlugin implements Plugin {
     }
 
     private void applyHeads() {
+        if (headsOn == null) return;
         if (headsOn.get() && heads == null) {
             heads = chat.heads(Kind::sender);
             chat.refresh();

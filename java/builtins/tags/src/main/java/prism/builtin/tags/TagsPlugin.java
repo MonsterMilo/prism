@@ -94,10 +94,10 @@ public final class TagsPlugin implements Plugin {
 
         Section gen = ctx.settings().section("general", "General");
         icons = gen.toggle("icons", "Icons in tab", true).describe("A tag's icon after their name");
-        above = gen.toggle("above", "Icons above names", true).describe("The same icons over their head");
+        above = gen.toggle("above", "Icons above names", false).describe("The same icons over their head");
         score = gen.toggle("score", "Sniper score", true).describe("Tints risky players' rows in tab: light red from 50, dark from 150");
         verified = gen.toggle("verified", "Checked tags only", false).describe("Leaves out automatic and unconfirmed tags");
-        dcStart = gen.toggle("dcstart", "Disconnects at game start", true).describe("At game start, says which risky players often disconnect");
+        dcStart = gen.toggle("dcstart", "Disconnects at game start", false).describe("At game start, says which risky players often disconnect");
         Section src = ctx.settings().section("sources", "Blacklists").describe("Urchin, Tricklist and Xadia need your key");
         src.source(urchin);
         src.source(aurora);

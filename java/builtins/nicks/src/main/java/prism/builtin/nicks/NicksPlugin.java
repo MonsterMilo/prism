@@ -79,9 +79,9 @@ public final class NicksPlugin implements Plugin {
         this.ctx = ctx;
         Section gen = ctx.settings().section("general", "General");
         skins = gen.toggle("skins", "Skin check", true).describe("Finds who a nick is from their skin");
-        blocks = gen.toggle("blocks", "Block list", true).describe("Reads your /block list now and then to name nicks you blocked");
+        blocks = gen.toggle("blocks", "Block list", false).describe("Reads your /block list now and then to name nicks you blocked");
         labels = gen.toggle("labels", "Labels in tab", true).describe("[NICK], or their real name once found");
-        tags = gen.toggle("tags", "Labels above names", true).describe("The same label over their head");
+        tags = gen.toggle("tags", "Labels above names", false).describe("The same label over their head");
         aurora = ctx.sources().source("aurora", "Aurora", "Number denicker", "bordic.xyz")
                 .key("?key").test("/api/v2/resources/lookup/finals?value=1000&range=0&max=1");
         denickerApi = ctx.sources().source("denicker", "Denicker", "Nick lookups", "http://denicker.ignorelist.com:5025")

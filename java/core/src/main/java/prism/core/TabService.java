@@ -21,6 +21,8 @@ final class TabService implements TabRenderer.Model {
     private final List<Col> columns = new CopyOnWriteArrayList<>();
     /** Plugins' name labels, in the order plugins first set one. */
     private final List<Owned> labellers = new CopyOnWriteArrayList<>();
+    /** Plugins with footer lines, in the order they first set them. */
+    private final List<Owned> footers = new CopyOnWriteArrayList<>();
     /** Plugins' sorts, latest last; the latest one sorts, and removing it brings back the one before. */
     private final List<Sorter> sorters = new ArrayList<>();
     private volatile Sorter sorter;
@@ -87,6 +89,7 @@ final class TabService implements TabRenderer.Model {
         final String plugin;
         final Map<UUID, String> labels = new ConcurrentHashMap<>();
         final Map<UUID, Integer> colors = new ConcurrentHashMap<>();
+        volatile String footer;
         private volatile boolean closed;
 
         Owned(String plugin) { this.plugin = plugin; }
@@ -129,8 +132,22 @@ final class TabService implements TabRenderer.Model {
             }
         }
 
+        @Override
+        public void footer(String text) {
+            if (closed) return;
+            if (text == null || text.isEmpty()) {
+                footer = null;
+                footers.remove(this);
+            } else {
+                footer = text.length() > 1000 ? text.substring(0, 1000) : text;
+                if (!footers.contains(this)) footers.add(this);
+            }
+        }
+
         void close() {
             closed = true;
+            footer = null;
+            footers.remove(this);
             labels.clear();
             colors.clear();
             labellers.remove(this);
@@ -173,6 +190,16 @@ final class TabService implements TabRenderer.Model {
             if (c != null) return c;
         }
         return 0;
+    }
+
+    @Override
+    public List<String> footer() {
+        List<String> out = new ArrayList<>();
+        for (Owned o : footers) {
+            String f = o.footer;
+            if (f != null) out.addAll(java.util.Arrays.asList(f.split("\n")));
+        }
+        return out;
     }
 
     @Override

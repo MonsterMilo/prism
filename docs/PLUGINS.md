@@ -273,8 +273,8 @@ On the client thread, each call returns a snapshot:
 - `ctx.game().sidebar()`: the scoreboard's title and lines.
 - `ctx.game().player().effects()`: your potion effects (`id()` like `"speed"`, `amplifier()`, `seconds()` left).
 - `ctx.game().container()`: the chest-like menu that's open (`title()`, `size()`, `item(slot)` with name and lore), or null.
-- `ctx.game().chatBox()`: the chat box. `filter(text -> ...)` hides messages (they come back when you cancel it or call `refresh()`), `heads(text -> name)` draws a player's face before their messages, `open()` and `input()` tell what's typed.
-- `ctx.game().visuals()`: `hotbarSlide()` makes the hotbar's selection slide; `hitboxColors(uuid -> 0xRRGGBB)` colours players' hitboxes (F3+B). Cancel the subscription to undo.
+- `ctx.game().chatBox()`: the chat box. `filter(text -> ...)` hides messages (they come back when you cancel it or call `refresh()`), `heads(text -> name)` draws a player's face before their messages (`headsAvailable()` is false on clients that draw the chat their own way, like Lunar), `open()` and `input()` tell what's typed.
+- `ctx.game().visuals()`: `hotbarSlide()` makes the hotbar's selection slide; `hitboxColors(uuid -> 0xRRGGBB)` colours players' hitboxes (F3+B); `actionBar(() -> text)` keeps a line in the action bar above the hotbar (the server's own action bar text shows instead for a few seconds when it comes). Cancel the subscription to undo.
 - `player.npc()` tells real players from a server's NPCs and bots.
 - `Text.plain(s)` removes `§` colour codes.
 
@@ -300,6 +300,7 @@ fkdr.set(uuid, "§a3.21");                        // one cell; null or "" emptie
 ctx.tab().sortBy(id -> score(id));                // higher first within each team; NaN keeps the game's order
 ctx.tab().label(uuid, " §c[NICK]");               // text right after their name; null takes it away
 ctx.tab().rowColor(uuid, 0x70FF5555);             // shades their row (ARGB, see-through); 0 takes it away
+ctx.tab().footer("§7Next diamond §f0:14");       // lines under the server's footer (\n between lines); null takes them away
 ```
 
 - Cells and headings take `§` colours. Clear a column with `clear()` when the game changes.

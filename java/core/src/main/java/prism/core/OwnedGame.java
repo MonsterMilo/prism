@@ -105,6 +105,7 @@ final class OwnedGame implements Game {
         }
 
         @Override public void refresh() { box().refresh(); }
+        @Override public boolean headsAvailable() { return box().headsAvailable(); }
         @Override public boolean open() { return box().open(); }
         @Override public String input() { return box().input(); }
         @Override public float lineHeight() { return box().lineHeight(); }
@@ -124,6 +125,13 @@ final class OwnedGame implements Game {
             if (color == null) throw new IllegalArgumentException("color");
             Guarded g = new Guarded("hitbox colours");
             return keep(v().hitboxColors(id -> g.run(() -> color.apply(id), null)));
+        }
+
+        @Override
+        public Subscription actionBar(java.util.function.Supplier<String> text) {
+            if (text == null) throw new IllegalArgumentException("text");
+            Guarded g = new Guarded("action bar");
+            return keep(v().actionBar(() -> g.run(text::get, null)));
         }
     }
 

@@ -34,15 +34,19 @@ final class Effects {
     /** Effects already warned about (each once, as it runs out). */
     private final Set<String> warned = new HashSet<>();
     private boolean running;
+    /** Out of the game, or waiting to respawn: the server's spectator effects (Invisibility) aren't yours to time. */
+    private boolean eliminated, respawning;
 
     void start() {
         running = true;
+        eliminated = respawning = false;
         milkUntil = 0;
         warned.clear();
     }
 
     void stop() {
         running = false;
+        eliminated = respawning = false;
         milkUntil = 0;
         held = null;
     }
@@ -66,6 +70,11 @@ final class Effects {
 
     void chat(String line) {
         if (line.equals("Your Magic Milk wore off!")) milkUntil = 0;
+        else if (line.equals("You have been eliminated!")) eliminated = true;
+        else if (line.startsWith("You will respawn in ")) {
+            respawning = true;
+            milkUntil = 0;   // dying ends it
+        } else if (line.equals("You have respawned!")) respawning = false;
     }
 
     /** Each tick: the milk's slot emptying after you used it starts the 30 s. */
@@ -89,7 +98,7 @@ final class Effects {
      * just reached {@link #WARN_S} seconds left.
      */
     String line(LocalPlayer me, long now, java.util.function.Consumer<String> warn) {
-        if (!running) return null;
+        if (!running || eliminated || respawning) return null;
         StringBuilder out = new StringBuilder();
         if (me != null) for (Effect e : me.effects()) {
             String label = SHOWN.get(e.id());

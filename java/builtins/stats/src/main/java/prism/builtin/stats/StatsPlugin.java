@@ -102,7 +102,7 @@ public final class StatsPlugin implements Plugin {
         tagPicks = above.picks("stats", "Bed Wars stats", TAG_STATS, labels(Stat.STARS, Stat.FKDR), Stat.pickable())
                 .describe("Up to " + TAG_STATS + ", in the order you click them");
         Section pre = ctx.settings().section("pregame", "Pregame").describe("Before the game starts, when names are hidden");
-        talk = pre.toggle("talk", "Stats when players talk", true).describe("A line in chat with their stats, once each");
+        talk = pre.toggle("talk", "Stats when players talk", false).describe("A line in chat with their stats, once each");
         Section du = ctx.settings().section("duels", "Duels").fold();
         duelPicks = du.columns("tab", "Tab columns", COLUMNS, list("Title", "WLR", "Wins", "Winstreak"), Columns.options(DUELS))
                 .describe("Drag to reorder");

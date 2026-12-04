@@ -93,12 +93,12 @@ final class Columns {
 
     /** Bed Wars over the last 30 days or this month, from Aurora or Urchin. */
     private static void monthly(List<Col> out) {
-        out.add(month("Monthly FKDR", "mFKDR", (b, c) -> Stat.FKDR.cell(b, c)));
-        out.add(month("Monthly WLR", "mWLR", (b, c) -> Stat.WLR.cell(b, c)));
-        out.add(month("Monthly finals", "mFinals", (b, c) -> num(b.finals, M_FINALS, c, false)));
-        out.add(month("Monthly wins", "mWins", (b, c) -> num(b.wins, M_WINS, c, false)));
-        out.add(month("Monthly beds", "mBeds", (b, c) -> num(b.beds, M_BEDS, c, false)));
-        out.add(month("Monthly games", "mGames", (b, c) -> num(b.games, M_GAMES, c, false)));
+        out.add(month("Monthly FKDR", "MFKDR", (b, c) -> Stat.FKDR.cell(b, c)));
+        out.add(month("Monthly WLR", "MWLR", (b, c) -> Stat.WLR.cell(b, c)));
+        out.add(month("Monthly finals", "MFinals", (b, c) -> num(b.finals, M_FINALS, c, false)));
+        out.add(month("Monthly wins", "MWins", (b, c) -> num(b.wins, M_WINS, c, false)));
+        out.add(month("Monthly beds", "MBeds", (b, c) -> num(b.beds, M_BEDS, c, false)));
+        out.add(month("Monthly games", "MGames", (b, c) -> num(b.games, M_GAMES, c, false)));
     }
 
     private interface MonthCell {

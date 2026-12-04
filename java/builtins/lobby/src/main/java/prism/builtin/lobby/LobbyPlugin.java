@@ -136,7 +136,7 @@ public final class LobbyPlugin implements Plugin {
         this.ctx = ctx;
         Section p = ctx.settings().section("parties", "Party counter").describe("Parties that join your Bed Wars lobby");
         joins = p.toggle("joins", "Party joins", true).describe("Says when a party joins, and how big it is");
-        leaves = p.toggle("leaves", "Party leaves", true).describe("Says when a party leaves");
+        leaves = p.toggle("leaves", "Party leaves", false).describe("Says when a party leaves");
         nickAlerts = p.toggle("nicks", "Nick joins", true).describe("Says when a nick joins");
         window = p.choice("window", "Party window", "100 ms", WINDOWS).describe("Join lines this close together count as one party");
 

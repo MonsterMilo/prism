@@ -36,4 +36,11 @@ public interface TabList {
      * plugins sort, the last one to call this wins; when it stops, the one before sorts again.
      */
     void sortBy(ToDoubleFunction<UUID> score);
+
+    /**
+     * Lines under the server's footer at the bottom of the tab list ({@code §} colours, {@code \n}
+     * between lines); null or "" takes them away. Several plugins' lines show in the order they were
+     * first set.
+     */
+    void footer(String text);
 }

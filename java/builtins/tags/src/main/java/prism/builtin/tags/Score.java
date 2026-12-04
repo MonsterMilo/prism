@@ -15,7 +15,7 @@ final class Score {
 
     static final int NEW_ACCOUNT = 15, JUST_ON = 15, HIDDEN = 10;
     /** The share of final deaths that are disconnects before any point is given. */
-    private static final double FREE_DC = 0.03;
+    private static final double FREE_DC = 0.05;
     /** Final deaths with a cause; the rest of a player's final deaths are disconnects. */
     private static final String[] CAUSES = {"void", "entity_attack", "fall", "magic", "entity_explosion", "fire_tick", "fire",
             "projectile", "suffocation", "lava", "drowning", "block_explosion"};
@@ -44,9 +44,9 @@ final class Score {
     }
 
     /**
-     * From 20 final deaths: only disconnects above 3% of final deaths count (normal players sit around
-     * 1-2%, from lag). 7 points per % over that (at most 140), plus 1 per 20 of those disconnects (at
-     * most 50).
+     * From 20 final deaths: only disconnects above 5% of final deaths count (normal players sit around
+     * 1-2%, from lag; some more on bad connections). 5 points per % over that (at most 100), plus 1 per
+     * 25 of those disconnects (at most 25): 15% alone is light red (50).
      */
     static int disconnects(Map<String, Object> bw) {
         return disconnects(finals(bw));
@@ -57,7 +57,7 @@ final class Score {
         if (d == null || d[0] < 20) return 0;   // too few to tell
         double total = d[0], over = d[1] - total * FREE_DC;
         if (over <= 0) return 0;
-        return (int) (Math.min(140, Math.round(7 * over * 100 / total)) + Math.min(50, Math.round(over / 20)));
+        return (int) (Math.min(100, Math.round(5 * over * 100 / total)) + Math.min(25, Math.round(over / 25)));
     }
 
     /** {final deaths, disconnects among them}, or null without the stats split by cause. */
