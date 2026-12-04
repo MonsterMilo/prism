@@ -196,7 +196,7 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), String> {
             | PROCESS_VM_READ,
     )
     .ok_or_else(|| {
-        format!("can't open the game (if it runs as administrator, run Prism as administrator too)")
+        "can't open the game (if it runs as administrator, run Prism as administrator too)".to_string()
     })?;
     unsafe {
         let mem = VirtualAllocEx(
