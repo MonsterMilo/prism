@@ -3,6 +3,10 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.37.1
+- Chat tabs: All brings every message back after picking a tab (it didn't on Lunar)
+- Party tab only shows party chat and party notices, not every line that says "party"; "Party »" chat from other servers counts too
+
 ## 0.37.0
 - Updates are signed: the app only installs a new Prism.exe signed by Prism's release key
 - Get plugins skips catalog entries with odd repo names or download links, and ones that reuse a built-in's name

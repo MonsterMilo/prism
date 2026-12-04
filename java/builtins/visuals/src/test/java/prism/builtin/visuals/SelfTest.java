@@ -1,0 +1,71 @@
+package prism.builtin.visuals;
+
+/** Which chat tab lines land in, on Hypixel and on servers or proxies that word things differently (run by {@code gradle check}). */
+public final class SelfTest {
+    private SelfTest() {}
+
+    private static int failed;
+
+    private static void is(Kind want, String text) {
+        Kind got = Kind.of(text);
+        if (got != want) {
+            failed++;
+            System.err.println("FAIL '" + text + "': want " + want + ", got " + got);
+        }
+    }
+
+    public static void main(String[] args) {
+        // Hypixel party chat and party notices
+        is(Kind.PARTY, "Party > [MVP+] Bob: party hello");
+        is(Kind.PARTY, "P > [MVP+] Bob: party hello");
+        is(Kind.PARTY, "[MVP+] Bob has invited you to join their party!");
+        is(Kind.PARTY, "[VIP] Steve invited [MVP+] Bob to the party! They have 60 seconds to accept.");
+        is(Kind.PARTY, "You have 60 seconds to accept. Click here to join!");
+        is(Kind.PARTY, "[MVP+] Bob joined the party.");
+        is(Kind.PARTY, "You have joined [MVP+] Bob's party!");
+        is(Kind.PARTY, "[MVP+] Bob has left the party.");
+        is(Kind.PARTY, "You left the party.");
+        is(Kind.PARTY, "[MVP+] Bob has been removed from the party.");
+        is(Kind.PARTY, "You have been kicked from the party by [MVP+] Bob");
+        is(Kind.PARTY, "[MVP+] Bob has disbanded the party!");
+        is(Kind.PARTY, "The party was disbanded because all invites expired and the party was empty.");
+        is(Kind.PARTY, "The party invite to Bob has expired");
+        is(Kind.PARTY, "The party was transferred to [MVP+] Bob by [VIP] Steve");
+        is(Kind.PARTY, "[MVP+] Bob has promoted [VIP] Steve to Party Moderator");
+        is(Kind.PARTY, "Party Members (3)");
+        is(Kind.PARTY, "Party Leader: [MVP+] Bob ●");
+        is(Kind.PARTY, "Party Members: [VIP] Steve ● Alice ●");
+        is(Kind.PARTY, "You are not currently in a party.");
+        is(Kind.PARTY, "[MVP+] Bob has disconnected, they have 5 minutes to rejoin before they are removed from the party.");
+        is(Kind.PARTY, "You'll be partying with: [MVP+] Bob, [VIP] Steve");
+        is(Kind.PARTY, "[MVP+] Bob has muted the party chat.");
+        // other servers and proxies: "Party »"
+        is(Kind.PARTY, "Party » ToenailTim222ng: bye");
+        is(Kind.PARTY, "Party » [❄] aoso: snow u are special");
+        is(Kind.PARTY, "Party » You left aoso's party.");
+        is(Kind.PARTY, "Party » ✔ ToenailTim222ng joined the party.");
+        is(Kind.PARTY, "You left aoso's party.");
+        // lines that only mention a party aren't party chat
+        is(Kind.GAME, "Session » Party of 2 joined (3/16) - 1 nick");
+        is(Kind.GAME, "• Mode: Block Fight Party");
+        is(Kind.GAME, "* AbeLuvsLex: JOIN PARTY FOR BIG GAMES /p join AbeLuvsLex");
+        is(Kind.GAME, "[MVP+] Alice: anyone want to party?");
+        is(Kind.GAME, "[MVP+] Alice: Bob joined the party lol");
+        is(Kind.GAME, "Party Games is now open!");
+        is(Kind.GAME, "[MVP+] Steve joined the lobby!");
+        // the other tabs
+        is(Kind.GUILD, "Guild > [MVP+] Pal [Member]: guild hi");
+        is(Kind.GUILD, "G > Pal: guild hi");
+        is(Kind.GUILD, "Guild » Pal: guild hi");
+        is(Kind.DMS, "From [MVP+] Bob: hey");
+        is(Kind.DMS, "To Bob: hey");
+        is(Kind.DMS, "Friend > Bob joined.");
+        is(Kind.GAME, "[MVP+] Alice: hello all");
+
+        if (failed > 0) {
+            System.err.println(failed + " failed");
+            System.exit(1);
+        }
+        System.out.println("visuals self test ok");
+    }
+}
