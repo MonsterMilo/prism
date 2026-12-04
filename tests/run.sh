@@ -23,7 +23,9 @@ click_on() { local xy=""; sleep 0.3; for _ in $(seq 1 50); do xy=$(hit "$1") && 
   local m; for _ in $(seq 1 10); do sleep 0.15; m=$(hit "$1") || break; [ "$m" = "$xy" ] && break; xy=$m; done   # still scrolling: wait till it stops
   flag click "$xy"; }
 # scrolls the menu body until an id is in view
-seek() { local y; sleep 0.3; for _ in $(seq 1 40); do y=$(hit "$1" | awk '{print $2}' || true); [ -n "$y" ] && [ "$y" -le 185 ] && return 0; flag mouse "200 120"; flag wheel -120; sleep 0.3; done; fail "can't scroll to '$1'"; }
+# the menu scrolls smoothly: once there, wait for the spot to stop moving before anything clicks it
+settle() { local a b; for _ in $(seq 1 30); do a=$(hit "$1" || true); sleep 1.1; b=$(hit "$1" || true); [ -n "$a" ] && [ "$a" = "$b" ] && return 0; done; }
+seek() { local y; sleep 0.3; for _ in $(seq 1 40); do y=$(hit "$1" | awk '{print $2}' || true); [ -n "$y" ] && [ "$y" -le 185 ] && { settle "$1"; return 0; }; flag mouse "200 120"; flag wheel -120; sleep 0.3; done; fail "can't scroll to '$1'"; }
 screen_is() { for _ in $(seq 1 50); do grep "GAME SCREEN" "$W/out.txt" | tail -1 | grep -q "GAME SCREEN $1$" && return 0; sleep 0.1; done; fail "screen should be $1"; }
 TAG='§8\[§bPri§dsm§8\] §r'   # how Prism's lines start (a regex)
 wait_for() { for _ in $(seq 1 100); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 0.1; done; fail "timed out waiting for '$2' in $(basename "$1")"; }
@@ -463,7 +465,7 @@ grep -q 'HUD piece\|HUD editor drawing failed\|can.t open the HUD editor' "$L" &
 say "/prism menu"
 screen_is prism.core.menu.PrismScreen
 click_on "page:prism"
-for _ in 1 2 3 4 5 6; do flag wheel -120; done   # down to the HUD section
+seek "prism/hud.edit"   # down to the HUD section, until the button is on screen in the latest layout
 click_on "prism/hud.edit"
 for _ in $(seq 1 50); do hit "hud/done" > /dev/null && break; sleep 0.1; done; hit "hud/done" > /dev/null || fail "Edit HUD didn't open the editor"
 flag key 1
