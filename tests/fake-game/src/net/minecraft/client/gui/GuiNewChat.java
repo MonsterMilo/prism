@@ -51,10 +51,14 @@ public class GuiNewChat extends Gui {
         }
     }
 
-    public void refreshChat() {
-        drawnChatLines.clear();
+    public void resetScroll() {
         scrollPos = 0;
         isScrolled = false;
+    }
+
+    public void refreshChat() {
+        drawnChatLines.clear();
+        resetScroll();
         for (int i = chatLines.size() - 1; i >= 0; i--) {
             ChatLine l = chatLines.get(i);
             setChatLine(l.getChatComponent(), l.getChatLineID(), l.getUpdatedCounter(), true);

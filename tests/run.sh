@@ -975,6 +975,13 @@ echo "$F" | grep -q "hello all\|guild hi" && fail "the Party tab showed other ch
 flag click "80 218"   # Party again: back to All
 sleep 0.5
 chatframe | grep -q "hello all" || fail "All didn't come back"
+flag click "80 218"   # Party, then the All tab
+sleep 0.5
+chatframe | grep -q "hello all" && fail "the Party tab showed other chat (second time)"
+flag click "10 218"
+sleep 0.5
+F=$(chatframe)
+echo "$F" | grep -q "hello all" && echo "$F" | grep -q "guild hi" || fail "the All tab didn't bring the chat back: $F"
 flag click "190 218"   # Search, then type
 flag chars "guild"
 sleep 0.5

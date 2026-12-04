@@ -7,3 +7,11 @@ processResources {
     inputs.property 'version', project.version
     filesMatching('plugin.properties') { expand(version: project.version) }
 }
+// SelfTest (src/test) checks which chat tab lines land in; it runs on every build
+dependencies { testImplementation project(':api') }
+tasks.named('test') { enabled = false }
+tasks.register('selfTest', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'prism.builtin.visuals.SelfTest'
+}
+tasks.named('check') { dependsOn 'selfTest' }

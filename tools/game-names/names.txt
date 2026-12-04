@@ -189,13 +189,17 @@ F net/minecraft/client/gui/GuiIngame updateCounter
 C net/minecraft/client/gui/GuiNewChat
 F net/minecraft/client/gui/GuiNewChat drawnChatLines
 F net/minecraft/client/gui/GuiNewChat scrollPos
+F net/minecraft/client/gui/GuiNewChat chatLines
 M net/minecraft/client/gui/GuiNewChat refreshChat
 M net/minecraft/client/gui/GuiNewChat getChatOpen
 M net/minecraft/client/gui/GuiNewChat getLineCount
 M net/minecraft/client/gui/GuiNewChat getChatScale
+M net/minecraft/client/gui/GuiNewChat setChatLine
+M net/minecraft/client/gui/GuiNewChat resetScroll
 C net/minecraft/client/gui/ChatLine
 M net/minecraft/client/gui/ChatLine getChatComponent
 M net/minecraft/client/gui/ChatLine getUpdatedCounter
+M net/minecraft/client/gui/ChatLine getChatLineID
 F net/minecraft/client/settings/GameSettings chatOpacity
 C net/minecraft/client/gui/GuiChat
 F net/minecraft/client/gui/GuiChat inputField

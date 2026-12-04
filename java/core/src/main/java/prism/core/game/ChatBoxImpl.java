@@ -82,12 +82,45 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
             Object chat = chat();
             if (chat == null || linesBroken) return;
             try {
-                m.call("GuiNewChat#refreshChat", chat);
+                rebuild(chat);
             } catch (RuntimeException e) {
                 linesBroken = true;
                 log.error("refreshing the chat failed", e);
             }
         });
+    }
+
+    /**
+     * Draws the chat's lines again from its history, like vanilla's refreshChat, so every filter is
+     * asked again. Done here rather than through refreshChat, which a client may change (on Lunar,
+     * lines a filter had hidden didn't come back, so the chat tabs couldn't go back to All). With no
+     * history to draw from, refreshChat is used after all.
+     */
+    private boolean noResetScroll;
+
+    private void rebuild(Object chat) {
+        List<?> history = (List<?>) m.get("GuiNewChat#chatLines", chat);
+        @SuppressWarnings("unchecked")
+        List<Object> drawn = (List<Object>) m.get("GuiNewChat#drawnChatLines", chat);
+        if (history == null || drawn == null || history.isEmpty()) {
+            m.call("GuiNewChat#refreshChat", chat);
+            return;
+        }
+        Object[] lines = history.toArray();   // setChatLine may touch the history list
+        drawn.clear();
+        if (!noResetScroll) {
+            try {
+                m.call("GuiNewChat#resetScroll", chat);
+            } catch (IllegalStateException e) {   // only the scroll position: the lines matter more
+                noResetScroll = true;
+                log.warn("the chat's scroll can't be reset: " + e.getMessage());
+            }
+        }
+        for (int i = lines.length - 1; i >= 0; i--) {
+            Object line = lines[i];
+            m.call("GuiNewChat#setChatLine", chat, m.call("ChatLine#getChatComponent", line),
+                    m.call("ChatLine#getChatLineID", line), m.call("ChatLine#getUpdatedCounter", line), true);
+        }
     }
 
     @Override
