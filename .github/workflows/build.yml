@@ -88,7 +88,11 @@ jobs:
           # the app only takes an update signed with this key (over version, SHA-256 and size)
           if [ -z "$UPDATE_KEY" ]; then echo "::error::PRISM_UPDATE_KEY isn't set in the release environment"; exit 1; fi
           umask 077
-          key=$(mktemp); printf '%s\n' "$UPDATE_KEY" > "$key"
+          # rebuild the PEM from its base64 body, so a paste with Windows line ends or lost line breaks still works
+          body=$(printf '%s' "$UPDATE_KEY" | tr -d '\r' | sed 's/-----[A-Z ]*-----//g' | tr -d ' \t\n')
+          key=$(mktemp); printf -- '-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----\n' "$body" > "$key"
+          if ! openssl pkey -in "$key" -noout 2>/dev/null; then rm -f "$key"; echo "::error::PRISM_UPDATE_KEY isn't a valid key; paste the whole PRISM_UPDATE_KEY.txt"; exit 1; fi
+          if ! openssl pkey -in "$key" -pubout | cmp -s - tools/update-key.pub.pem; then rm -f "$key"; echo "::error::PRISM_UPDATE_KEY doesn't match tools/update-key.pub.pem"; exit 1; fi
           printf 'prism-update\n%s\n%s\n%s\n' "$v" "$(cut -d' ' -f1 dist/Prism.exe.sha256)" "$(stat -c %s dist/Prism.exe)" > signed.txt
           openssl pkeyutl -sign -inkey "$key" -rawin -in signed.txt -out sig.bin
           rm -f "$key"
