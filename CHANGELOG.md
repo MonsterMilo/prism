@@ -4,6 +4,9 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- App: client logos are built in, so Lunar, Badlion and Minecraft show theirs right away
+
 ## 0.42.0
 - Blacklist Tags: Zumo, Aubrey, Winstreak and Caramel, each with your own key (paste it in Sources and keys)
 - Blacklist Tags: tagged players' tags are kept for 2 hours, also after a restart; untagged players are looked up again each game

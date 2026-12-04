@@ -541,6 +541,13 @@ impl App {
                 }
             }
             for g in &self.games {
+                let name = g.client().0;
+                if let (std::collections::hash_map::Entry::Vacant(slot), Some(px)) = (self.logo_textures.entry(name.clone()), client_logo(&name)) {
+                    let img = egui::ColorImage::from_rgba_unmultiplied([LOGO, LOGO], px);
+                    slot.insert(ui.ctx().load_texture(format!("logo-{name}"), img, egui::TextureOptions::LINEAR));
+                }
+            }
+            for g in &self.games {
                 // injected with another build of Prism (from before an update)
                 let older = g.injected && build.is_some() && g.build.is_some() && g.build != build;
                 let working = self.busy.contains(&g.pid) || self.reloading.contains(&g.pid);
@@ -572,7 +579,8 @@ impl App {
                 widgets::card(ui, |ui| {
                     ui.horizontal(|ui| {
                         let tint = if col == t.faint { t.muted } else { col };
-                        match self.icon_textures.get(&g.pid) {
+                        let logo = self.logo_textures.get(&g.client().0).or_else(|| self.icon_textures.get(&g.pid));
+                        match logo {
                             Some(tex) => widgets::image_tile(ui, tex, tint, 44.0),
                             None => widgets::icon_tile(ui, Icon::Cube, tint, 44.0),
                         };
@@ -1865,6 +1873,19 @@ fn saves_instantly(ui: &mut Ui, t: &Theme) {
 }
 
 /// A wide card for something wrong.
+/// Size of the built-in client logos (square, RGBA).
+const LOGO: usize = 64;
+
+/// The built-in logo of a client Prism knows, by its short name (GameProcess::client).
+fn client_logo(name: &str) -> Option<&'static [u8]> {
+    match name {
+        "Lunar Client" => Some(include_bytes!("../assets/logos/lunar.rgba")),
+        "Badlion Client" => Some(include_bytes!("../assets/logos/badlion.rgba")),
+        "Minecraft" => Some(include_bytes!("../assets/logos/minecraft.rgba")),
+        _ => None,
+    }
+}
+
 fn notice(ui: &mut Ui, t: &Theme, icon: Icon, color: Color32, title: &str, text: &str) {
     widgets::card(ui, |ui| {
         ui.horizontal(|ui| {

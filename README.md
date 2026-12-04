@@ -101,5 +101,7 @@ Prism only changes files in its own folder (`%APPDATA%\Prism`) and the folder `P
 - Some antivirus tools flag injectors. The full source is here so you can build it yourself.
 - The menu uses the [Inter](https://github.com/rsms/inter) font (SIL Open Font License, see
   `java/core/src/main/resources/prism/fonts/Inter-LICENSE.txt`).
+- The client logos in the app belong to their owners (Lunar Client, Badlion, Mojang) and only
+  show which game is which.
 
 MIT licensed.

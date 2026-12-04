@@ -265,6 +265,8 @@ struct App {
     /// each game window's icon, and the texture made from it
     icons: HashMap<u32, Arc<Icon>>,
     icon_textures: HashMap<u32, egui::TextureHandle>,
+    /// the built-in logos' textures, by client name
+    logo_textures: HashMap<String, egui::TextureHandle>,
     plugins: Vec<files::PluginFile>,
     /// plugin ids switched off
     disabled: Vec<String>,
@@ -373,6 +375,7 @@ impl App {
             games: Vec::new(),
             icons: HashMap::new(),
             icon_textures: HashMap::new(),
+            logo_textures: HashMap::new(),
             plugins: Vec::new(),
             disabled: Vec::new(),
             schemas: HashMap::new(),
