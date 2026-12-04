@@ -53,8 +53,14 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
     private final List<java.util.function.Supplier<String>> bars = new CopyOnWriteArrayList<>();
     private boolean linesBroken, facesBroken, hotbarBroken, boxesBroken, tagsBroken;
 
-    /** The drawn lines before setChatLine added a message's. */
+    /**
+     * The newest few drawn lines before setChatLine added a message's (null when not watching). Only
+     * the front: copying every drawn line per message made redrawing a long chat (Lunar keeps
+     * thousands of lines) take seconds. A few, not one, because setChatLine first deletes older lines
+     * with the same id, which may be the newest.
+     */
     private Set<Object> before;
+    private static final int HEADS = 32;
     /** The first drawn line of a message from a player, and who. */
     private final Map<Object, String> faces = new WeakHashMap<>();
 
@@ -107,7 +113,13 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
             m.call("GuiNewChat#refreshChat", chat);
             return;
         }
-        Object[] lines = history.toArray();   // setChatLine may touch the history list
+        long t0 = System.nanoTime();
+        Object[] all = history.toArray();   // setChatLine may touch the history list
+        // newest first: the lines the filters show, up to REBUILD_MAX (a client can keep thousands)
+        List<Object> lines = new ArrayList<>();
+        for (int i = 0; i < all.length && lines.size() < REBUILD_MAX; i++) {
+            if (shown(textOf(m.call("ChatLine#getChatComponent", all[i])))) lines.add(all[i]);
+        }
         drawn.clear();
         if (!noResetScroll) {
             try {
@@ -117,11 +129,21 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
                 log.warn("the chat's scroll can't be reset: " + e.getMessage());
             }
         }
-        for (int i = lines.length - 1; i >= 0; i--) {
-            Object line = lines[i];
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            Object line = lines.get(i);
             m.call("GuiNewChat#setChatLine", chat, m.call("ChatLine#getChatComponent", line),
                     m.call("ChatLine#getChatLineID", line), m.call("ChatLine#getUpdatedCounter", line), true);
         }
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        if (ms >= 50) log.info("chat redrawn in " + ms + " ms (" + lines.size() + " of " + all.length + " lines)");
+    }
+
+    /** The most messages a redraw puts back (the newest; vanilla shows 100 lines). */
+    private static final int REBUILD_MAX = 300;
+
+    private boolean shown(String text) {
+        for (Predicate<String> f : filters) if (!visible(f, text)) return false;
+        return true;
     }
 
     @Override
@@ -243,7 +265,7 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
         try {
             List<?> drawn = (List<?>) m.get("GuiNewChat#drawnChatLines", chat);
             Set<Object> was = Collections.newSetFromMap(new IdentityHashMap<>());
-            was.addAll(drawn);
+            for (int i = 0; i < drawn.size() && i < HEADS; i++) was.add(drawn.get(i));
             before = was;
         } catch (RuntimeException e) {
             linesBroken = true;
@@ -259,6 +281,7 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
         try {
             @SuppressWarnings("unchecked")
             List<Object> drawn = (List<Object>) m.get("GuiNewChat#drawnChatLines", chat);
+            // the new lines are in front of the old ones (all of them if those were trimmed off the end)
             int added = 0;
             while (added < drawn.size() && !was.contains(drawn.get(added))) added++;
             if (added == 0) return;
