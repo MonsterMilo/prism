@@ -967,22 +967,22 @@ MY=$((208 - (ROW - 1) * 9))   # Alice's line (row 0 is the newest, at y 208)
 flag mouse "30 $MY"
 flag click "30 $MY"   # the word under the mouse is found past the face
 wait_for "$O" "GAME CHAT HOVER x=18 §b\[MVP§c+§b\] Alice"
-flag click "80 218"   # the Party tab
+flag click "40 218"   # the Party tab
 sleep 0.5
 F=$(chatframe)
 echo "$F" | grep -q "party hello" || fail "the Party tab hid party chat: $F"
 echo "$F" | grep -q "hello all\|guild hi" && fail "the Party tab showed other chat: $F"
-flag click "80 218"   # Party again: back to All
+flag click "40 218"   # Party again: back to All
 sleep 0.5
 chatframe | grep -q "hello all" || fail "All didn't come back"
-flag click "80 218"   # Party, then the All tab
+flag click "40 218"   # Party, then the All tab
 sleep 0.5
 chatframe | grep -q "hello all" && fail "the Party tab showed other chat (second time)"
 flag click "10 218"
 sleep 0.5
 F=$(chatframe)
 echo "$F" | grep -q "hello all" && echo "$F" | grep -q "guild hi" || fail "the All tab didn't bring the chat back: $F"
-flag click "190 218"   # Search, then type
+flag click "130 218"   # Search, then type
 flag chars "guild"
 sleep 0.5
 F=$(chatframe)
