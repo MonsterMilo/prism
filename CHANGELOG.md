@@ -6,6 +6,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 
 ## Unreleased
 - App: client logos are built in, so Lunar, Badlion and Minecraft show theirs right away
+- Menu: no more short freeze the first time it opens; its text is drawn ahead in the background
 
 ## 0.42.0
 - Blacklist Tags: Zumo, Aubrey, Winstreak and Caramel, each with your own key (paste it in Sources and keys)

@@ -24,6 +24,19 @@ final class Paint {
 
     private static final IntBuffer VIEWPORT = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asIntBuffer();
 
+    private static long warmCheckedAt;
+
+    /** Every frame (client thread): gets the menu's text ready ahead at the screen's scale; looks once a second. */
+    static void warmText(int guiWidth) {
+        long now = System.nanoTime();
+        if (guiWidth <= 0 || (warmCheckedAt != 0 && now - warmCheckedAt < 1_000_000_000L)) return;
+        warmCheckedAt = now;
+        VIEWPORT.clear();
+        GL11.glGetInteger(GL11.GL_VIEWPORT, VIEWPORT);
+        int vw = VIEWPORT.get(2);
+        if (vw > 0) Text.warm((float) vw / guiWidth);
+    }
+
     /** Saves GL state and sets up for flat 2D drawing. {@code guiWidth}: the screen width in GUI units. */
     static void begin(int guiWidth) {
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
