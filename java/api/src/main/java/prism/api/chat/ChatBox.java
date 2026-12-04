@@ -27,6 +27,12 @@ public interface ChatBox {
      */
     Subscription heads(Function<String, String> sender);
 
+    /**
+     * Whether faces can be drawn on this client. Some clients draw the chat their own way (Lunar), and
+     * then {@link #heads} does nothing.
+     */
+    default boolean headsAvailable() { return true; }
+
     /** True while the chat screen is open. */
     boolean open();
 

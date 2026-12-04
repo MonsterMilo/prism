@@ -50,6 +50,7 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
     private final List<Function<String, String>> senders = new CopyOnWriteArrayList<>();
     private final List<Object> slides = new CopyOnWriteArrayList<>();
     private final List<Function<UUID, Integer>> hitboxes = new CopyOnWriteArrayList<>();
+    private final List<java.util.function.Supplier<String>> bars = new CopyOnWriteArrayList<>();
     private boolean linesBroken, facesBroken, hotbarBroken, boxesBroken, tagsBroken;
 
     /** The drawn lines before setChatLine added a message's. */
@@ -132,6 +133,14 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
         };
     }
 
+    private volatile boolean facesPossible = true;
+
+    /** Whether the hooks that move lines for faces were placed. */
+    public void facesAvailable(boolean yes) { facesPossible = yes; }
+
+    @Override
+    public boolean headsAvailable() { return facesPossible; }
+
     @Override
     public boolean open() {
         Object mc = minecraft.get();
@@ -165,6 +174,62 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
         if (color == null) throw new IllegalArgumentException("color");
         hitboxes.add(color);
         return () -> hitboxes.remove(color);
+    }
+
+    @Override
+    public Subscription actionBar(java.util.function.Supplier<String> text) {
+        if (text == null) throw new IllegalArgumentException("text");
+        bars.add(text);
+        return () -> bars.remove(text);
+    }
+
+    // ------------------------------------------------------------------ the action bar (GuiIngame.setRecordPlaying)
+
+    /** How long the server's own action bar text keeps plugins' line away. */
+    private static final long SERVER_BAR_MS = 3000;
+    /** Shown again every 10 ticks: the game shows a line for 60 ticks and fades it over the last 20. */
+    private static final int BAR_EVERY = 10;
+    private volatile long serverBarAt;
+    private String barShown;
+    private int barTicks;
+    private boolean barBroken;
+
+    /** The server sent action bar text. */
+    public void serverActionBar() {
+        serverBarAt = System.currentTimeMillis();
+        barShown = null;   // the game shows the server's now
+    }
+
+    /** Each tick on the client thread: plugins' action bar line. */
+    public void tick() {
+        if (barBroken || (bars.isEmpty() && barShown == null) || ++barTicks < BAR_EVERY) return;
+        barTicks = 0;
+        String text = null;
+        for (java.util.function.Supplier<String> b : bars) {
+            try {
+                text = b.get();
+            } catch (RuntimeException e) {   // plugins' own are guarded with their name; this is a last stop
+                log.error("an action bar line failed", e);
+            }
+            if (text != null && !text.isEmpty()) break;
+            text = null;
+        }
+        Object mc = minecraft.get();
+        Object gui = mc == null ? null : m.get("Minecraft#ingameGUI", mc);
+        if (gui == null) return;
+        try {
+            if (text != null) {
+                if (System.currentTimeMillis() - serverBarAt < SERVER_BAR_MS) return;
+                m.call("GuiIngame#setRecordPlaying(Ljava/lang/String;Z)V", gui, text, false);
+                barShown = text;
+            } else if (barShown != null) {   // ours goes away now, unless the server's replaced it
+                if (barShown.equals(m.get("GuiIngame#recordPlaying", gui))) m.set("GuiIngame#recordPlayingUpFor", gui, 0);
+                barShown = null;
+            }
+        } catch (RuntimeException e) {
+            barBroken = true;
+            log.error("the action bar isn't available", e);
+        }
     }
 
     private Object chat() {

@@ -6,6 +6,7 @@ import java.util.Locale;
 
 import prism.api.Plugin;
 import prism.api.PluginContext;
+import prism.api.Subscription;
 import prism.api.alert.AlertKind;
 import prism.api.alert.Route;
 import prism.api.event.ChatReceiveEvent;
@@ -15,22 +16,18 @@ import prism.api.event.TickEvent;
 import prism.api.event.TitleEvent;
 import prism.api.game.LocalPlayer;
 import prism.api.game.Sidebar;
-import prism.api.hud.Anchor;
-import prism.api.hud.Canvas;
-import prism.api.hud.HudPiece;
-import prism.api.hud.Palette;
 import prism.api.hypixel.Location;
 import prism.api.settings.Section;
 import prism.api.settings.Setting;
 
 /**
- * Helpers: timers and status lines for your Bed Wars game. A "Game timers" piece (generators and
- * events) and a "Status strip" above the hotbar (traps, upgrades, effects, teammates), both placed
- * in the HUD editor. Everything is read from what the server shows: no requests, no commands.
+ * Helpers: timers and status lines for your Bed Wars game. The timers (generators and events) go
+ * under the tab list's footer, and a status line (traps, upgrades, effects, teammates) goes in the
+ * action bar, the way the game shows things. Everything is read from what the server shows: no
+ * requests, no commands.
  */
 public final class HelpersPlugin implements Plugin {
     static final String START_LINE = "Protect your bed and destroy the enemy beds.";
-    private static final float SIZE = 7, PAD = 4, GAP = 2;
 
     private PluginContext ctx;
     private Setting<Boolean> gensOn, eventsOn, trapsOn, upgradesOn, effectsOn, teamOn;
@@ -41,39 +38,32 @@ public final class HelpersPlugin implements Plugin {
     private final Team team = new Team();
     private final Effects effects = new Effects();
     private final Shop shop = new Shop();
-    /** What the pieces show, rebuilt on the client thread each tick (drawing only reads these). */
-    private volatile List<String[]> timerRows = new ArrayList<>();
+    /** The action bar line, rebuilt on the client thread each tick. */
     private volatile String strip;
+    /** The tab list footer lines last set (set again only when they change). */
+    private String footer;
+    private Subscription bar;
     private boolean inGame, over;
     private long slowAt;
 
     @Override
     public void onEnable(PluginContext ctx) {
         this.ctx = ctx;
-        Section timers = ctx.settings().section("timers", "Timers").describe("The Game timers piece (move it with Edit HUD)");
+        Section timers = ctx.settings().section("timers", "Timers").describe("At the bottom of the tab list");
         gensOn = timers.toggle("gens", "Generator timers", true).describe("Next diamond and emerald, and their tier");
-        eventsOn = timers.toggle("events", "Event timers", true).describe("When beds go, sudden death and the game ends");
-        Section strip = ctx.settings().section("strip", "Status strip").describe("One line above your hotbar (move it with Edit HUD)");
+        eventsOn = timers.toggle("events", "Event timers", false).describe("When beds go, sudden death and the game ends");
+        Section strip = ctx.settings().section("strip", "Action bar").describe("One line above your hotbar");
         trapsOn = strip.toggle("traps", "Trap status", true).describe("Your team's traps, in order");
-        upgradesOn = strip.toggle("upgrades", "Team upgrades", true).describe("What your team has bought");
+        upgradesOn = strip.toggle("upgrades", "Team upgrades", false).describe("What your team has bought");
         effectsOn = strip.toggle("effects", "Effect timers", true).describe("Speed, Jump Boost, Invisibility, Mining Fatigue and Magic Milk");
-        teamOn = strip.toggle("team", "Team status", true).describe("Teammates respawning, out or disconnected");
+        teamOn = strip.toggle("team", "Team status", false).describe("Teammates respawning, out or disconnected");
         shop.settings(ctx.settings().section("shop", "Shop"));
 
         teamBig = ctx.alerts().kind("teamplays", "Teammate finals and beds", 0xFF55FF55, Route.CARD).tag("Teammate");
         teamKills = ctx.alerts().kind("teamkills", "Teammate kills", 0xFF55FF55).tag("Teammate");
         effectEnds = ctx.alerts().kind("effectends", "Effect running out", 0xFFFFFF55, Route.SOUND).tag("Effect").sound("note.pling", 1.5f);
 
-        ctx.hud().add("timers", "Game timers", Anchor.TOP_LEFT, 4, 40, new HudPiece() {
-            @Override public float width(Canvas c, boolean example) { return timersWidth(c, example); }
-            @Override public float height(Canvas c, boolean example) { return timersHeight(c, example); }
-            @Override public void draw(Canvas c, boolean example) { drawTimers(c, example); }
-        });
-        ctx.hud().add("strip", "Status strip", Anchor.BOTTOM, 0, 52, new HudPiece() {
-            @Override public float width(Canvas c, boolean example) { return stripWidth(c, example); }
-            @Override public float height(Canvas c, boolean example) { return stripWidth(c, example) <= 0 ? 0 : c.lineHeight(SIZE) + PAD * 2; }
-            @Override public void draw(Canvas c, boolean example) { drawStrip(c, example); }
-        });
+        if (ctx.game().visuals() != null) bar = ctx.game().visuals().actionBar(() -> this.strip);
 
         ctx.events().on(ChatReceiveEvent.class, this::chat);
         ctx.events().on(TitleEvent.class, e -> {
@@ -93,6 +83,8 @@ public final class HelpersPlugin implements Plugin {
     @Override
     public void onDisable() {
         stop();
+        if (bar != null) bar.cancel();
+        bar = null;
         shop.disable();
     }
 
@@ -141,8 +133,14 @@ public final class HelpersPlugin implements Plugin {
         base.stop();
         team.stop();
         effects.stop();
-        timerRows = new ArrayList<>();
         strip = null;
+        footer(null);
+    }
+
+    private void footer(String text) {
+        if (text == null ? footer == null : text.equals(footer)) return;
+        footer = text;
+        ctx.tab().footer(text);
     }
 
     private void chat(ChatReceiveEvent e) {
@@ -195,13 +193,17 @@ public final class HelpersPlugin implements Plugin {
             if (side != null) clock.sidebar(side.lines(), now);
             if (me != null) team.tab(ctx.game().tabList(), me.shownName(), now);
         }
-        List<String[]> rows = new ArrayList<>();
+        List<String> lines = new ArrayList<>();
         if (gensOn.get()) {
-            rows.add(new String[] {"§b◆ §fDiamond " + Gens.roman(gens.tier(Gens.DIAMOND)), time(gens.left(Gens.DIAMOND, now))});
-            rows.add(new String[] {"§2◆ §fEmerald " + Gens.roman(gens.tier(Gens.EMERALD)), time(gens.left(Gens.EMERALD, now))});
+            lines.add("§b◆ §fDiamond " + Gens.roman(gens.tier(Gens.DIAMOND)) + " " + time(gens.left(Gens.DIAMOND, now))
+                    + "   §2◆ §fEmerald " + Gens.roman(gens.tier(Gens.EMERALD)) + " " + time(gens.left(Gens.EMERALD, now)));
         }
-        if (eventsOn.get() && measured()) for (String[] ev : clock.upcoming(now)) rows.add(new String[] {"§7" + ev[0], "§f" + ev[1]});
-        timerRows = rows;
+        if (eventsOn.get() && measured()) {
+            List<String> events = new ArrayList<>();
+            for (String[] ev : clock.upcoming(now)) events.add("§7" + ev[0] + " §f" + ev[1]);
+            if (!events.isEmpty()) lines.add(String.join("  §8·  ", events));
+        }
+        footer(lines.isEmpty() ? null : "\n" + String.join("\n", lines));   // a blank line after the server's footer
         List<String> parts = new ArrayList<>();
         if (trapsOn.get()) add(parts, "§aTraps", base.traps());
         if (upgradesOn.get()) add(parts, null, base.upgrades());
@@ -228,74 +230,4 @@ public final class HelpersPlugin implements Plugin {
     }
 
     private static String time(int seconds) { return seconds < 0 ? "§8?" : "§f" + Clock.time(seconds); }
-
-    // ------------------------------------------------------------------ drawing
-
-    private static final List<String[]> EXAMPLE_ROWS = new ArrayList<>();
-    private static final String EXAMPLE_STRIP = "§aTraps §fBlindness §8› §fReveal §8| §fSharp §8· §fProt II §8| §bSpeed §f23s §8· §fMilk 18s";
-
-    static {
-        EXAMPLE_ROWS.add(new String[] {"§b◆ §fDiamond II", "§f0:14"});
-        EXAMPLE_ROWS.add(new String[] {"§2◆ §fEmerald I", "§f0:41"});
-        EXAMPLE_ROWS.add(new String[] {"§7Beds gone", "§f12:31"});
-        EXAMPLE_ROWS.add(new String[] {"§7Sudden death", "§f22:31"});
-        EXAMPLE_ROWS.add(new String[] {"§7Game end", "§f32:31"});
-    }
-
-    private List<String[]> rows(boolean example) {
-        List<String[]> rows = timerRows;
-        return rows.isEmpty() && example ? EXAMPLE_ROWS : rows;
-    }
-
-    private float timersWidth(Canvas c, boolean example) {
-        List<String[]> rows = rows(example);
-        if (rows.isEmpty()) return 0;
-        float left = 0, right = 0;
-        for (String[] r : rows) {
-            left = Math.max(left, c.textWidth(r[0], SIZE, false));
-            right = Math.max(right, c.textWidth(r[1], SIZE, false));
-        }
-        return PAD * 2 + left + 8 + right;
-    }
-
-    private float timersHeight(Canvas c, boolean example) {
-        List<String[]> rows = rows(example);
-        if (rows.isEmpty()) return 0;
-        return PAD * 2 + rows.size() * c.lineHeight(SIZE) + (rows.size() - 1) * GAP;
-    }
-
-    private void drawTimers(Canvas c, boolean example) {
-        List<String[]> rows = rows(example);
-        if (rows.isEmpty()) return;
-        Palette p = c.palette();
-        float w = timersWidth(c, example), h = timersHeight(c, example), line = c.lineHeight(SIZE);
-        c.shadow(0, 0, w, h, 5, 6, p.shadow());
-        c.round(0, 0, w, h, 5, p.card());
-        float y = PAD;
-        for (String[] r : rows) {
-            c.text(r[0], PAD, y, SIZE, p.text(), false);
-            c.text(r[1], w - PAD - c.textWidth(r[1], SIZE, false), y, SIZE, p.text(), false);
-            y += line + GAP;
-        }
-    }
-
-    private String stripText(boolean example) {
-        String s = strip;
-        return s == null && example ? EXAMPLE_STRIP : s;
-    }
-
-    private float stripWidth(Canvas c, boolean example) {
-        String s = stripText(example);
-        return s == null ? 0 : PAD * 2 + c.textWidth(s, SIZE, false);
-    }
-
-    private void drawStrip(Canvas c, boolean example) {
-        String s = stripText(example);
-        if (s == null) return;
-        Palette p = c.palette();
-        float w = stripWidth(c, example), h = c.lineHeight(SIZE) + PAD * 2;
-        c.shadow(0, 0, w, h, 5, 6, p.shadow());
-        c.round(0, 0, w, h, 5, p.card());
-        c.text(s, PAD, PAD, SIZE, p.text(), false);
-    }
 }

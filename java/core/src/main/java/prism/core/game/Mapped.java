@@ -96,6 +96,16 @@ final class Mapped {
         }
     }
 
+    /** Sets a field; nothing if {@code on} is null. */
+    void set(String key, Object on, Object value) {
+        if (on == null) return;
+        try {
+            field(key).set(on, value);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** A static field's value. */
     Object getStatic(String key) {
         try {

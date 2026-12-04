@@ -32,7 +32,7 @@ final class Shop {
 
     void settings(Section s) {
         helper = s.toggle("helper", "Shop helper", true).describe("Dims what you can't afford, marks what you have");
-        middle = s.toggle("middle", "Middle-click in shops", true).describe("Clicks never pick up the item");
+        middle = s.toggle("middle", "Middle-click in shops", false).describe("Clicks never pick up the item");
     }
 
     /** Only in a Bed Wars game: other games have menus named "... Shop" too. */

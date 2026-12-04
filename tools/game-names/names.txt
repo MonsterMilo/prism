@@ -186,6 +186,9 @@ F net/minecraft/client/Minecraft ingameGUI
 C net/minecraft/client/gui/GuiIngame
 M net/minecraft/client/gui/GuiIngame getChatGUI
 F net/minecraft/client/gui/GuiIngame updateCounter
+F net/minecraft/client/gui/GuiIngame recordPlaying
+F net/minecraft/client/gui/GuiIngame recordPlayingUpFor
+M net/minecraft/client/gui/GuiIngame setRecordPlaying (Ljava/lang/String;Z)V
 C net/minecraft/client/gui/GuiNewChat
 F net/minecraft/client/gui/GuiNewChat drawnChatLines
 F net/minecraft/client/gui/GuiNewChat scrollPos

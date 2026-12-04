@@ -3,6 +3,16 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.38.0
+- Helpers: timers sit under the tab list's footer and the status line is in the action bar, instead of boxes on screen
+- Helpers: no effect timers while you're spectating or waiting to respawn
+- Monthly columns are headed MFKDR, MWLR, MFinals, MWins, MBeds and MGames
+- Disconnects count for less in the sniper score: only above 5% of final deaths, 5 points per % (15% alone is light red)
+- Off by default for new settings: Event timers, Team upgrades, Team status, Middle-click in shops, Party leaves, Stats when players talk, Short channel names, Chat heads, Hotbar slide, Team hitboxes, Block list, Labels above names, Icons above names, Disconnects at game start
+- Chat heads only show as an option where they can work (not on Lunar)
+- Chat tabs are see-through, like the chat box
+- Plugins: `tab().footer(text)`, `visuals().actionBar(() -> text)`, `chatBox().headsAvailable()`
+
 ## 0.37.2
 - Chat tabs are just All, Party and Guild (Game and DMs are gone; everything is in All)
 

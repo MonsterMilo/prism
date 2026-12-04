@@ -17,7 +17,7 @@ import prism.api.event.ChatScreenKeyEvent;
  */
 final class Tabs {
     static final int HEIGHT = 11, GAP = 2, PAD = 4;
-    private static final int SHOWN_BG = 0xFF34343E, HIDDEN_BG = 0xF0101014;   // solid: the bar sits on the hotbar
+    private static final int SHOWN_BG = 0xB034343E, HIDDEN_BG = 0x80101014;   // see-through, like the chat box
     private static final int DOT = 0xFFFF5555;
     private static final String ALL = "All", SEARCH = "Search", PRISM = "[Prism] ";
 

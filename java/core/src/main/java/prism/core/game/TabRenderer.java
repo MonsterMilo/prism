@@ -37,6 +37,9 @@ public final class TabRenderer {
 
         /** Whether any player has a label or a row shade. */
         boolean labelled();
+
+        /** Plugins' lines under the server's footer; empty for none. */
+        default List<String> footer() { return new ArrayList<>(); }
     }
 
     private static final int GAP = 6, ROW = 9;
@@ -59,7 +62,7 @@ public final class TabRenderer {
     public boolean render(Object overlay, int width, Object scoreboard, Object objective, Model model) {
         if (failed) return false;
         List<String> heads = model.headings();
-        if (heads.isEmpty() && !model.labelled()) return false;
+        if (heads.isEmpty() && !model.labelled() && model.footer().isEmpty()) return false;
         try {
             draw(overlay, width, scoreboard, objective, model, heads);
             return true;
@@ -150,7 +153,8 @@ public final class TabRenderer {
         int boxW = cellW * gridCols + (gridCols - 1) * 5;
         int fontH = (Integer) m.get("FontRenderer#FONT_HEIGHT", fr);
         List<String> header = lines(fr, m.get("GuiPlayerTabOverlay#header", overlay), width - 50);
-        List<String> footer = lines(fr, m.get("GuiPlayerTabOverlay#footer", overlay), width - 50);
+        List<String> footer = new ArrayList<>(lines(fr, m.get("GuiPlayerTabOverlay#footer", overlay), width - 50));
+        for (String line : model.footer()) footer.addAll(wrap(fr, line, width - 50));
         for (String s : header) boxW = Math.max(boxW, width(fr, s));
         for (String s : footer) boxW = Math.max(boxW, width(fr, s));
 
@@ -239,6 +243,16 @@ public final class TabRenderer {
     private List<String> lines(Object fr, Object component, int max) {
         if (component == null) return new ArrayList<>();
         String text = (String) m.call("IChatComponent#getFormattedText", component);
+        return (List<String>) m.call("FontRenderer#listFormattedStringToWidth", fr, text, max);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> wrap(Object fr, String text, int max) {
+        if (text.isEmpty()) {
+            List<String> blank = new ArrayList<>();
+            blank.add("");
+            return blank;
+        }
         return (List<String>) m.call("FontRenderer#listFormattedStringToWidth", fr, text, max);
     }
 

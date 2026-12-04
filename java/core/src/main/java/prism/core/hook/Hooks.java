@@ -43,6 +43,11 @@ public final class Hooks {
 
     public void add(Hook h) { hooks.add(h); }
 
+    private final java.util.Set<String> placedIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Whether the hook with this id was placed by {@link #install}. */
+    public boolean placed(String id) { return placedIds.contains(id); }
+
     /** Patches every class that has hooks. Returns how many hooks were placed. */
     public int install() {
         table = BootTable.open(bootDir, log);
@@ -92,6 +97,7 @@ public final class Hooks {
                 String problem = result[0].problems[i];
                 if (problem == null) {
                     placed++;
+                    placedIds.add(list.get(i).id);
                     log.info("hook " + list.get(i).id + ": ok");
                 } else {
                     log.warn("hook " + list.get(i).id + ": " + problem);

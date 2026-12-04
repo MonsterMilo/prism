@@ -336,6 +336,13 @@ say "/prism plugins"
 wait_for "$O" "Plugins §8(2) §8» §7§aExample"
 grep -q "Built in §8» §7§aStats§7, §aNicks§7, §aBlacklist Tags§7, §aPregame§7, §aAnticheat§7, §aHelpers§7, §aVisuals$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Pregame, Anticheat, Helpers, Visuals) on their own line"
 echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"
+# features that are off by default but tested below
+say "/prism set helpers timers.events true" "/prism set helpers strip.upgrades true" "/prism set helpers strip.team true" \
+    "/prism set helpers shop.middle true" "/prism set lobby parties.leaves true" "/prism set stats pregame.talk true" \
+    "/prism set visuals cleaner.short true" "/prism set visuals chat.heads true" "/prism set visuals game.hotbar true" \
+    "/prism set visuals game.hitboxes true" "/prism set nicks general.blocks true" "/prism set nicks general.tags true" \
+    "/prism set tags general.above true" "/prism set tags general.dcstart true"
+wait_for "$O" "${TAG}§7Disconnects at game start §8» "
 
 # in-game menu
 flag type "/server-cmd typed"
@@ -704,7 +711,7 @@ wait_for "$O" "Add an Aurora or Urchin key in Stats to see monthly stats"
 printf '{"keys": {"hypixel": "plain:%s", "urchin": "plain:%s"}}\n' "$(printf hypkey | base64)" "$(printf urkey | base64)" > "$C/prism.sources.json"
 for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §f2.50 at" && break; sleep 0.2; done
 F=$(tabframe)
-echo "$F" | grep -q "GAME TEXT §7mFKDR at" || fail "no monthly FKDR heading: $F"
+echo "$F" | grep -q "GAME TEXT §7MFKDR at" || fail "no monthly FKDR heading: $F"
 echo "$F" | grep -q "GAME TEXT §f2.50 at" || fail "no monthly FKDR from Urchin (50 / 20): $F"
 grep -q "^/v3/player/sessions/custom?duration=30d&player=000000000000400080000000000000fd" "$W/api-posts" || fail "Urchin not asked for 30 days"
 # with an Aurora key too, Aurora is asked instead
@@ -821,9 +828,9 @@ tabframe | grep -q "GAME TEXT §f777 at" || fail "a named nick's row didn't get 
 grep -q "/v3/player/blacklist" "$W/api-posts" || fail "Aurora not asked"
 # the game starts: risky players' disconnect share in one line, the numbers on hover
 flag system "§eProtect your bed and destroy the enemy beds."
-wait_for "$O" "${TAG}§7Disconnects §8» §7.*§.CleanGuy §e30% §8(+141).*HOVER{§dDisconnects|.*§.CleanGuy§7: §e30 §7of §f100 §7final deaths §8(+141 score)"
+wait_for "$O" "${TAG}§7Disconnects §8» §7.*§.CleanGuy §e30% §8(+101).*HOVER{§dDisconnects|.*§.CleanGuy§7: §e30 §7of §f100 §7final deaths §8(+101 score)"
 grep "§7Disconnects §8» " "$O" | grep -q "§.TagGuy §8?" || fail "a risky player without stats was left out of the disconnects line"
-grep "§7Disconnects §8» " "$O" | grep -q "§.DcGuy §e6% §8(+21)" || fail "a player leaving 6% of games wasn't in the disconnects line"
+grep "§7Disconnects §8» " "$O" | grep -q "§.DcGuy §e6% §8(+5)" || fail "a player leaving 6% of games wasn't in the disconnects line"
 grep "§7Disconnects §8» " "$O" | grep -q "k3j9x0q2m1\|Alice" && fail "a normal player was in the disconnects line"
 say "/prism set tags general.verified true"   # Tricklist's tag isn't confirmed
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "TrickGuy§r §6CC" || break; sleep 0.2; done
@@ -897,31 +904,41 @@ grep -q "enabled Helpers " "$L" || fail "built-in Helpers not enabled"
 flag location "mini9A BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"
 wait_for "$L" "location .*mini9A"
 flag system "Protect your bed and destroy the enemy beds."
-wait_for "$L" "hud Game timers: §b◆ §fDiamond I | §f0:3[01] | §2◆ §fEmerald I | §f1:3[56] | §7Beds gone | §f\(30:00\|29:59\)"
+# the timers go under the tab list's footer
+footer_has() { for _ in $(seq 1 40); do tabkey; tabframe | grep -q "$1" && return 0; sleep 0.25; done; fail "tab footer never showed $1: $(tabframe | grep 'GAME TEXT' | tail -4)"; }
+footer_has "GAME TEXT §b◆ §fDiamond I §f0:3[01]   §2◆ §fEmerald I §f1:3[56] at"
+footer_has "GAME TEXT §7Beds gone §f\(30:00\|29:59\)"
 flag stand "$(printf '20 66.5 20 §eTier §cII\n20 66.2 20 §b§lDiamond\n20 65.9 20 §eSpawns in §c9 §eseconds')"
-wait_for "$L" "hud Game timers: §b◆ §fDiamond II | §f0:0[789]"
+footer_has "GAME TEXT §b◆ §fDiamond II §f0:0[789]"
 flag sidebar "§fSudden Death in §a9:59"
-wait_for "$L" "hud Game timers: .*§7Sudden death | §f9:5[0-9] | §7Game end | §f19:5[0-9]$"
-grep "hud Game timers" "$L" | tail -1 | grep -q "Beds gone" && fail "a past event still shown"
+footer_has "GAME TEXT §7Sudden death §f9:5[0-9]  §8·  §7Game end §f19:5[0-9] at"
+tabframe | grep -q "Beds gone" && fail "a past event still shown"
 flag system "Diamond Generators have been upgraded to Tier III"
-wait_for "$L" "hud Game timers: §b◆ §fDiamond III | §f0:1[012]"
+footer_has "GAME TEXT §b◆ §fDiamond III §f0:1[012]"
+# the status line goes in the action bar
 flag system "$(printf 'Tester purchased Reveal Trap\nAlice purchased Sharpened Swords\nAlice purchased Reinforced Armor II\nTester purchased Golden Forge\nTester purchased Wool')"
-wait_for "$L" "hud Status strip: §aTraps §fReveal §8| §fSharp §8· §fProt II §8· §fForge II$"
+wait_for "$O" "GAME ACTIONBAR §aTraps §fReveal §8| §fSharp §8· §fProt II §8· §fForge II$"
 flag system "Reveal trap set off by Bob from Blue team!"
-wait_for "$L" "hud Status strip: §fSharp §8· §fProt II §8· §fForge II$"
+wait_for "$O" "GAME ACTIONBAR §fSharp §8· §fProt II §8· §fForge II$"
 flag effect "1 600 1"
-wait_for "$L" "hud Status strip: .* §8| §bSpeed II §f[23][0-9]s"
+wait_for "$O" "GAME ACTIONBAR .* §8| §bSpeed II §f[23][0-9]s"
 S0=$(grep -c "GAME SOUND" "$O")
 flag effect "8 110 0"
-wait_for "$L" "hud Status strip: .*§aJump §e[1-5]s"
+wait_for "$O" "GAME ACTIONBAR .*§aJump §e[1-5]s"
 for _ in $(seq 1 50); do [ "$(grep -c "GAME SOUND" "$O")" -gt "$S0" ] && break; sleep 0.1; done
 [ "$(grep -c "GAME SOUND" "$O")" -gt "$S0" ] || fail "no sound as Jump Boost ran out"
 flag system "Bob was killed by Alice. FINAL KILL!"
 wait_card "Alice \[Teammate"
 flag system "Alice was knocked into the void by Bob."
-wait_for "$L" "hud Status strip: .*§fAlice §e[45]s"
+wait_for "$O" "GAME ACTIONBAR .*§fAlice §e[45]s"
 flag system "Alice disconnected."
-wait_for "$L" "hud Status strip: .*§7Alice §8DC"
+wait_for "$O" "GAME ACTIONBAR .*§7Alice §8DC"
+# spectating: the server's Invisibility isn't timed
+flag effect "14 30000 0"
+wait_for "$O" "GAME ACTIONBAR .*§7Invis "
+flag system "You have been eliminated!"
+sleep 1.5
+tail -n 400 "$O" | grep "GAME ACTIONBAR" | tail -1 | grep -q "Invis" && fail "effect timers shown while spectating"
 # the Item Shop: what you can't afford dimmed, what you have marked; left clicks sent as middle clicks
 flag shop 1
 screen_is net.minecraft.client.gui.inventory.GuiChest
