@@ -53,7 +53,15 @@ final class Patcher {
                 continue;
             }
             int placed = place(m, h, mappings, table);
-            if (placed == 0) r.problems[i] = "no injection point in " + m.name;
+            if (placed == 0 && h.at == Hook.At.BEFORE_CALL) {
+                // another mod may have moved the method's body (Lunar wraps some with Mixin): try a copy of it
+                for (MethodNode other : cn.methods) {
+                    if (other == m || !other.desc.equals(m.desc) || !moved(other, m.name)) continue;
+                    placed = place(other, h, mappings, table);
+                    if (placed > 0) break;
+                }
+            }
+            if (placed == 0) r.problems[i] = "no injection point in " + m.name + calls(m);
             else changed = true;
         }
         if (changed) {
@@ -62,6 +70,23 @@ final class Patcher {
             r.bytes = cw.toByteArray();
         }
         return r;
+    }
+
+    /** A method that may hold another's moved body: named after it, or made up by a tool (synthetic, or a $ in its name). */
+    private static boolean moved(MethodNode m, String name) {
+        return m.name.contains(name) || (m.access & Opcodes.ACC_SYNTHETIC) != 0 || m.name.indexOf('$') >= 0;
+    }
+
+    /** " (calls a.b, c.d, ...)": what the method calls, for the log when a hook can't find its spot. */
+    private static String calls(MethodNode m) {
+        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
+        for (AbstractInsnNode n : m.instructions.toArray()) {
+            if (!(n instanceof MethodInsnNode)) continue;
+            MethodInsnNode mi = (MethodInsnNode) n;
+            seen.add(mi.owner.substring(mi.owner.lastIndexOf('/') + 1) + "." + mi.name);
+            if (seen.size() >= 25) break;
+        }
+        return seen.isEmpty() ? "" : " (calls " + String.join(", ", seen) + ")";
     }
 
     private static String checkWriteBack(MethodNode m, Hook h) {

@@ -3,6 +3,20 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.39.0
+- Plugin settings can be laid out as tiles or compact rows; Anticheat's checks are tiles now
+- Hover a tile or compact row to see what it does
+- Choices with many options have their arrows in their own buttons
+- Menu sidebar: an icon per page and lines between groups
+- More room under section descriptions
+- Stats without a Hypixel key come from Aurora, which can be out of date; adding a key looks everyone up again
+- Visuals: Hide store ad (on) takes STORE.HYPIXEL.NET out of the tab list
+- Team hitboxes: arrows take their shooter's team colour
+- Helpers' action bar line stays over the server's (+tokens and similar)
+- No sound when a trap's Mining Fatigue runs out
+- Lunar: shop helper tints and hotbar slide try another way in; the log says what Lunar's code calls when a hook can't fit
+- Plugins: `Section.layout(...)`, `TabList.hideFooterLines(...)`
+
 ## 0.38.2
 - Sniper score: account signs count 1.5x under 100 stars (still not red on their own)
 

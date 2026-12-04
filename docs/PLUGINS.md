@@ -166,6 +166,18 @@ columns into order, removes them, and adds more from a list grouped by `group`; 
 before one is added (say, it costs extra requests). `section.fold()` folds a section away behind a
 Show button, for settings few players need.
 
+A section can be laid out three ways; the values saved are the same, only the look changes:
+
+- `Section.Layout.LIST` (the default): a row per setting, its description under the label.
+- `Section.Layout.COMPACT`: one line per setting; the description shows when the mouse is over it.
+  For long lists of short settings.
+- `Section.Layout.TILES`: toggles as small tiles a few to a line, the description on hover. For many
+  switches of the same kind (checks, alerts). Anything that isn't a toggle shows as a compact row under them.
+
+```java
+Section checks = ctx.settings().section("checks", "Checks").layout(Section.Layout.TILES);
+```
+
 ```java
 tab.columns("columns", "Columns", 6, Arrays.asList("Stars", "FKDR"), Arrays.asList(
         ColumnOption.of("Stars", "Lvl", "Bed Wars", "§6[1032✫]", "§a[438✫]", "§7[51✫]"),
@@ -274,7 +286,7 @@ On the client thread, each call returns a snapshot:
 - `ctx.game().player().effects()`: your potion effects (`id()` like `"speed"`, `amplifier()`, `seconds()` left).
 - `ctx.game().container()`: the chest-like menu that's open (`title()`, `size()`, `item(slot)` with name and lore), or null.
 - `ctx.game().chatBox()`: the chat box. `filter(text -> ...)` hides messages (they come back when you cancel it or call `refresh()`), `heads(text -> name)` draws a player's face before their messages (`headsAvailable()` is false on clients that draw the chat their own way, like Lunar), `open()` and `input()` tell what's typed.
-- `ctx.game().visuals()`: `hotbarSlide()` makes the hotbar's selection slide; `hitboxColors(uuid -> 0xRRGGBB)` colours players' hitboxes (F3+B); `actionBar(() -> text)` keeps a line in the action bar above the hotbar (the server's own action bar text shows instead for a few seconds when it comes). Cancel the subscription to undo.
+- `ctx.game().visuals()`: `hotbarSlide()` makes the hotbar's selection slide; `hitboxColors(uuid -> 0xRRGGBB)` colours players' hitboxes (F3+B); `actionBar(() -> text)` keeps a line in the action bar above the hotbar (over the server's own action bar text, which shows only while no plugin has a line). Cancel the subscription to undo.
 - `player.npc()` tells real players from a server's NPCs and bots.
 - `Text.plain(s)` removes `§` colour codes.
 
@@ -301,6 +313,7 @@ ctx.tab().sortBy(id -> score(id));                // higher first within each te
 ctx.tab().label(uuid, " §c[NICK]");               // text right after their name; null takes it away
 ctx.tab().rowColor(uuid, 0x70FF5555);             // shades their row (ARGB, see-through); 0 takes it away
 ctx.tab().footer("§7Next diamond §f0:14");       // lines under the server's footer (\n between lines); null takes them away
+ctx.tab().hideFooterLines(line -> line.contains("STORE.HYPIXEL.NET"));   // hides server footer lines (plain text); null shows them
 ```
 
 - Cells and headings take `§` colours. Clear a column with `clear()` when the game changes.

@@ -185,19 +185,16 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
 
     // ------------------------------------------------------------------ the action bar (GuiIngame.setRecordPlaying)
 
-    /** How long the server's own action bar text keeps plugins' line away. */
-    private static final long SERVER_BAR_MS = 3000;
     /** Shown again every 10 ticks: the game shows a line for 60 ticks and fades it over the last 20. */
     private static final int BAR_EVERY = 10;
-    private volatile long serverBarAt;
     private String barShown;
     private int barTicks;
     private boolean barBroken;
 
-    /** The server sent action bar text. */
+    /** The server sent action bar text: plugins' line goes back over it on the next tick (theirs is shown only while ours is empty). */
     public void serverActionBar() {
-        serverBarAt = System.currentTimeMillis();
-        barShown = null;   // the game shows the server's now
+        barShown = null;
+        barTicks = BAR_EVERY;
     }
 
     /** Each tick on the client thread: plugins' action bar line. */
@@ -219,7 +216,6 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
         if (gui == null) return;
         try {
             if (text != null) {
-                if (System.currentTimeMillis() - serverBarAt < SERVER_BAR_MS) return;
                 m.call("GuiIngame#setRecordPlaying(Ljava/lang/String;Z)V", gui, text, false);
                 barShown = text;
             } else if (barShown != null) {   // ours goes away now, unless the server's replaced it
@@ -635,9 +631,12 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
     /** A hitbox is about to be drawn for {@code entity}. */
     public void boxStart(Object entity) {
         boxColor = null;
-        if (boxesBroken || hitboxes.isEmpty() || !m.cls("EntityPlayer").isInstance(entity)) return;
+        if (boxesBroken || hitboxes.isEmpty()) return;
         try {
-            UUID id = (UUID) m.call("Entity#getUniqueID", entity);
+            Object who = entity;
+            if (arrows() && m.cls("EntityArrow").isInstance(entity)) who = m.get("EntityArrow#shootingEntity", entity);   // an arrow: its shooter's colour
+            if (!m.cls("EntityPlayer").isInstance(who)) return;
+            UUID id = (UUID) m.call("Entity#getUniqueID", who);
             for (Function<UUID, Integer> f : hitboxes) {
                 boxColor = f.apply(id);
                 break;
@@ -649,6 +648,22 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
     }
 
     public void boxEnd() { boxColor = null; }
+
+    private Boolean arrows;
+
+    /** Whether this client has arrows that know their shooter (checked once). */
+    private boolean arrows() {
+        if (arrows == null) {
+            try {
+                m.field("EntityArrow#shootingEntity");
+                arrows = true;
+            } catch (RuntimeException e) {
+                arrows = false;
+                log.warn("arrow hitboxes stay white: " + e.getMessage());
+            }
+        }
+        return arrows;
+    }
 
     /** RenderGlobal.drawOutlinedBoundingBox: args {box, r, g, b, a}; the white outline takes the colour. */
     public void outline(Object[] args) {

@@ -48,7 +48,10 @@ public final class VisualsPlugin implements Plugin {
         cleaner.settings(ctx.settings().section("cleaner", "Chat cleaner"));
         Section g = ctx.settings().section("game", "In game");
         hotbarOn = g.toggle("hotbar", "Hotbar slide", false).describe("The selection box slides between slots");
-        hitboxesOn = g.toggle("hitboxes", "Team hitboxes", false).describe("Hitboxes (F3+B) in each player's team colour");
+        hitboxesOn = g.toggle("hitboxes", "Team hitboxes", false).describe("Hitboxes (F3+B) in each player's team colour, arrows in their shooter's");
+        Setting<Boolean> storeAd = g.toggle("storead", "Hide store ad", true).describe("Takes the STORE.HYPIXEL.NET line out of the tab list");
+        storeAd.onChange(v -> applyStoreAd(v));
+        applyStoreAd(storeAd.get());
 
         ctx.events().on(ChatReceiveEvent.class, e -> {
             cleaner.chat(e);
@@ -118,6 +121,10 @@ public final class VisualsPlugin implements Plugin {
             slide.cancel();
             slide = null;
         }
+    }
+
+    private void applyStoreAd(boolean hide) {
+        ctx.tab().hideFooterLines(hide ? line -> line.toLowerCase(java.util.Locale.ROOT).contains("store.hypixel.net") : null);
     }
 
     private void applyHitboxes() {

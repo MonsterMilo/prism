@@ -435,6 +435,8 @@ public class Minecraft {
                 for (net.minecraft.client.network.NetworkPlayerInfo i : theMinecraft.netHandler.playerInfoMap.values())
                     if (i.getGameProfile().getName().equals(f[0])) i.type = net.minecraft.world.WorldSettings.GameType.valueOf(f[1]);
             }
+            String foot = readFlag("tabfooter");   // the server's tab list footer (\n between lines)
+            if (foot != null && theMinecraft != null) theMinecraft.tabList.setFooter(new net.minecraft.util.ChatComponentText(foot.replaceAll("\\n$", "")));
             String add = readFlag("tabadd");   // players joining: "uuid name textures" per line ("-" for no skin), in the world too
             if (add != null && theMinecraft.theWorld != null) {
                 for (String line : add.split("\n")) {

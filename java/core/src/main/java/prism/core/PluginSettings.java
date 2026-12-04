@@ -214,6 +214,7 @@ final class PluginSettings implements Settings {
                 s.put("description", sec.description);
                 if (!sec.columns.isEmpty()) s.put("columns", new ArrayList<Object>(sec.columns));
                 if (sec.folded) s.put("folded", true);
+                if (sec.layout != Section.Layout.LIST) s.put("layout", sec.layout.name().toLowerCase(Locale.ROOT));
                 List<Object> items = new ArrayList<>();
                 for (SettingImpl<?> st : sec.items) items.add(st.schema());
                 s.put("settings", items);
@@ -236,6 +237,7 @@ final class PluginSettings implements Settings {
         final String key, label;
         volatile String description = "";
         volatile boolean folded;
+        volatile Section.Layout layout = Section.Layout.LIST;
         /** Set before the section is published (under the settings lock); empty unless it's a table. */
         volatile List<String> columns = Collections.emptyList();
         final List<SettingImpl<?>> items = new CopyOnWriteArrayList<>();
@@ -250,6 +252,14 @@ final class PluginSettings implements Settings {
         @Override public String description() { return description; }
         @Override public List<String> columns() { return columns; }
         @Override public boolean folded() { return folded; }
+        @Override public Section.Layout layout() { return layout; }
+
+        @Override
+        public Section layout(Section.Layout layout) {
+            this.layout = layout == null ? Section.Layout.LIST : layout;
+            schemaDirty = true;
+            return this;
+        }
 
         @Override
         public Section fold() {

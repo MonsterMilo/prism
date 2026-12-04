@@ -43,4 +43,10 @@ public interface TabList {
      * first set.
      */
     void footer(String text);
+
+    /**
+     * Hides the server's footer lines (at the bottom of the tab list) that {@code line} says yes to; it
+     * gets each line's plain text, without colours. Null shows them all again. Every plugin's rule applies.
+     */
+    default void hideFooterLines(java.util.function.Predicate<String> line) {}
 }

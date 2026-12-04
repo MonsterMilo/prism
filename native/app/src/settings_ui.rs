@@ -72,14 +72,21 @@ pub fn show(
             }
             if !sec.description.is_empty() {
                 ui.label(RichText::new(&sec.description).size(12.5).color(t.muted));
-                ui.add_space(2.0);
+                ui.add_space(6.0); // room between the description and a lit row
             }
             ui.spacing_mut().item_spacing.y = 2.0;
             if !sec.columns.is_empty() {
                 grid(ui, id, sec, values, &mut actions);
                 return;
             }
-            for (i, st) in sec.settings.iter().enumerate() {
+            let compact = sec.layout == "compact" || sec.layout == "tiles";
+            let mut rest: Vec<&SettingSchema> = sec.settings.iter().collect();
+            if sec.layout == "tiles" {
+                let (on_off, others): (Vec<_>, Vec<_>) = rest.into_iter().partition(|s| s.kind == Kind::Toggle);
+                tiles(ui, id, &on_off, values, &mut actions);
+                rest = others;
+            }
+            for (i, st) in rest.into_iter().enumerate() {
                 let current = values.get(&st.key).unwrap_or(&st.default);
                 if st.kind == Kind::Source {
                     // a gap above each source, so the settings under it read as its own
@@ -100,7 +107,7 @@ pub fn show(
                 } else if st.kind == Kind::Columns {
                     columns_row(ui, id, st, current, &mut actions);
                 } else {
-                    row(ui, edit, id, st, current, game_running, &mut actions);
+                    row(ui, edit, id, st, current, game_running, compact, &mut actions);
                 }
             }
         });
@@ -137,6 +144,7 @@ pub fn search(query: &str, page: &str, sections: &[SectionSchema]) -> Vec<Sectio
                 description: String::new(),
                 folded: false,
                 columns: sec.columns.clone(),
+                layout: sec.layout.clone(),
                 settings: hit,
             });
         }
@@ -146,6 +154,74 @@ pub fn search(query: &str, page: &str, sections: &[SectionSchema]) -> Vec<Sectio
 
 /// Width of one column in a table of toggles.
 const GRID_COL: f32 = 74.0;
+
+/// Tiles are at least this wide: as many fit on a line as can.
+const TILE_MIN: f32 = 170.0;
+
+/// Toggles as tiles a few to a line: the name and a switch. The whole tile flips it, and hovering
+/// shows what it does.
+fn tiles(
+    ui: &mut egui::Ui,
+    id: &str,
+    tiles: &[&SettingSchema],
+    values: &Map<String, Value>,
+    actions: &mut Vec<Action>,
+) {
+    if tiles.is_empty() {
+        return;
+    }
+    let t = widgets::t(ui);
+    let gap = 6.0;
+    let full = ui.available_width();
+    let cols = (((full + gap) / (TILE_MIN + gap)).floor() as usize).max(2);
+    let tw = (full - gap * (cols - 1) as f32) / cols as f32;
+    ui.add_space(4.0);
+    for chunk in tiles.chunks(cols) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for st in chunk {
+                let current = values.get(&st.key).unwrap_or(&st.default);
+                let mut on = current.as_bool().or(st.default.as_bool()).unwrap_or(false);
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(tw, 38.0), egui::Sense::click());
+                let fill = if resp.hovered() { t.ctrl_hover } else { t.ctrl };
+                ui.painter().rect(rect, 10.0, fill, egui::Stroke::new(1.0_f32, t.ctrl_border));
+                let text = egui::WidgetText::from(RichText::new(&st.label).size(13.5)).into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Truncate),
+                    rect.width() - 66.0,
+                    egui::TextStyle::Body,
+                );
+                let at = egui::pos2(rect.left() + 12.0, rect.center().y - text.size().y / 2.0);
+                ui.painter().galley(at, text, if on { t.text } else { t.muted });
+                let sw = egui::Rect::from_min_size(
+                    egui::pos2(rect.right() - 50.0, rect.center().y - 11.5),
+                    egui::vec2(40.0, 23.0),
+                );
+                let flipped = ui
+                    .push_id(&st.key, |ui| ui.put(sw, |ui: &mut egui::Ui| widgets::switch(ui, &mut on)))
+                    .inner
+                    .changed();
+                let resp = if st.description.is_empty() {
+                    resp
+                } else {
+                    resp.on_hover_text(&st.description)
+                };
+                if resp.clicked() {
+                    on = !on;
+                }
+                if resp.clicked() || flipped {
+                    actions.push(Action::Save {
+                        id: id.to_string(),
+                        key: st.key.clone(),
+                        value: Value::Bool(on),
+                    });
+                }
+            }
+        });
+        ui.add_space(gap - ui.spacing().item_spacing.y);
+    }
+    ui.add_space(4.0);
+}
 
 /// A table of toggles (alert routes): column names on top, then a row per name with a switch per
 /// column. The toggles come row by row, labelled "Row: Column".
@@ -583,6 +659,7 @@ fn mc_text(text: &str, font: egui::FontId) -> egui::text::LayoutJob {
     job
 }
 
+#[allow(clippy::too_many_arguments)]
 fn row(
     ui: &mut egui::Ui,
     edit: &mut EditState,
@@ -590,6 +667,7 @@ fn row(
     st: &SettingSchema,
     current: &Value,
     game_running: bool,
+    compact: bool,
     actions: &mut Vec<Action>,
 ) {
     let save = |value: Value| Action::Save {
@@ -602,9 +680,13 @@ fn row(
     } else {
         st.label.as_str()
     };
-    let (left, picked) = widgets::row(ui, label, &st.description, control_width(st), |ui| {
+    let description = if compact { "" } else { st.description.as_str() };
+    let (mut left, picked) = widgets::row(ui, label, description, control_width(st), |ui| {
         control(ui, edit, id, st, current, game_running)
     });
+    if compact && !st.description.is_empty() {
+        left = left.on_hover_text(&st.description);
+    }
     if let Some(a) = picked {
         actions.push(a);
     }
@@ -910,6 +992,7 @@ mod search_tests {
                 description: "Lines in chat".into(),
                 folded: false,
                 columns: Vec::new(),
+                layout: "list".into(),
                 settings: vec![
                     st("chat.pluginMessages", "Plugin messages", "Shows \"Loaded\" and similar lines"),
                     st("chat.greeting", "Greeting", ""),
@@ -920,6 +1003,7 @@ mod search_tests {
                 description: String::new(),
                 folded: false,
                 columns: vec!["Card".into(), "Chat".into()],
+                layout: "list".into(),
                 settings: vec![
                     st("alerts.scaffold.card", "Scaffold: Card", ""),
                     st("alerts.scaffold.chat", "Scaffold: Chat", ""),

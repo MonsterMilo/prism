@@ -19,7 +19,9 @@ click_on() { local xy=""; sleep 0.3; for _ in $(seq 1 50); do xy=$(hit "$1") && 
   if [ -z "$xy" ] && [ "${1#page:}" != "$1" ]; then
     for j in $(seq 1 20); do flag mouse "90 150"; if [ "$j" -le 10 ]; then flag wheel -120; else flag wheel 120; fi; sleep 0.5; hit "$1" >/dev/null && { xy=$(hit "$1"); for _ in $(seq 1 10); do sleep 0.3; local n; n=$(hit "$1"); [ "$n" = "$xy" ] && break; xy=$n; done; break; }; done; flag mouse "200 120"
   fi
-  [ -n "$xy" ] || fail "no '$1' in the menu"; flag click "$xy"; }
+  [ -n "$xy" ] || fail "no '$1' in the menu"
+  local m; for _ in $(seq 1 10); do sleep 0.15; m=$(hit "$1") || break; [ "$m" = "$xy" ] && break; xy=$m; done   # still scrolling: wait till it stops
+  flag click "$xy"; }
 # scrolls the menu body until an id is in view
 seek() { local y; sleep 0.3; for _ in $(seq 1 20); do y=$(hit "$1" | awk '{print $2}' || true); [ -n "$y" ] && [ "$y" -le 185 ] && return 0; flag mouse "200 120"; flag wheel -120; sleep 0.3; done; fail "can't scroll to '$1'"; }
 screen_is() { for _ in $(seq 1 50); do grep "GAME SCREEN" "$W/out.txt" | tail -1 | grep -q "GAME SCREEN $1$" && return 0; sleep 0.1; done; fail "screen should be $1"; }
@@ -280,9 +282,13 @@ echo "ok  game data: names API, you, inventory, players, entities, blocks, items
 # tab list: the game draws it until a plugin column has a cell; then Prism draws it, with the column and the sort
 tabframe() { awk '/GAME TAB start/{b=""; on=1; next} /GAME TAB end/{last=b; on=0; next} on{b=b $0 "\n"} END{printf "%s", last}' "$O"; }
 tabkey() { local n; n=$(grep -c "GAME TAB end" "$O" || true); flag tab 1; for _ in $(seq 1 50); do [ "$(grep -c "GAME TAB end" "$O")" -gt "$n" ] && return 0; sleep 0.1; done; fail "tab list not drawn"; }
+printf '{"off": ["aurora"]}\n' > "$W/home/config/prism.sources.json"   # no Aurora either (it stands in for a missing Hypixel key)
+for _ in $(seq 1 50); do python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if any(x["id"]=="aurora" and not x["enabled"] for x in s.get("sources", s) if isinstance(x, dict)) else 1)' "$W/home/config/prism.sources.state.json" 2>/dev/null && break; sleep 0.1; done; sleep 0.5   # and a tick for Stats to drop its cells
 tabkey   # Stats is on (the sidebar says Bed Wars) but has no Hypixel key: no cells, one hint
 tabframe | grep -q "GAME TAB vanilla" || fail "the game didn't draw its own tab list with no columns"
 wait_for "$O" "${TAG}§7§e⚠ §7Add your Hypixel key"
+printf '{"off": []}\n' > "$W/home/config/prism.sources.json"
+wait_for "$O" "Stats from Aurora.*out of date"
 say "/tabcol"
 wait_for "$L" "tab column set"
 tabkey
@@ -387,8 +393,9 @@ click_on "prism/chat.pluginMessages"
 wait_for "$C/prism.settings.json" '"chat.pluginMessages": false'
 sed -i 's/"menu.layout": "Drawer"/"menu.layout": "Sidebar"/' "$C/prism.settings.json"   # the app switches it back
 for _ in $(seq 1 50); do hit "page:prism" >/dev/null && break; sleep 0.1; done
-flag mouse "90 150"; for _ in 1 2 3 4 5 6; do flag wheel -120; sleep 0.2; done; flag mouse "200 120"   # the page list scrolls on this small screen
-for _ in $(seq 1 50); do hit "page:catalog" >/dev/null && break; sleep 0.1; done   # only the sidebar lists it
+flag mouse "90 150"; sleep 0.3   # the page list scrolls on this small screen
+for _ in $(seq 1 16); do hit "page:catalog" >/dev/null && break; flag wheel -120; sleep 0.3; done   # only the sidebar lists it
+flag mouse "200 120"
 hit "page:catalog" >/dev/null || fail "the layout didn't switch back to the sidebar"
 flag mouse "90 150"; flag wheel 360; flag mouse "200 120"   # and back to the top
 flag key 1   # Esc
@@ -452,7 +459,8 @@ grep -q "card shown: steve" "$L" && fail "alerts about the same player didn't sh
 say "/prism menu"
 screen_is prism.core.menu.PrismScreen
 click_on "page:hooktest"
-for _ in 1 2 3 4 5 6; do flag wheel -120; done   # down to the Alerts table
+for _ in $(seq 1 50); do hit "hooktest/general.flag" > /dev/null && break; sleep 0.1; done
+seek "hooktest/alerts.probe-chat"   # down to the Alerts table
 click_on "hooktest/alerts.probe-chat"
 wait_for "$C/hooktest.json" '"alerts.probe-chat": false'
 flag key 1
@@ -673,7 +681,7 @@ wait_for "$C/stats.json" '"tab.columns": \["WLR", "Finals", "Wins", "Stars", "Ne
 sleep 0.4
 hit "stats/tab.columns+" >/dev/null && fail "+ Add still offered with 6 columns"
 hit "stats/duels.tab+" >/dev/null && fail "Duels settings shown before Show"
-for _ in $(seq 1 25); do sleep 0.3; hit "stats/duels:fold" >/dev/null && break; flag wheel -120; done
+seek "stats/duels:fold"   # fully in view, not just its top
 click_on "stats/duels:fold"
 for _ in $(seq 1 25); do sleep 0.3; hit "stats/duels.tab+" >/dev/null && break; flag wheel -120; done
 hit "stats/duels.tab+" >/dev/null || fail "Duels settings not shown after Show"
@@ -915,6 +923,10 @@ footer_has "GAME TEXT §7Sudden death §f9:5[0-9]  §8·  §7Game end §f19:5[0-
 tabframe | grep -q "Beds gone" && fail "a past event still shown"
 flag system "Diamond Generators have been upgraded to Tier III"
 footer_has "GAME TEXT §b◆ §fDiamond III §f0:1[012]"
+# Visuals hides the store ad from the server's footer, and keeps the rest
+flag tabfooter "$(printf '§bKills: §e0\n§aRanks, Boosters & MORE! §c§lSTORE.HYPIXEL.NET')"
+footer_has "GAME TEXT §bKills: §e0"
+tabframe | grep -q "STORE.HYPIXEL.NET" && fail "the store ad still shows"
 # the status line goes in the action bar
 flag system "$(printf 'Tester purchased Reveal Trap\nAlice purchased Sharpened Swords\nAlice purchased Reinforced Armor II\nTester purchased Golden Forge\nTester purchased Wool')"
 wait_for "$O" "GAME ACTIONBAR §aTraps §fReveal §8| §fSharp §8· §fProt II §8· §fForge II$"

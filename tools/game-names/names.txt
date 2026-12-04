@@ -130,6 +130,8 @@ M net/minecraft/network/NetworkManager getIsencrypted
 M net/minecraft/client/network/NetworkPlayerInfo getLocationSkin
 M net/minecraft/world/World getPlayerEntityByUUID
 M net/minecraft/entity/player/EntityPlayer isWearing
+C net/minecraft/entity/projectile/EntityArrow
+F net/minecraft/entity/projectile/EntityArrow shootingEntity
 C net/minecraft/entity/player/EnumPlayerModelParts
 M net/minecraft/scoreboard/ScoreObjective getRenderType
 M net/minecraft/scoreboard/Scoreboard getValueFromObjective

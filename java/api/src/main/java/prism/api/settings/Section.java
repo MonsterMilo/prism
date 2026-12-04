@@ -30,6 +30,26 @@ public interface Section {
     /** Folds the section (for settings few players need). Returns this section. */
     default Section fold() { return this; }
 
+    /** How a section's settings are laid out. Every layout saves the same values; only the look changes. */
+    enum Layout {
+        /** A row per setting: label, description under it, control on the right. */
+        LIST,
+        /** A row per setting on one line; the description shows when the mouse is over it. For long lists of short settings. */
+        COMPACT,
+        /**
+         * Toggles as small tiles side by side, a few per line; the description shows when the mouse is
+         * over one. For many on/off switches of the same kind (checks, alerts). Other settings in the
+         * section show as compact rows under the tiles.
+         */
+        TILES
+    }
+
+    /** The section's layout, {@link Layout#LIST} unless set. */
+    default Layout layout() { return Layout.LIST; }
+
+    /** Sets the section's layout. Returns this section. */
+    default Section layout(Layout layout) { return this; }
+
     Setting<Boolean> toggle(String key, String label, boolean defaultValue);
 
     /** Whole numbers from min to max. */

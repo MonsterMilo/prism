@@ -23,6 +23,8 @@ final class TabService implements TabRenderer.Model {
     private final List<Owned> labellers = new CopyOnWriteArrayList<>();
     /** Plugins with footer lines, in the order they first set them. */
     private final List<Owned> footers = new CopyOnWriteArrayList<>();
+    /** Plugins hiding some of the server's footer lines. */
+    private final List<Owned> hiders = new CopyOnWriteArrayList<>();
     /** Plugins' sorts, latest last; the latest one sorts, and removing it brings back the one before. */
     private final List<Sorter> sorters = new ArrayList<>();
     private volatile Sorter sorter;
@@ -90,6 +92,7 @@ final class TabService implements TabRenderer.Model {
         final Map<UUID, String> labels = new ConcurrentHashMap<>();
         final Map<UUID, Integer> colors = new ConcurrentHashMap<>();
         volatile String footer;
+        volatile java.util.function.Predicate<String> hide;
         private volatile boolean closed;
 
         Owned(String plugin) { this.plugin = plugin; }
@@ -144,8 +147,18 @@ final class TabService implements TabRenderer.Model {
             }
         }
 
+        @Override
+        public void hideFooterLines(java.util.function.Predicate<String> line) {
+            if (closed) return;
+            hide = line;
+            if (line == null) hiders.remove(this);
+            else if (!hiders.contains(this)) hiders.add(this);
+        }
+
         void close() {
             closed = true;
+            hide = null;
+            hiders.remove(this);
             footer = null;
             footers.remove(this);
             labels.clear();
@@ -200,6 +213,22 @@ final class TabService implements TabRenderer.Model {
             if (f != null) out.addAll(java.util.Arrays.asList(f.split("\n")));
         }
         return out;
+    }
+
+    @Override
+    public boolean hidingFooter() { return !hiders.isEmpty(); }
+
+    @Override
+    public boolean hideFooter(String plain) {
+        for (Owned o : hiders) {
+            java.util.function.Predicate<String> h = o.hide;
+            try {
+                if (h != null && h.test(plain)) return true;
+            } catch (RuntimeException e) {
+                o.hide = null;   // a broken rule stops hiding instead of breaking the tab list
+            }
+        }
+        return false;
     }
 
     @Override

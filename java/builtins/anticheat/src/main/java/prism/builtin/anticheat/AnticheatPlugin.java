@@ -78,7 +78,7 @@ public final class AnticheatPlugin implements Plugin {
     @Override
     public void onEnable(PluginContext ctx) {
         this.ctx = ctx;
-        Section checks = ctx.settings().section("checks", "Checks").describe("What it flags");
+        Section checks = ctx.settings().section("checks", "Checks").describe("What it flags").layout(Section.Layout.TILES);
         for (Checks.Check c : Checks.ALL.values()) on.put(c.id, checks.toggle(c.key, c.label, true).describe(c.menu));
         alert = ctx.alerts().kind("cheat", "Cheat", 0xFFAA00AA, Route.CARD, Route.CHAT, Route.SOUND).priority(1);
 
