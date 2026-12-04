@@ -109,12 +109,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 '"Duels":{"wins":130,"losses":50,"classic_duel_wins":120,"classic_duel_losses":40,"current_winstreak_mode_classic_duel":3}}}}'
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b2":   # new, status hidden, low level
             code, body = 200, '{"success":true,"player":{"displayname":"RiskGuy","firstLogin":%d,"achievements":{"bedwars_level":20}}}' % (int(__import__("time").time() * 1000) - 86400000)
-        elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b5":   # 30 of 100 final deaths were disconnects (27 over the free 3%)
+        elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b5":   # 30 of 100 final deaths were disconnects (15 over the free 15%)
             code, body = 200, '{"success":true,"player":{"displayname":"CleanGuy","lastLogin":1,"lastLogout":2,"achievements":{"bedwars_level":300},' \
                 '"stats":{"Bedwars":{"final_deaths_bedwars":100,"void_final_deaths_bedwars":60,"entity_attack_final_deaths_bedwars":10}}}}'
-        elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b6":   # 6 of 100 final deaths were disconnects: not risky, still shown at game start
+        elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b6":   # 22 of 100 final deaths were disconnects: not risky, still shown at game start
             code, body = 200, '{"success":true,"player":{"displayname":"DcGuy","lastLogin":1,"lastLogout":2,"achievements":{"bedwars_level":300},' \
-                '"stats":{"Bedwars":{"final_deaths_bedwars":100,"void_final_deaths_bedwars":80,"entity_attack_final_deaths_bedwars":14}}}}'
+                '"stats":{"Bedwars":{"final_deaths_bedwars":100,"void_final_deaths_bedwars":70,"entity_attack_final_deaths_bedwars":8}}}}'
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "007":   # RealGuy, who SkinNick is
             code, body = 200, '{"success":true,"player":{"displayname":"RealGuy","achievements":{"bedwars_level":77},"stats":{"Bedwars":{"final_kills_bedwars":777,"final_deaths_bedwars":100}}}}'
         elif u.path == "/v2/player": code, body = 200, '{"success":true,"player":null}'
@@ -836,9 +836,9 @@ tabframe | grep -q "GAME TEXT §f777 at" || fail "a named nick's row didn't get 
 grep -q "/v3/player/blacklist" "$W/api-posts" || fail "Aurora not asked"
 # the game starts: risky players' disconnect share in one line, the numbers on hover
 flag system "§eProtect your bed and destroy the enemy beds."
-wait_for "$O" "${TAG}§7Disconnects §8» §7.*§.CleanGuy §e30% §8(+101).*HOVER{§dDisconnects|.*§.CleanGuy§7: §e30 §7of §f100 §7final deaths §8(+101 score)"
+wait_for "$O" "${TAG}§7Disconnects §8» §7.*§.CleanGuy §e30% §8(+76).*HOVER{§dDisconnects|.*§.CleanGuy§7: §e30 §7of §f100 §7final deaths §8(+76 score)"
 grep "§7Disconnects §8» " "$O" | grep -q "§.TagGuy §8?" || fail "a risky player without stats was left out of the disconnects line"
-grep "§7Disconnects §8» " "$O" | grep -q "§.DcGuy §e6% §8(+5)" || fail "a player leaving 6% of games wasn't in the disconnects line"
+grep "§7Disconnects §8» " "$O" | grep -q "§.DcGuy §e22% §8(+35)" || fail "a player leaving 22% of games wasn't in the disconnects line"
 grep "§7Disconnects §8» " "$O" | grep -q "k3j9x0q2m1\|Alice" && fail "a normal player was in the disconnects line"
 say "/prism set tags general.verified true"   # Tricklist's tag isn't confirmed
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "TrickGuy§r §6CC" || break; sleep 0.2; done

@@ -31,6 +31,7 @@ public final class Menus {
         if (minecraft != null && menu.isOpen(minecraft)) menu.close();
         MenuBridge.detach();
         Text.dispose();
+        Icons.dispose();
         Paint.dispose();
     }
 }

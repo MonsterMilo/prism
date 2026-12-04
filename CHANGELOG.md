@@ -3,6 +3,10 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.39.1
+- Menu icons are drawn smooth at every GUI scale
+- Sniper score: the first 15% of final deaths with no cause are free (was 5%); normal players sit around 10-15%, so far fewer red rows
+
 ## 0.39.0
 - Plugin settings can be laid out as tiles or compact rows; Anticheat's checks are tiles now
 - Hover a tile or compact row to see what it does
