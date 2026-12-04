@@ -86,15 +86,18 @@ final class GameImpl implements Game {
     @Override
     public String name(String player) {
         if (player == null || player.isEmpty()) return "";
-        if (ClientThread.isClientThread()) readColours();
-        Character c = colours.get(player.toLowerCase(java.util.Locale.ROOT));
+        String key = player.toLowerCase(java.util.Locale.ROOT);
+        if (ClientThread.isClientThread()) readColours(colours.containsKey(key) ? 1000 : 50);   // someone new: look again soon
+        Character c = colours.get(key);
         return "\u00a7" + (c == null ? 'f' : c) + player;
     }
 
-    /** Reads everyone's colour, at most once a second. Runs on the client thread (each tick, and from name()). */
-    void readColours() {
+    void readColours() { readColours(1000); }
+
+    /** Reads everyone's colour, at most once per {@code every} ms. Runs on the client thread (each tick, and from name()). */
+    private void readColours(long every) {
         long now = System.currentTimeMillis();
-        if (now - coloursAt < 1000) return;
+        if (now - coloursAt < every) return;
         coloursAt = now;
         try {
             java.util.Map<String, Character> fresh = new java.util.HashMap<>();
