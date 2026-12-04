@@ -10,24 +10,48 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # a merge to main with exactly the files its pull request passed with isn't tested again
+      - name: Already tested on its pull request?
+        id: done
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // empty')
+          if [ -z "$head" ]; then echo "no merged pull request for this commit: testing"; exit 0; fi
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha)
+          if [ "$tree" != "$(git rev-parse 'HEAD^{tree}')" ]; then echo "files differ from the pull request's $head: testing"; exit 0; fi
+          ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=test" --jq '[.check_runs[] | select(.conclusion == "success")] | length')
+          if [ "$ok" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "same files passed on $head: not testing again"; fi
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        if: steps.done.outputs.skip != 'true'
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        if: steps.done.outputs.skip != 'true'
         with: { gradle-version: '8.14.3' }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: steps.done.outputs.skip != 'true'
         with: { toolchain: stable, components: clippy, targets: x86_64-pc-windows-gnu }
       - name: Versions and release notes agree
         run: tools/version.sh
       - name: MinGW (the Windows-target clippy compiles ring's C code)
+        if: steps.done.outputs.skip != 'true'
         run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64
       - name: Rust checks
+        if: steps.done.outputs.skip != 'true'
         run: |
           cargo test --locked --workspace
           cargo clippy --locked --workspace -- -D warnings
           cargo clippy --locked --workspace --target x86_64-pc-windows-gnu -- -D warnings
-      - run: tests/run.sh
+      - name: Game tests
+        if: steps.done.outputs.skip != 'true'
+        run: tests/run.sh
 
   windows:
     runs-on: windows-latest
