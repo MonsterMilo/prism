@@ -386,6 +386,9 @@ pub type ClassFileLoadHook = extern "system" fn(
     new_class_data: *mut *mut u8,
 );
 
+/// jvmtiEventVMInit
+pub type VmInit = extern "system" fn(jvmti: *mut c_void, jni: *mut JNIEnv, thread: jobject);
+
 impl Jvmti {
     pub fn get(vm: *mut JavaVM) -> Option<Jvmti> {
         let mut env: *mut c_void = null_mut();
@@ -433,6 +436,28 @@ impl Jvmti {
         let f: extern "system" fn(Jvmti, *const [*const c_void; 5], jint) -> jint =
             unsafe { std::mem::transmute(self.slot(122)) };
         f(*self, &callbacks, std::mem::size_of_val(&callbacks) as jint)
+    }
+
+    /// Installs the VMInit (event 50, slot 0) and ClassFileLoadHook (slot 4) callbacks, for an
+    /// agent loaded when the game starts.
+    pub fn set_launch_callbacks(&self, vm_init: VmInit, hook: ClassFileLoadHook) -> jint {
+        let callbacks: [*const c_void; 5] = [
+            vm_init as *const c_void,
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            hook as *const c_void,
+        ];
+        let f: extern "system" fn(Jvmti, *const [*const c_void; 5], jint) -> jint =
+            unsafe { std::mem::transmute(self.slot(122)) };
+        f(*self, &callbacks, std::mem::size_of_val(&callbacks) as jint)
+    }
+
+    /// Turns an event on for every thread (50 VMInit, 54 ClassFileLoadHook).
+    pub fn event_on(&self, event: jint) -> jint {
+        let f: unsafe extern "C" fn(Jvmti, jint, jint, jobject, ...) -> jint =
+            unsafe { std::mem::transmute(self.slot(2)) };
+        unsafe { f(*self, 1, event, null_mut()) }
     }
 
     /// Turns ClassFileLoadHook events on or off (only on while Prism retransforms a class).

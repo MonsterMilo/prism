@@ -1,5 +1,10 @@
 package prism.builtin.tags;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -51,13 +56,22 @@ public final class TagsPlugin implements Plugin {
 
     private PluginContext ctx;
     private Setting<Boolean> icons, above, score, verified, dcStart;
-    private Source urchin, aurora, tricklist, xadia, hypixel;
+    private Source urchin, aurora, tricklist, xadia, zumo, aubrey, winstreak, caramel, hypixel;
+    /** The blacklists, in the order their tags show. */
+    private static final String[] LISTS = {"urchin", "aurora", "tricklist", "xadia", "zumo", "aubrey", "winstreak", "caramel"};
+    private static final String NOTCH = "069a79f444e94726a5befca90e38aaf5";
     private AlertKind tagged;
     private NametagLine tagLine;
     private volatile boolean stopped;
 
     /** What each source said about each player this session (source id -> player -> tags). */
     private final Map<String, Map<UUID, List<Tag>>> found = new ConcurrentHashMap<>();
+    /** When each blacklist's answer about a player came. */
+    private final Map<String, Map<UUID, Long>> foundAt = new ConcurrentHashMap<>();
+    /** How long a tagged player's tags are kept (also after a restart); untagged players are asked again next game. */
+    private static final long KEEP_TAGS = 2 * 60 * 60_000L;
+    private Path cacheFile;
+    private boolean cacheDirty;
     /** When each source was last asked about a player (to ask once, and retry failures later). */
     private final Map<String, Map<UUID, Long>> asked = new ConcurrentHashMap<>();
     /** The extra score from a player's Hypixel stats (new account, disconnects...), once known. */
@@ -92,7 +106,15 @@ public final class TagsPlugin implements Plugin {
         tricklist = ctx.sources().source("tricklist", "Tricklist", "Blacklist tags", "trickapi.duckdns.org")
                 .key("API-Key").test("/api/tricklist/view-tags?search=Notch");
         xadia = ctx.sources().source("xadia", "Xadia", "Blacklist tags", "xadia.club").key("?key").test("/v1/key");
+        zumo = ctx.sources().source("zumo", "Zumo", "Blacklist tags", "zed.fusion.ac").key("API-Key").test("/blacklist/tags/" + NOTCH);
+        aubrey = ctx.sources().source("aubrey", "Aubrey", "Blacklist tags", "crash.rip").key("X-API-Key").test("/api/blacklist?uuid=" + NOTCH);
+        winstreak = ctx.sources().source("winstreak", "Winstreak", "Blacklist tags", "api.winstreak.ws").key("?key")
+                .test("/v1/player/blacklist/tags?player=" + NOTCH);
+        caramel = ctx.sources().source("caramel", "Caramel", "Blacklist tags", "foo.aurevelle.men").key("{key}")
+                .test("/api/v1/{key}/cubelify?id=" + dashed(NOTCH));
         hypixel = ctx.sources().hypixel();
+        cacheFile = ctx.dataFolder().resolve("tags-cache.json");
+        loadCache();
 
         Section gen = ctx.settings().section("general", "General");
         icons = gen.toggle("icons", "Icons in tab", true).describe("A tag's icon after their name");
@@ -100,11 +122,15 @@ public final class TagsPlugin implements Plugin {
         score = gen.toggle("score", "Sniper score", true).describe("Tints risky players' rows in tab: orange from 50, dark orange from 150");
         verified = gen.toggle("verified", "Checked tags only", false).describe("Leaves out automatic and unconfirmed tags");
         dcStart = gen.toggle("dcstart", "Disconnects at game start", false).describe("At game start, says which risky players often disconnect");
-        Section src = ctx.settings().section("sources", "Blacklists").describe("Urchin, Tricklist and Xadia need your key");
+        Section src = ctx.settings().section("sources", "Blacklists").describe("All but Aurora need your own key");
         src.source(urchin);
         src.source(aurora);
         src.source(tricklist);
         src.source(xadia);
+        src.source(zumo);
+        src.source(aubrey);
+        src.source(winstreak);
+        src.source(caramel);
 
         tagged = ctx.alerts().kind("tagged", "Tagged", 0xFFFF5555, Route.CARD, Route.CHAT).priority(5);   // before nick cards
         tagLine = ctx.nametags().line("tags");
@@ -123,12 +149,14 @@ public final class TagsPlugin implements Plugin {
             }
         });
         ctx.events().on(LocationEvent.class, e -> {
+            forgetOld();
             startAt = 0;
             told.clear();
             named.clear();
             realNames.clear();
             if (asked.values().stream().mapToInt(Map::size).sum() > KEEP) {   // a long session: start over, not grow forever
                 found.clear();
+                foundAt.clear();
                 asked.clear();
                 statPoints.clear();
                 statSigns.clear();
@@ -153,6 +181,7 @@ public final class TagsPlugin implements Plugin {
     @Override
     public void onDisable() {
         stopped = true;   // Prism takes the labels, colours and name tag line away itself
+        saveCache();
     }
 
     // ------------------------------------------------------------------ looking players up
@@ -181,6 +210,10 @@ public final class TagsPlugin implements Plugin {
                 }));
             }
         }
+        if (usable(aubrey)) batch("aubrey", players, now, BATCH, part -> aubrey.post("/api/blacklist/batch", body("uuids", part)), Tag::aubrey);
+        each(zumo, "Zumo", players, now, id -> "/blacklist/tags/" + Tag.plain(id), Tag::zumo);
+        each(winstreak, "Winstreak", players, now, id -> "/v1/player/blacklist/tags?player=" + Tag.plain(id), Tag::winstreak);
+        each(caramel, "Caramel", players, now, id -> "/api/v1/{key}/cubelify?id=" + id, b -> Tag.cubelify("Caramel", b));
         if (score.get() && hypixel.hasKey()) {
             for (UUID id : due("hypixel", players, now, Integer.MAX_VALUE)) {
                 hypixel.get("/v2/player?uuid=" + Tag.plain(id)).thenAccept(r -> {
@@ -213,11 +246,46 @@ public final class TagsPlugin implements Plugin {
         }
     }
 
+    /** One request per player (a source without batches); 404 means no tags. */
+    private void each(Source src, String label, List<UUID> players, long now,
+                      java.util.function.Function<UUID, String> path, java.util.function.Function<Object, List<Tag>> read) {
+        if (!usable(src)) return;
+        for (UUID id : due(src.id(), players, now, Integer.MAX_VALUE)) {
+            src.get(path.apply(id)).thenAccept(r -> ctx.scheduler().runOnClientThread(() -> {
+                if (r.status() == 404) put(src.id(), id, new ArrayList<>());
+                else if (!r.ok()) failed(src.id(), id, r, label);
+                else {
+                    Object body = parse(r, label);
+                    if (body != null) put(src.id(), id, read.apply(body));
+                }
+            }));
+        }
+    }
+
+    private static String dashed(String plain) {
+        return plain.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5");
+    }
+
+    private Source list(String id) {
+        switch (id) {
+            case "urchin": return urchin;
+            case "aurora": return aurora;
+            case "tricklist": return tricklist;
+            case "xadia": return xadia;
+            case "zumo": return zumo;
+            case "aubrey": return aubrey;
+            case "winstreak": return winstreak;
+            default: return caramel;
+        }
+    }
+
     /** Every player looked up by Hypixel and each blacklist in use. */
     private boolean looked(List<UUID> players) {
         if (players.isEmpty()) return false;
-        for (String s : new String[] {"hypixel", "urchin", "aurora", "tricklist", "xadia"}) {
-            if (!s.equals("hypixel") && !usable(s.equals("urchin") ? urchin : s.equals("aurora") ? aurora : s.equals("tricklist") ? tricklist : xadia)) continue;
+        List<String> all = new ArrayList<>(java.util.Arrays.asList(LISTS));
+        all.add(0, "hypixel");
+        for (String s : all) {
+            if (!s.equals("hypixel") && !usable(list(s))) continue;
             Map<UUID, List<Tag>> m = found.get(s);
             for (UUID id : players) if (m == null || !m.containsKey(id)) return false;
         }
@@ -286,6 +354,112 @@ public final class TagsPlugin implements Plugin {
     private void put(String source, UUID id, List<Tag> tags) {
         if (stopped) return;
         found.computeIfAbsent(source, k -> new ConcurrentHashMap<>()).put(id, tags);
+        foundAt.computeIfAbsent(source, k -> new ConcurrentHashMap<>()).put(id, System.currentTimeMillis());
+        if (!tags.isEmpty()) cacheDirty = true;
+    }
+
+    // ------------------------------------------------------------------ keeping tags between games
+
+    /** At each new server: untagged players are asked again, and tags older than two hours too. */
+    private void forgetOld() {
+        long now = System.currentTimeMillis();
+        for (String s : LISTS) {
+            Map<UUID, List<Tag>> f = found.get(s);
+            Map<UUID, Long> at = foundAt.get(s), a = asked.get(s);
+            if (f == null) continue;
+            for (UUID id : new ArrayList<>(f.keySet())) {
+                Long when = at == null ? null : at.get(id);
+                List<Tag> tags = f.get(id);
+                if (tags == null || tags.isEmpty() || when == null || now - when > KEEP_TAGS) {
+                    f.remove(id);
+                    if (at != null) at.remove(id);
+                    if (a != null) a.remove(id);
+                    if (tags != null && !tags.isEmpty()) cacheDirty = true;
+                }
+            }
+        }
+        if (cacheDirty) saveCache();
+    }
+
+    /** Tagged players' tags from earlier, if under two hours old. */
+    private void loadCache() {
+        try {
+            if (!Files.exists(cacheFile)) return;
+            Object root = Json.parse(new String(Files.readAllBytes(cacheFile), StandardCharsets.UTF_8));
+            long now = System.currentTimeMillis();
+            Map<String, Object> lists = Json.obj(root, "lists");
+            if (lists == null) return;
+            for (String s : LISTS) {
+                Map<String, Object> players = Json.obj(lists, s);
+                if (players == null) continue;
+                for (Map.Entry<String, Object> e : players.entrySet()) {
+                    long at = Json.num(e.getValue(), "at", 0).longValue();
+                    if (now - at > KEEP_TAGS || at > now) continue;
+                    UUID id;
+                    try {
+                        id = UUID.fromString(e.getKey());
+                    } catch (IllegalArgumentException bad) {
+                        continue;
+                    }
+                    List<Tag> tags = new ArrayList<>();
+                    Object list = Json.at(e.getValue(), "tags");
+                    if (list instanceof List) for (Object t : (List<?>) list) {
+                        String type = Json.str(t, "type"), icon = Json.str(t, "icon"), color = Json.str(t, "color"), source = Json.str(t, "source");
+                        if (type == null || icon == null || color == null || source == null) continue;
+                        tags.add(new Tag(source, type, icon, color, Json.num(t, "points", 0).intValue(), Json.str(t, "reason"),
+                                Boolean.TRUE.equals(Json.at(t, "checked"))));
+                    }
+                    if (tags.isEmpty()) continue;
+                    found.computeIfAbsent(s, k -> new ConcurrentHashMap<>()).put(id, tags);
+                    foundAt.computeIfAbsent(s, k -> new ConcurrentHashMap<>()).put(id, at);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            ctx.log().warn("couldn't read saved tags: " + e.getMessage());
+        }
+    }
+
+    private void saveCache() {
+        cacheDirty = false;
+        long now = System.currentTimeMillis();
+        Map<String, Object> lists = new LinkedHashMap<>();
+        for (String s : LISTS) {
+            Map<UUID, List<Tag>> f = found.get(s);
+            Map<UUID, Long> at = foundAt.get(s);
+            if (f == null || at == null) continue;
+            Map<String, Object> players = new LinkedHashMap<>();
+            for (Map.Entry<UUID, List<Tag>> e : f.entrySet()) {
+                Long when = at.get(e.getKey());
+                if (e.getValue().isEmpty() || when == null || now - when > KEEP_TAGS) continue;
+                List<Object> tags = new ArrayList<>();
+                for (Tag t : e.getValue()) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("source", t.source);
+                    m.put("type", t.type);
+                    m.put("icon", t.icon);
+                    m.put("color", t.color);
+                    m.put("points", t.points);
+                    m.put("reason", t.reason);
+                    m.put("checked", t.checked);
+                    tags.add(m);
+                }
+                Map<String, Object> p = new LinkedHashMap<>();
+                p.put("at", when);
+                p.put("tags", tags);
+                players.put(e.getKey().toString(), p);
+            }
+            if (!players.isEmpty()) lists.put(s, players);
+        }
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("lists", lists);
+        try {
+            Files.createDirectories(cacheFile.getParent());
+            Path tmp = cacheFile.resolveSibling("tags-cache.json.tmp");
+            Files.write(tmp, Json.write(root).getBytes(StandardCharsets.UTF_8));
+            Files.move(tmp, cacheFile, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException | RuntimeException e) {
+            ctx.log().warn("couldn't save tags: " + e.getMessage());
+        }
     }
 
     private final Set<String> warned = ConcurrentHashMap.newKeySet();
@@ -356,7 +530,7 @@ public final class TagsPlugin implements Plugin {
     List<Tag> tagsOf(UUID id) {
         List<Tag> out = new ArrayList<>();
         boolean onlyChecked = verified.get();
-        for (String s : new String[] {"urchin", "aurora", "tricklist", "xadia"}) {
+        for (String s : LISTS) {
             Map<UUID, List<Tag>> m = found.get(s);
             List<Tag> l = m == null ? null : m.get(id);
             if (l != null) for (Tag t : l) if (t.checked || !onlyChecked) out.add(t);

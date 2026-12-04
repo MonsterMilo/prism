@@ -5,6 +5,7 @@
 mod catalog;
 mod files;
 mod keys;
+mod launch;
 mod pages;
 mod report;
 #[path = "../../shared/secret.rs"]

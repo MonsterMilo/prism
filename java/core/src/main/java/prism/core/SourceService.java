@@ -45,6 +45,8 @@ final class SourceService {
     private static final String HOST = "[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+(:[0-9]{1,5})?";
     private static final int MAX_BODY = 8 * 1024 * 1024;
     /** Tests only: hosts asked over plain http (a local stand-in server), from -Dprism.sources.http=host:port,... */
+    /** {@link Source#key} for a key that goes in the path, where the path says {key}. */
+    static final String IN_PATH = "{key}";
     private static final List<String> PLAIN_HTTP = java.util.Arrays.asList(System.getProperty("prism.sources.http", "").split(","));
     /** Requests Prism keeps back from Hypixel's limit, so a burst can't run it out. */
     private static final int HYPIXEL_FLOOR = 3;
@@ -114,6 +116,10 @@ final class SourceService {
         KNOWN.put("aurora", java.util.Arrays.asList("api.bordic.xyz", "bordic.xyz"));
         KNOWN.put("tricklist", java.util.Arrays.asList("trickapi.duckdns.org"));
         KNOWN.put("xadia", java.util.Arrays.asList("xadia.club"));
+        KNOWN.put("zumo", java.util.Arrays.asList("zed.fusion.ac"));
+        KNOWN.put("aubrey", java.util.Arrays.asList("crash.rip"));
+        KNOWN.put("winstreak", java.util.Arrays.asList("api.winstreak.ws"));
+        KNOWN.put("caramel", java.util.Arrays.asList("foo.aurevelle.men"));
         KNOWN.put("denicker", java.util.Arrays.asList("http://denicker.ignorelist.com:5025"));
     }
 
@@ -435,7 +441,11 @@ final class SourceService {
         String host = STAND_IN.getOrDefault(bare, bare);
         String url = (plain || PLAIN_HTTP.contains(host) ? "http://" : "https://") + host + path;
         String header = null;
-        if (key != null) {
+        if (d.where != null && d.where.equals(IN_PATH)) {   // the key is part of the address (/api/{key}/...)
+            if (key == null) return Answer.refused("no key");
+            path = path.replace(IN_PATH, encode(key));
+            url = (plain || PLAIN_HTTP.contains(host) ? "http://" : "https://") + host + path;
+        } else if (key != null) {
             if (d.where.startsWith("?")) {
                 url += (path.indexOf('?') >= 0 ? "&" : "?") + d.where.substring(1) + "=" + encode(key);
             } else {

@@ -455,6 +455,18 @@ public class Minecraft {
                     theMinecraft.theWorld.loadedEntityList.add(e);
                 }
             }
+            String gone = readFlag("tabremove");   // players leaving: a uuid per line
+            if (gone != null && theMinecraft.theWorld != null) {
+                for (String line : gone.split("\n")) {
+                    if (line.trim().isEmpty()) continue;
+                    java.util.UUID id = java.util.UUID.fromString(line.trim());
+                    theMinecraft.netHandler.playerInfoMap.remove(id);
+                    theMinecraft.theWorld.playerEntities.removeIf(e -> e instanceof net.minecraft.entity.player.EntityPlayer
+                            && id.equals(((net.minecraft.entity.player.EntityPlayer) e).getGameProfile().getId()));
+                    theMinecraft.theWorld.loadedEntityList.removeIf(e -> e instanceof net.minecraft.entity.player.EntityPlayer
+                            && id.equals(((net.minecraft.entity.player.EntityPlayer) e).getGameProfile().getId()));
+                }
+            }
             if (flag("openchat")) displayChat();   // the chat key: an empty chat box
             String chatlog = readFlag("chatlog");   // "1" prints the chat box's lines, faces and hovers as drawn, "0" stops
             if (chatlog != null) net.minecraft.client.gui.GuiNewChat.log = chatlog.trim().equals("1");

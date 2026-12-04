@@ -5,7 +5,12 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Blacklist Tags: Zumo, Aubrey, Winstreak and Caramel, each with your own key (paste it in Sources and keys)
+- Blacklist Tags: tagged players' tags are kept for 2 hours, also after a restart; untagged players are looked up again each game
+- App: Start with Prism opens Lunar Client or Badlion Client with Prism loaded from the game's start, for when injecting fails
+- Hooks: a class that turns down Prism's hooks is tried again with its frames worked out again, and one hook that breaks a class no longer takes the class's other hooks with it
 - Lunar: the crosshair could turn into a white box after lines above names were drawn; the game now sets its texture again afterwards
+- Plugins: a source's key can go inside the path with `key("{key}")`
 
 ## 0.41.0
 - Chat tabs: switching back to All no longer freezes for a moment on a long chat (it puts back the newest 300 messages)

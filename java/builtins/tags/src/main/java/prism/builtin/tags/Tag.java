@@ -45,6 +45,11 @@ final class Tag {
         kind("blatant_cheater", "Blatant Cheater", "BC", "§6", 150);
         kind("closet_cheater", "Closet Cheater", "CC", "§6", 150);
         kind("cheater", "Cheater", "CH", "§6", 150);
+        kind("cheating", "Cheater", "CH", "§6", 150);
+        kind("sniping", "Sniper", "S", "§c", 150);
+        kind("boosting", "Booster", "BO", "§6", 100);
+        kind("booster", "Booster", "BO", "§6", 100);
+        kind("botting", "Botting", "BT", "§6", 100);
         kind("hacker", "Hacker", "H", "§6", 150);
         kind("risky", "Risky", "R", "§e", 70);
         kind("replays_needed", "Replays Needed", "RN", "§7", 60);
@@ -158,6 +163,74 @@ final class Tag {
             if (type == null) continue;
             boolean checked = Boolean.TRUE.equals(Json.at(t, "verified")) || Boolean.TRUE.equals(Json.at(t, "staff_added"));
             tags.add(of("Xadia", type, Json.str(t, "reason"), checked));
+        }
+        return tags;
+    }
+
+    /** Zumo, GET /blacklist/tags/{uuid}: {tags: [{type, reason}]}, types like Urchin's. */
+    static List<Tag> zumo(Object body) {
+        List<Tag> tags = new ArrayList<>();
+        Object list = Json.at(body, "tags");
+        if (!(list instanceof List)) return tags;
+        for (Object t : (List<?>) list) {
+            String type = Json.str(t, "type");
+            if (type != null) tags.add(of("Zumo", type, Json.str(t, "reason"), true));
+        }
+        return tags;
+    }
+
+    /** Aubrey, POST /api/blacklist/batch: {data: {uuid: null | {reason, comment}}}; reason is the kind (cheating, sniping...). */
+    static Map<UUID, List<Tag>> aubrey(Object body, List<UUID> asked) {
+        Map<UUID, List<Tag>> out = empty(asked);
+        Map<String, Object> data = Json.obj(body, "data");
+        if (data == null) return out;
+        for (Map.Entry<String, Object> e : data.entrySet()) {
+            UUID id = parse(e.getKey());
+            if (id == null || !out.containsKey(id)) continue;
+            String kind = Json.str(e.getValue(), "reason");
+            if (kind != null) out.get(id).add(of("Aubrey", kind, Json.str(e.getValue(), "comment"), true));
+        }
+        return out;
+    }
+
+    /** Winstreak, GET /v1/player/blacklist/tags: {tags: [{tag: "sniper", type: "legit", reason}]}. */
+    static List<Tag> winstreak(Object body) {
+        List<Tag> tags = new ArrayList<>();
+        Object list = Json.at(body, "tags");
+        if (!(list instanceof List)) return tags;
+        for (Object t : (List<?>) list) {
+            String tag = Json.str(t, "tag"), type = Json.str(t, "type");
+            if (tag == null) tag = type;
+            if (tag == null) continue;
+            String both = type == null || type.equalsIgnoreCase(tag) ? null : type + "_" + tag;   // legit + sniper: Legit Sniper
+            String kind = both != null && KINDS.containsKey(both.toLowerCase(Locale.ROOT).replace(' ', '_')) ? both : tag;
+            tags.add(of("Winstreak", kind, Json.str(t, "reason"), true));
+        }
+        return tags;
+    }
+
+    /** Tooltips of Cubelify tags that say a player is fine. */
+    private static final java.util.regex.Pattern FINE =
+            java.util.regex.Pattern.compile("(?i)(safe|safe ?list(ed)?|verified|clean|trusted|not (black)?listed|no tags|no data|not found)[.!]?");
+
+    /** A Cubelify-style answer (Caramel): {tags: [{tooltip: "Sniper: reason" or "Sniper (Chance)", text}]}. */
+    static List<Tag> cubelify(String source, Object body) {
+        List<Tag> tags = new ArrayList<>();
+        Object list = Json.at(body, "tags");
+        if (!(list instanceof List)) return tags;
+        for (Object t : (List<?>) list) {
+            String tip = Json.str(t, "tooltip"), text = Json.str(t, "text");
+            String line = tip != null && !tip.trim().isEmpty() ? tip.trim() : text == null ? "" : text.trim();
+            if (line.isEmpty()) continue;
+            int cut = line.length();
+            for (String sep : new String[] {":", "(", " - ", "\n"}) {
+                int i = line.indexOf(sep);
+                if (i > 0 && i < cut) cut = i;
+            }
+            String kind = line.substring(0, cut).trim();
+            if (FINE.matcher(kind).matches()) continue;
+            String reason = line.substring(cut).replaceFirst("^[:(\\s-]+", "").replaceFirst("\\)$", "").trim();
+            tags.add(of(source, kind, reason, true));
         }
         return tags;
     }

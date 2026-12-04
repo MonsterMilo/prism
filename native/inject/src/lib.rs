@@ -42,7 +42,13 @@ impl GameProcess {
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use win::{inject, list_games};
+pub use win::{inject, list_games, running};
+
+/// Whether a program (by its full path) is running.
+#[cfg(not(windows))]
+pub fn running(_exe: &Path) -> bool {
+    false
+}
 
 #[cfg(not(windows))]
 pub fn list_games() -> Vec<GameProcess> {

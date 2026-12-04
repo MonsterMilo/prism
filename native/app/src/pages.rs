@@ -60,6 +60,8 @@ struct Clicks {
     confirm_reset: Option<Option<String>>,
     /// the setup ended: Some(true) finished, Some(false) skipped
     setup: Option<bool>,
+    /// a launcher to start with Prism (its index in launch::find())
+    launch: Option<usize>,
 }
 
 impl App {
@@ -618,6 +620,26 @@ impl App {
                 });
             }
             ui.add_space(6.0);
+            let launchers = crate::launch::find();
+            if !launchers.is_empty() {
+                widgets::card(ui, |ui| {
+                    widgets::section_label(ui, "Start with Prism");
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for (i, l) in launchers.iter().enumerate() {
+                        let (_, start) = widgets::row(
+                            ui,
+                            l.name,
+                            "Opens it with Prism loaded at the game's start. For when injecting fails",
+                            70.0,
+                            |ui| Btn::secondary("Start").small().enabled(self.install.is_ok()).show(ui).clicked(),
+                        );
+                        if start {
+                            clicks.launch = Some(i);
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+            }
             let before = self.settings.clone();
             widgets::card(ui, |ui| {
                 widgets::section_label(ui, "App");
@@ -1525,6 +1547,16 @@ impl App {
                 {
                     self.load_catalog();
                 }
+            }
+        }
+        if let (Some(i), Ok(install)) = (c.launch, &self.install) {
+            if let Some(l) = crate::launch::find().into_iter().nth(i) {
+                let r = crate::launch::start(&l, &install.agent, &self.home.join("bin"), &install.build);
+                files::app_log(&self.home, &format!("start {} with Prism: {}", l.name, r.as_ref().err().map_or("ok", |e| e.as_str())));
+                self.status = Some(match r {
+                    Ok(()) => (format!("Starting {} with Prism", l.name), true),
+                    Err(e) => (e, false),
+                });
             }
         }
         match c.game {

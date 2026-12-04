@@ -29,8 +29,21 @@ final class Patcher {
         String[] problems;
     }
 
-    /** @param table whether the hook handlers are in {@link BootTable} (else in system properties) */
+    /** Test only: classes whose first try leaves out stack map frames (so it fails verification). */
+    private static final String DROP_FRAMES = System.getProperty("prism.test.dropFrames", "");
+    /** Test only: a hook id placed so that the class can never pass verification. */
+    private static final String BAD_HOOK = System.getProperty("prism.test.badHook", "");
+
     static Result patch(byte[] original, List<Hook> hooks, String mappings, boolean table) {
+        return patch(original, hooks, mappings, table, null);
+    }
+
+    /**
+     * @param table whether the hook handlers are in {@link BootTable} (else in system properties)
+     * @param frames null to keep the class's stack map frames (adjusted by hand), else the game's
+     *               class loader: ASM works every frame out again (the second try, see {@link Hooks})
+     */
+    static Result patch(byte[] original, List<Hook> hooks, String mappings, boolean table, ClassLoader frames) {
         ClassNode cn = new ClassNode();
         new ClassReader(original).accept(cn, ClassReader.EXPAND_FRAMES);
         Result r = new Result();
@@ -65,11 +78,43 @@ final class Patcher {
             else changed = true;
         }
         if (changed) {
-            ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+            if (frames == null && cn.name.equals(DROP_FRAMES)) {
+                for (MethodNode m : cn.methods) for (AbstractInsnNode n : m.instructions.toArray()) if (n instanceof FrameNode) m.instructions.remove(n);
+            }
+            ClassWriter cw = frames == null ? new ClassWriter(ClassWriter.COMPUTE_MAXS) : new FrameWriter(frames);
             cn.accept(cw);
             r.bytes = cw.toByteArray();
         }
         return r;
+    }
+
+    /** Works out stack map frames, asking the game's class loader for the classes they name. */
+    private static final class FrameWriter extends ClassWriter {
+        private final ClassLoader loader;
+
+        FrameWriter(ClassLoader loader) {
+            super(ClassWriter.COMPUTE_FRAMES);
+            this.loader = loader;
+        }
+
+        @Override
+        protected ClassLoader getClassLoader() { return loader; }
+
+        @Override
+        protected String getCommonSuperClass(String a, String b) {
+            try {
+                Class<?> c = Class.forName(a.replace('/', '.'), false, loader), d = Class.forName(b.replace('/', '.'), false, loader);
+                if (c.isAssignableFrom(d)) return a;
+                if (d.isAssignableFrom(c)) return b;
+                if (c.isInterface() || d.isInterface()) return "java/lang/Object";
+                do {
+                    c = c.getSuperclass();
+                } while (c != null && !c.isAssignableFrom(d));
+                return c == null ? "java/lang/Object" : c.getName().replace('.', '/');
+            } catch (Throwable t) {
+                return "java/lang/Object";
+            }
+        }
     }
 
     /** A method that may hold another's moved body: named after it, or made up by a tool (synthetic, or a $ in its name). */
@@ -112,6 +157,12 @@ final class Patcher {
             case HEAD: {
                 AbstractInsnNode first = m.instructions.getFirst();
                 m.instructions.insertBefore(first, call(m, h, first, mappings, table));
+                if (h.id.equals(BAD_HOOK)) {   // test only: a void method returning a value never verifies
+                    InsnList bad = new InsnList();
+                    bad.add(new InsnNode(Opcodes.ACONST_NULL));
+                    bad.add(new InsnNode(Opcodes.ARETURN));
+                    m.instructions.insertBefore(first, bad);
+                }
                 count = 1;
                 break;
             }

@@ -76,25 +76,37 @@ public final class Hooks {
                 }
             }
             if (table != null && !useTable) log.info("hooks in " + e.getKey() + ": using system properties");
-            Patcher.Result[] result = new Patcher.Result[1];
-            Throwable[] failure = new Throwable[1];
-            int code = Native.retransform(cls, bytes -> {
-                try {
-                    result[0] = Patcher.patch(bytes, list, mappings, useTable);
-                    return result[0].bytes;
-                } catch (Throwable t) {
-                    failure[0] = t;
-                    return null;
+            Try t = place(cls, list, useTable, null);
+            if (t.code != 0 && t.code != -1) {
+                // the game's class failed verification with our frames (Badlion): let ASM work them out again
+                log.info("hooks in " + e.getKey() + ": JVMTI " + t.code + ", trying again with frames worked out again");
+                t = place(cls, list, useTable, gameLoader);
+            }
+            Map<Hook, String> problems = new java.util.HashMap<>();
+            if (t.code != 0 && t.code != -1 && list.size() > 1) {
+                // one hook may break the class: try each alone, then place the ones that work together
+                List<Hook> good = new ArrayList<>();
+                for (Hook h : list) {
+                    Try one = place(cls, java.util.Collections.singletonList(h), useTable, gameLoader);
+                    if (one.code == 0 && one.result != null && one.result.problems[0] == null) good.add(h);
+                    else problems.put(h, one.code != 0 ? "not placed (breaks the class: JVMTI " + one.code + ")"
+                            : one.result == null ? "not placed (patching failed)" : one.result.problems[0]);
                 }
-            });
-            if (failure[0] != null) log.error("hooks: patching " + e.getKey() + " failed", failure[0]);
-            if (code != 0 || result[0] == null) {
-                for (Hook h : list) log.warn("hook " + h.id + ": not placed (JVMTI " + code + ")");
+                list = good;
+                t = good.isEmpty() ? t : place(cls, good, useTable, gameLoader);
+                if (good.isEmpty()) {
+                    Native.retransform(cls, null);   // the last single try may have left a hook in
+                }
+            }
+            for (Map.Entry<Hook, String> p : problems.entrySet()) log.warn("hook " + p.getKey().id + ": " + p.getValue());
+            if (list.isEmpty()) continue;
+            if (t.code != 0 || t.result == null) {
+                for (Hook h : list) log.warn("hook " + h.id + ": not placed (JVMTI " + t.code + ")");
                 continue;
             }
-            if (result[0].bytes != null) patched.add(cls);
+            if (t.result.bytes != null) patched.add(cls);
             for (int i = 0; i < list.size(); i++) {
-                String problem = result[0].problems[i];
+                String problem = t.result.problems[i];
                 if (problem == null) {
                     placed++;
                     placedIds.add(list.get(i).id);
@@ -105,6 +117,32 @@ public final class Hooks {
             }
         }
         return placed;
+    }
+
+    /** One retransform of a class with these hooks: the JVMTI code and what the patcher did. */
+    private static final class Try {
+        int code;
+        Patcher.Result result;
+    }
+
+    /** @param frames null to keep the class's frames, else the loader ASM asks while working them out */
+    private Try place(Class<?> cls, List<Hook> list, boolean useTable, ClassLoader frames) {
+        Try t = new Try();
+        Throwable[] failure = new Throwable[1];
+        t.code = Native.retransform(cls, bytes -> {
+            try {
+                t.result = Patcher.patch(bytes, list, mappings, useTable, frames);
+                return t.result.bytes;
+            } catch (Throwable x) {
+                failure[0] = x;
+                return null;
+            }
+        });
+        if (failure[0] != null) {
+            log.error("hooks: patching " + cls.getName() + " failed", failure[0]);
+            t.result = null;
+        }
+        return t;
     }
 
     /** Nothing Prism (or a plugin) throws in a hook may reach the game's code. */

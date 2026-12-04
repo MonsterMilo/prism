@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Memory::{
     VirtualAllocEx, VirtualFreeEx, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE,
 };
 use windows_sys::Win32::System::ProcessStatus::{
-    EnumProcessModulesEx, GetModuleBaseNameW, LIST_MODULES_ALL,
+    EnumProcessModulesEx, EnumProcesses, GetModuleBaseNameW, LIST_MODULES_ALL,
 };
 use windows_sys::Win32::System::Threading::{
     CreateRemoteThread, IsWow64Process, IsWow64Process2, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
@@ -109,6 +109,18 @@ fn not_x64(pid: u32) -> bool {
 /// Java's own launchers: Minecraft clients run in java.exe or javaw.exe. Checked from the program's
 /// path (limited access) before a process's modules are read, so other programs are never opened
 /// for reading, and a Java IDE (which hosts its JVM in its own exe) is never offered.
+/// Whether a program (by its full path, any case) is running.
+pub fn running(exe: &Path) -> bool {
+    let want = exe.to_string_lossy().to_lowercase();
+    let mut pids = vec![0u32; 4096];
+    let mut bytes = 0u32;
+    if unsafe { EnumProcesses(pids.as_mut_ptr(), (pids.len() * 4) as u32, &mut bytes) } == 0 {
+        return false;
+    }
+    pids.truncate(bytes as usize / 4);
+    pids.into_iter().any(|pid| pid != 0 && exe_path(pid).is_some_and(|p| p.to_lowercase() == want))
+}
+
 fn is_java(exe: &str) -> bool {
     let name = exe.rsplit(['\\', '/']).next().unwrap_or(exe).to_ascii_lowercase();
     name == "java.exe" || name == "javaw.exe"

@@ -111,12 +111,15 @@ pub fn install(home: &Path) -> Result<Install, String> {
     if fs::read(&core_path).map(|d| d != core).unwrap_or(true) {
         write_atomic(&core_path, &core)?;
     }
-    // remove older builds (files still in use by a running game just stay until next time)
+    // remove older builds (files still in use by a running game just stay until next time), but
+    // not the one a launcher was started with: it may start another game with it
+    let launched = crate::launch::launch_build(&bin);
     if let Ok(rd) = fs::read_dir(&bin) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             let old = (name.starts_with("prism_agent-") || name.starts_with("prism-core-"))
-                && !name.contains(&build);
+                && !name.contains(&build)
+                && !launched.as_ref().is_some_and(|b| name.contains(b.as_str()));
             if old {
                 let _ = fs::remove_file(e.path());
             }
