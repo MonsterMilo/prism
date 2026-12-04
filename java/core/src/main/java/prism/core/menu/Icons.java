@@ -93,6 +93,18 @@ final class Icons {
         }
     }
 
+    /** Draws an icon once off the client thread, so Java2D's shape drawing is set up before the menu opens. */
+    static void warm() {
+        BufferedImage img = new BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.translate(16, 16);
+        g.scale(2, 2);
+        g.setStroke(LINE);
+        shape("gear", g);
+        g.dispose();
+    }
+
     private static Tex build(String kind, int size, float sc) {
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();

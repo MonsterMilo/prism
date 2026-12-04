@@ -11,6 +11,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.lwjgl.opengl.GL11;
 
@@ -48,6 +49,7 @@ final class Text {
         final float[] advance = new float[LAST + 1];
         final int[] gx = new int[LAST + 1], gy = new int[LAST + 1], gw = new int[LAST + 1], gh = new int[LAST + 1];
         int texW, texH, pad;
+        ByteBuffer pixels;   // until uploaded
     }
 
     private static synchronized void loadFonts() {
@@ -64,18 +66,56 @@ final class Text {
         return new Font(Font.SANS_SERIF, Font.PLAIN, 12);
     }
 
+    private static int px(float sizeGui, float scale) { return Math.max(6, Math.round(sizeGui * scale)); }
+
     private static Atlas atlas(float sizeGui, boolean bold) {
-        int px = Math.max(6, Math.round(sizeGui * Paint.scale));
+        int px = px(sizeGui, Paint.scale);
         int key = px * 2 + (bold ? 1 : 0);
         Atlas a = atlases.get(key);
         if (a == null) {
-            a = build(px, bold);
+            a = ready.remove(key);
+            if (a == null) a = raster(px, bold);
+            upload(a);
             atlases.put(key, a);
         }
         return a;
     }
 
-    private static Atlas build(int px, boolean bold) {
+    /** Atlases drawn ahead by {@link #warm}, waiting for their texture (by key). */
+    private static final Map<Integer, Atlas> ready = new ConcurrentHashMap<>();
+    private static volatile float warmScale = -1;
+    /** The menu's text sizes (GUI units), drawn ahead so its first open doesn't stall. */
+    private static final float[] WARM_SIZES = {Menu.SMALL, Menu.SMALL + 0.6f, Menu.BODY, 9.5f, Menu.TITLE};
+
+    /**
+     * Gets text ready off the client thread: the fonts (slow the first time, more so on Windows),
+     * then the menu's sizes at this scale. Does nothing when the scale hasn't changed.
+     */
+    static void warm(float scale) {
+        if (scale <= 0 || scale == warmScale) return;
+        warmScale = scale;
+        ready.clear();
+        Thread t = new Thread(() -> {
+            try {
+                for (float size : WARM_SIZES) {
+                    for (boolean bold : new boolean[] {false, true}) {
+                        if (warmScale != scale) return;   // the scale changed: a newer warm-up takes over
+                        int px = px(size, scale);
+                        ready.putIfAbsent(px * 2 + (bold ? 1 : 0), raster(px, bold));
+                    }
+                }
+                Icons.warm();
+            } catch (Throwable ignored) {
+                // drawn on first use instead
+            }
+        }, "Prism text");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    /** The glyphs and their pixels (any thread); {@link #upload} makes the texture. */
+    private static Atlas raster(int px, boolean bold) {
         loadFonts();
         Font font = (bold ? semibold : medium).deriveFont((float) px);
         BufferedImage probe = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
@@ -132,6 +172,15 @@ final class Text {
             buf.put((byte) 255).put((byte) 255).put((byte) 255).put((byte) (p >>> 24));
         }
         buf.flip();
+        a.pixels = buf;
+        return a;
+    }
+
+    /** Makes the atlas's texture (client thread). */
+    private static void upload(Atlas a) {
+        ByteBuffer buf = a.pixels;
+        int texW = a.texW, texH = a.texH;
+        a.pixels = null;
         a.texture = GL11.glGenTextures();
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, a.texture);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
@@ -141,17 +190,31 @@ final class Text {
         GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 4);
         GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, texW, texH, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
         GL11.glPopClientAttrib();
-        return a;
     }
 
     /** Inter if it has all the symbols, else the first system font that does. */
     private static Font symbolFont(Font inter, int px) {
-        if (inter.canDisplayUpTo(EXTRA) < 0) return inter;
-        for (String name : new String[] {"Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols2", "Dialog"}) {
-            Font f = new Font(name, Font.PLAIN, px);
-            if (f.canDisplayUpTo(EXTRA) < 0) return f;
+        String family = symbolFamily(inter);
+        return family == null ? inter : new Font(family, Font.PLAIN, px);
+    }
+
+    /** "" until looked up; null means Inter (looking through the system's fonts is slow, so once). */
+    private static volatile String symbolFamily = "";
+
+    private static String symbolFamily(Font inter) {
+        String f = symbolFamily;
+        if (!"".equals(f)) return f;
+        String found = null;
+        if (inter.canDisplayUpTo(EXTRA) >= 0) {
+            for (String name : new String[] {"Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols2", "Dialog"}) {
+                if (new Font(name, Font.PLAIN, 12).canDisplayUpTo(EXTRA) < 0) {
+                    found = name;
+                    break;
+                }
+            }
         }
-        return inter;
+        symbolFamily = found;
+        return found;
     }
 
     private static void hints(Graphics2D g) {
@@ -329,6 +392,8 @@ final class Text {
 
     /** Frees the textures (on the client thread, when Prism unloads). */
     static synchronized void dispose() {
+        warmScale = Float.NaN;   // stops a warm-up still running
+        ready.clear();
         for (Atlas a : atlases.values()) GL11.glDeleteTextures(a.texture);
         atlases.clear();
     }

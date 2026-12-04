@@ -293,6 +293,7 @@ public final class HudService {
 
     /** After the game's HUD, every frame (client thread). */
     public void drawOverlay(int width, int height) {
+        Paint.warmText(width);
         if (width <= 0 || height <= 0 || editorOpen() || hidden()) return;
         List<Element> list = elements();
         if (list.isEmpty()) return;

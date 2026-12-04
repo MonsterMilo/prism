@@ -8,49 +8,54 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  # a merge to main with exactly the files its pull request passed with isn't tested or built again:
+  # its jobs pass on, and the release takes the Windows build from the pull request's run
+  tested:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
-      checks: read
+      actions: read
+    outputs:
+      run: ${{ steps.done.outputs.run }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # a merge to main with exactly the files its pull request passed with isn't tested again
       - name: Already tested on its pull request?
         id: done
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // empty')
+          r=$GITHUB_REPOSITORY
+          head=$(gh api "repos/$r/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // empty')
           if [ -z "$head" ]; then echo "no merged pull request for this commit: testing"; exit 0; fi
-          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha)
-          if [ "$tree" != "$(git rev-parse 'HEAD^{tree}')" ]; then echo "files differ from the pull request's $head: testing"; exit 0; fi
-          ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=test" --jq '[.check_runs[] | select(.conclusion == "success")] | length')
-          if [ "$ok" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "same files passed on $head: not testing again"; fi
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
-        if: steps.done.outputs.skip != 'true'
-        with: { distribution: temurin, java-version: '21' }
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-        if: steps.done.outputs.skip != 'true'
-        with: { gradle-version: '8.14.3' }
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        if: steps.done.outputs.skip != 'true'
-        with: { toolchain: stable, components: clippy }
+          tree=$(gh api "repos/$r/git/commits/$head" --jq .tree.sha)
+          if [ "$tree" != "$(gh api "repos/$r/git/commits/$GITHUB_SHA" --jq .tree.sha)" ]; then echo "files differ from the pull request's $head: testing"; exit 0; fi
+          run=$(gh api "repos/$r/actions/runs?head_sha=$head&event=pull_request" \
+            --jq "[.workflow_runs[] | select(.name == \"$GITHUB_WORKFLOW\" and .conclusion == \"success\" and .head_repository.full_name == \"$r\")][0].id // empty")
+          if [ -z "$run" ]; then echo "no passing run for $head: testing"; exit 0; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "same files passed on $head (run $run): not testing or building again"
+
+  rust:
+    needs: tested
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Versions and release notes agree
         run: tools/version.sh
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: needs.tested.outputs.run == ''
+        with: { toolchain: stable, components: clippy }
       - name: Rust checks
-        if: steps.done.outputs.skip != 'true'
+        if: needs.tested.outputs.run == ''
         run: |
           cargo test --locked --workspace
           cargo clippy --locked --workspace -- -D warnings
-      - name: Game tests
-        if: steps.done.outputs.skip != 'true'
-        run: tests/run.sh
 
-  windows:
-    runs-on: windows-latest
+  test:
+    needs: tested
+    if: needs.tested.outputs.run == ''
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -58,11 +63,39 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with: { gradle-version: '8.14.3' }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: stable }
+      - name: Game tests
+        run: tests/run.sh
+
+  windows:
+    needs: tested
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: The pull request's build
+        if: needs.tested.outputs.run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ needs.tested.outputs.run }}" -R "$env:GITHUB_REPOSITORY" -n prism-windows -D dist
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: needs.tested.outputs.run == ''
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        if: needs.tested.outputs.run == ''
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        if: needs.tested.outputs.run == ''
+        with: { gradle-version: '8.14.3' }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: needs.tested.outputs.run == ''
         with: { toolchain: stable, components: clippy }
       # here rather than cross-compiled on Linux, where installing MinGW for ring's C code took half an hour
       - name: Clippy (Windows)
+        if: needs.tested.outputs.run == ''
         run: cargo clippy --locked --workspace -- -D warnings
       - name: Build
+        if: needs.tested.outputs.run == ''
         shell: pwsh
         run: |
           cd java; gradle -q build; cd ..
@@ -75,13 +108,16 @@ jobs:
           Copy-Item java\api\build\libs\prism-api.jar dist\prism-api.jar
           Copy-Item java\example-plugin\build\libs\example-plugin.jar dist\example-plugin.jar
       - name: Smoke test (inject into a JVM with LoadLibraryW, core starts, unload frees the DLL)
+        if: needs.tested.outputs.run == ''
         shell: pwsh
         env: { PRISM_DEMO_OUT: "${{ github.workspace }}/dist/prism-demo.json" }
         run: tests/windows-smoke.ps1
       - name: Update check against the real GitHub (Windows TLS and certificates), code signature check
+        if: needs.tested.outputs.run == ''
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: cargo test --release --locked -p prism-app -- --ignored live_github live_signer
       - name: API keys encrypted with DPAPI (Windows only)
+        if: needs.tested.outputs.run == ''
         run: cargo test --release --locked -p prism-app -- dpapi source_tests
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -91,8 +127,9 @@ jobs:
   release:
     # a push to main whose version has no GitHub Release yet publishes one (notes from CHANGELOG.md);
     # the app's updater reads the newest release
-    needs: [test, windows]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [rust, test, windows]
+    # the game tests are skipped (not failed) when the pull request already passed them
+    if: always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.rust.result == 'success' && needs.windows.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped')
     runs-on: ubuntu-latest
     # the update signing key is a secret of this environment, which only main can use
     environment: release
