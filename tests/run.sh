@@ -23,7 +23,9 @@ click_on() { local xy=""; sleep 0.3; for _ in $(seq 1 50); do xy=$(hit "$1") && 
   local m; for _ in $(seq 1 10); do sleep 0.15; m=$(hit "$1") || break; [ "$m" = "$xy" ] && break; xy=$m; done   # still scrolling: wait till it stops
   flag click "$xy"; }
 # scrolls the menu body until an id is in view
-seek() { local y; sleep 0.3; for _ in $(seq 1 20); do y=$(hit "$1" | awk '{print $2}' || true); [ -n "$y" ] && [ "$y" -le 185 ] && return 0; flag mouse "200 120"; flag wheel -120; sleep 0.3; done; fail "can't scroll to '$1'"; }
+# the menu scrolls smoothly: once there, wait for the spot to stop moving before anything clicks it
+settle() { local a b; for _ in $(seq 1 30); do a=$(hit "$1" || true); sleep 1.1; b=$(hit "$1" || true); [ -n "$a" ] && [ "$a" = "$b" ] && return 0; done; }
+seek() { local y; sleep 0.3; for _ in $(seq 1 40); do y=$(hit "$1" | awk '{print $2}' || true); [ -n "$y" ] && [ "$y" -le 185 ] && { settle "$1"; return 0; }; flag mouse "200 120"; flag wheel -120; sleep 0.3; done; fail "can't scroll to '$1'"; }
 screen_is() { for _ in $(seq 1 50); do grep "GAME SCREEN" "$W/out.txt" | tail -1 | grep -q "GAME SCREEN $1$" && return 0; sleep 0.1; done; fail "screen should be $1"; }
 TAG='§8\[§bPri§dsm§8\] §r'   # how Prism's lines start (a regex)
 wait_for() { for _ in $(seq 1 100); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 0.1; done; fail "timed out waiting for '$2' in $(basename "$1")"; }
@@ -86,6 +88,8 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/v3/players":
             code, body = 200, json.dumps({"players": {i: [{"tag_type": "sniper", "reason": "queues"}] for i in ids if i == T + "0b1"}})
         elif u.path == "/v3/tags" and self.headers.get("X-API-Key") == "urkey": code, body = 201, '{}'
+        elif u.path == "/api/blacklist/batch" and self.headers.get("X-API-Key") == "aubkey":
+            code, body = 200, json.dumps({"success": True, "data": {i: ({"timestamp": 1, "reason": "botting", "comment": "bot"} if i == T + "0b8" else None) for i in ids}})
         elif u.path == "/v4/sessions/custom" and q.get("key", [""])[0] != "aurkey": code, body = 403, '{"success":false}'
         elif u.path == "/v4/sessions/custom" and abs(json.loads(data).get("from", 0) / 1000 - (time.time() - 30 * 86400)) > 3600:
             code, body = 400, '{"success":false}'   # not the last 30 days
@@ -150,6 +154,13 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/api/tricklist/view-tags" and self.headers.get("API-Key") == "trickkey":
             code, body = 200, json.dumps([{"mc_uuid": T + "0b3", "tag_type": "closet_cheater", "reason": "x", "confirmed": 0}]
                                           if T + "0b3" in q.get("search", [""])[0] else [])
+        elif u.path.startswith("/blacklist/tags/") and self.headers.get("API-Key") == "zumokey":
+            code, body = 200, json.dumps({"tags": [{"type": "sniper", "reason": "queues"}] if u.path.endswith("0b7") else []})
+        elif u.path == "/v1/player/blacklist/tags" and key == "wskey":
+            code, body = 200, json.dumps({"tags": [{"tag": "sniper", "type": "legit", "reason": "x"}] if q.get("player", [""])[0].endswith("0b9") else []})
+        elif u.path.startswith("/api/v1/carkey/cubelify"):
+            code, body = 200, json.dumps({"tags": [{"icon": "mdi-sword", "tooltip": "Blatant Cheater: scaffold", "color": 16733525},
+                                                   {"tooltip": "Verified"}] if q.get("id", [""])[0].endswith("0ba") else [{"tooltip": "Safe"}]})
         elif u.path.startswith("/v1/player/") and key == "xadkey":
             code, body = 200, json.dumps({"tags": [{"type": "caution", "label": "Caution", "verified": True}] if u.path.endswith("0b4") else []})
         else: code, body = 404, "no"
@@ -160,7 +171,7 @@ PY
 API=$!
 trap 's=$?; kill $SITE $API 2>/dev/null || true; (exit $s); cleanup' EXIT
 
-mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,api.bordic.xyz=127.0.0.1:$APIPORT,api.urchin.gg=127.0.0.1:$APIPORT,trickapi.duckdns.org=127.0.0.1:$APIPORT,xadia.club=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Dprism.nicks.blockList=1500 -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,api.bordic.xyz=127.0.0.1:$APIPORT,api.urchin.gg=127.0.0.1:$APIPORT,trickapi.duckdns.org=127.0.0.1:$APIPORT,xadia.club=127.0.0.1:$APIPORT,zed.fusion.ac=127.0.0.1:$APIPORT,crash.rip=127.0.0.1:$APIPORT,api.winstreak.ws=127.0.0.1:$APIPORT,foo.aurevelle.men=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Dprism.nicks.blockList=1500 -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -454,7 +465,7 @@ grep -q 'HUD piece\|HUD editor drawing failed\|can.t open the HUD editor' "$L" &
 say "/prism menu"
 screen_is prism.core.menu.PrismScreen
 click_on "page:prism"
-for _ in 1 2 3 4 5 6; do flag wheel -120; done   # down to the HUD section
+seek "prism/hud.edit"   # down to the HUD section, until the button is on screen in the latest layout
 click_on "prism/hud.edit"
 for _ in $(seq 1 50); do hit "hud/done" > /dev/null && break; sleep 0.1; done; hit "hud/done" > /dev/null || fail "Edit HUD didn't open the editor"
 flag key 1
@@ -850,16 +861,17 @@ echo "ok  nicks: [NICK] and real names in tab and above names, from skins, the D
 
 # built-in Blacklist Tags: real players in a game looked up on each blacklist (Urchin, Aurora, Tricklist, Xadia); icons, red names, alerts, /tag
 grep -q "enabled Blacklist Tags " "$L" || fail "built-in Blacklist Tags not enabled"
-printf '{"keys": {"hypixel": "plain:%s", "denicker": "plain:%s", "aurora": "plain:%s", "urchin": "plain:%s", "tricklist": "plain:%s", "xadia": "plain:%s"}}\n' \
-    "$(printf hypkey | base64)" "$(printf denkey | base64)" "$(printf aurkey | base64)" "$(printf urkey | base64)" "$(printf trickkey | base64)" "$(printf xadkey | base64)" > "$C/prism.sources.json"
+printf '{"keys": {"hypixel": "plain:%s", "denicker": "plain:%s", "aurora": "plain:%s", "urchin": "plain:%s", "tricklist": "plain:%s", "xadia": "plain:%s", "zumo": "plain:%s", "aubrey": "plain:%s", "winstreak": "plain:%s", "caramel": "plain:%s"}}\n' \
+    "$(printf hypkey | base64)" "$(printf denkey | base64)" "$(printf aurkey | base64)" "$(printf urkey | base64)" "$(printf trickkey | base64)" "$(printf xadkey | base64)" \
+    "$(printf zumokey | base64)" "$(printf aubkey | base64)" "$(printf wskey | base64)" "$(printf carkey | base64)" > "$C/prism.sources.json"
 sleep 1
 TB=00000000-0000-4000-8000-000000000
-flag tabadd "$(printf '%s\n' "${TB}0b1 TagGuy -" "${TB}0b2 RiskGuy -" "${TB}0b3 TrickGuy -" "${TB}0b4 XadGuy -" "${TB}0b5 CleanGuy -" "${TB}0b6 DcGuy -")"
+flag tabadd "$(printf '%s\n' "${TB}0b1 TagGuy -" "${TB}0b2 RiskGuy -" "${TB}0b3 TrickGuy -" "${TB}0b4 XadGuy -" "${TB}0b5 CleanGuy -" "${TB}0b6 DcGuy -" "${TB}0b7 ZumoGuy -" "${TB}0b8 AubGuy -" "${TB}0b9 WsGuy -" "${TB}0ba CarGuy -")"
 flag location "mini6F BEDWARS - BEDWARS_EIGHT_ONE Lighthouse"
 wait_for "$L" "location .*mini6F"
 # a row's shade: the GAME RECT at the same height as the name's text
 shade() { local y; y=$(echo "$F" | grep "GAME TEXT $1" | head -1 | sed 's/.*,//'); [ -n "$y" ] && echo "$F" | grep -q "GAME RECT $2 at [0-9]*,$y\$"; }
-for _ in $(seq 1 60); do tabkey; F=$(tabframe); echo "$F" | grep -q "XadGuy§r §7C at" && shade CleanGuy 70ff8a1f && echo "$F" | grep -q "TrickGuy§r §6CC at" && break; sleep 0.3; done
+for _ in $(seq 1 60); do tabkey; F=$(tabframe); echo "$F" | grep -q "XadGuy§r §7C at" && shade CleanGuy 70ff8a1f && echo "$F" | grep -q "TrickGuy§r §6CC at" && echo "$F" | grep -q "CarGuy§r §6BC at" && echo "$F" | grep -q "WsGuy§r §eLS at" && break; sleep 0.3; done
 F=$(tabframe)
 echo "$F" | grep -q "GAME TEXT TagGuy§r §cS at" || fail "Urchin's Sniper tag didn't show (S): $F"
 shade TagGuy 90b34700 || fail "a Sniper's row isn't dark orange: $F"
@@ -867,11 +879,16 @@ echo "$F" | grep -q "GAME TEXT RiskGuy§r §eR at" || fail "Aurora's tag didn't 
 shade RiskGuy 70ff8a1f || fail "Aurora's tag + stats didn't make an orange row: $F"
 echo "$F" | grep -q "GAME TEXT TrickGuy§r §6CC at" || fail "Tricklist's tag didn't show: $F"
 echo "$F" | grep -q "GAME TEXT XadGuy§r §7C at" || fail "Xadia's tag didn't show: $F"
+echo "$F" | grep -q "GAME TEXT ZumoGuy§r §cS at" || fail "Zumo's tag didn't show: $F"
+echo "$F" | grep -q "GAME TEXT AubGuy§r §6BT at" || fail "Aubrey's tag didn't show: $F"
+echo "$F" | grep -q "GAME TEXT WsGuy§r §eLS at" || fail "Winstreak's tag didn't show (legit + sniper): $F"
+echo "$F" | grep -q "GAME TEXT CarGuy§r §6BC at" || fail "Caramel's tag didn't show (or Verified did): $F"
+grep -q "zumokey\|aubkey\|wskey\|carkey" "$L" && fail "a blacklist key reached the log"
 echo "$F" | grep -q "GAME TEXT CleanGuy at" || fail "an untagged player got icons, or their name changed: $F"
 shade CleanGuy 70ff8a1f || fail "disconnects didn't make an orange row: $F"
 echo "$F" | grep -q "GAME TEXT §.TagGuy" && fail "a name was recoloured: $F"
 wait_for "$O" "${TAG}§.TagGuy §7is §cSniper §8(Urchin).*HOVER{§.TagGuy|.*|§cSniper §8(Urchin)|§7Queues"
-wait_for "$L" "card shown: TagGuy \[Tagged is"
+wait_card "TagGuy \[Tagged is"
 wait_for "$O" "SERVER GOT C01PacketChatMessage /pc TagGuy is tagged: Sniper (Urchin)$"
 tr -d ' \n' < "$W/api-posts" | grep -q "/v3/players{[^}]*0000000000a" && fail "a nick was looked up"
 # a nick Nicks named (SkinNick is RealGuy): the real player's tags are asked for and their stats show on the nick's row
@@ -913,7 +930,20 @@ wait_for "$O" "SkinNick isn't in your game (nicks can't be tagged)"
 grep -q '"key": "sources.source-urchin"' "$C/tags.schema.json" || fail "no Urchin key box in Blacklist Tags"
 grep -q '"source": "aurora"' "$C/nicks.schema.json" || fail "no Aurora key box in Nicks"
 grep -q "urkey\|trickkey\|xadkey" "$L" && fail "a key reached the log"
-echo "ok  blacklist tags: Urchin, Aurora, Tricklist, Xadia icons, orange rows from tags and stats, alerts, disconnects at game start, checked only, /tag, key boxes"
+# a new server: tagged players' tags are saved (2 hours), untagged players are asked again in the next game
+flag tabremove "$(printf '%s\n' "${TB}0b7" "${TB}0b8" "${TB}0b9" "${TB}0ba")"   # fewer tag cards for the sections after
+sleep 1.5   # TagGuy, asked again after /tag, answered
+: > "$W/api-posts"
+flag location "mini6G BEDWARS - BEDWARS_EIGHT_ONE Lighthouse"
+wait_for "$L" "location .*mini6G"
+TCJ=""; for _ in $(seq 1 30); do TCJ=$(find "$W/home" -name tags-cache.json 2>/dev/null | head -1); [ -n "$TCJ" ] && break; sleep 0.2; done
+[ -n "$TCJ" ] || fail "tags weren't saved at a new server"
+grep -q "00000000-0000-4000-8000-0000000000b1" "$TCJ" || fail "a tagged player's tags weren't saved: $(cat "$TCJ")"
+grep -q "0000000000b5" "$TCJ" && fail "an untagged player was saved"
+for _ in $(seq 1 30); do tr -d ' \n' < "$W/api-posts" | grep -q "/v3/players{[^}]*0000000000b5" && break; sleep 0.3; done
+tr -d ' \n' < "$W/api-posts" | grep -q "/v3/players{[^}]*0000000000b5" || fail "an untagged player wasn't asked again in the next game: $(cat "$W/api-posts")"
+tr -d ' \n' < "$W/api-posts" | grep -q "/v3/players{[^}]*0000000000b1" && fail "a tagged player was asked again within 2 hours"
+echo "ok  blacklist tags: Urchin, Aurora, Tricklist, Xadia, Zumo, Aubrey, Winstreak, Caramel icons, orange rows from tags and stats, alerts, disconnects at game start, checked only, /tag, key boxes, tags kept for tagged players only"
 
 # built-in Pregame: parties joining a Bed Wars pregame (join lines close together), leaves, Auto Dodge with retries
 grep -q "enabled Pregame " "$L" || fail "built-in Pregame not enabled"
@@ -1188,4 +1218,27 @@ for _ in $(seq 1 50); do grep -q "hooks placed: 33" "$W/home/logs/prism.log" && 
 grep -q "hooks placed: 33" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
 wait_for "$W/home/logs/prism.log" "enabled, connected=true server=embedded"   # attached to the open connection
 echo "ok  injected again, hooks placed again"
+
+# started with the game (-agentpath, as the app's Start buttons do through JAVA_TOOL_OPTIONS): the core
+# starts once Java is up, Minecraft's classes are kept as loaded, and hooks a class rejects are tried again
+kill $GAME 2>/dev/null; wait $GAME 2>/dev/null || true
+java -Dprism.test.dropFrames=net/minecraft/client/gui/GuiNewChat -Dprism.test.badHook=chat-draw \
+    -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 \
+    "-agentpath:$ROOT/target/debug/libprism_agent.so=$W/home|$W/home/bin/prism-core.jar" \
+    -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+GAME=$!
+wait_for "$W/home/logs/agent.log" "loaded with the game (pid $GAME)"
+grep -q "keeping original game classes" "$W/home/logs/agent.log" || fail "game classes not kept at launch"
+for _ in $(seq 1 100); do grep -q "Loaded §fExample" "$W/out.txt" && break; sleep 0.1; done
+grep -q "Loaded §fExample" "$W/out.txt" || fail "the core didn't start when launched with the game"
+for _ in $(seq 1 50); do grep -q "hooks placed: " "$W/home/logs/prism.log" && break; sleep 0.1; done
+grep -q "hooks in net/minecraft/client/gui/GuiNewChat: JVMTI [0-9]*, trying again with frames worked out again" "$W/home/logs/prism.log" \
+    || fail "a class that failed verification wasn't tried again: $(grep -i 'hook' "$W/home/logs/prism.log" | tail -20)"
+grep -q "hook chat-draw: not placed (breaks the class: JVMTI " "$W/home/logs/prism.log" || fail "the hook that breaks its class wasn't singled out"
+grep -q "hook chat-line: ok" "$W/home/logs/prism.log" || fail "the other hooks in that class weren't placed"
+grep -q "hooks placed: 32" "$W/home/logs/prism.log" || fail "not 32 of 33 hooks placed: $(grep 'hooks placed' "$W/home/logs/prism.log")"
+touch "$W/home/bin/unload-$GAME"
+wait_for "$W/home/bin/status-$GAME" "stayed loaded"
+kill -0 $GAME || fail "game died after unloading a launched Prism"
+echo "ok  started with the game: core at start, classes kept, frames worked out again, a breaking hook left out, stays loaded after unload"
 echo "ALL PASSED"

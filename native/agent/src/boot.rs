@@ -565,7 +565,10 @@ fn finish(vm: *mut JavaVM, ti: Option<Jvmti>, game: Option<Game>, core: Option<C
         t.dispose();
     }
     jvm::detach(vm);
-    if IN_FLIGHT.load(Ordering::SeqCst) > 0 {
+    if crate::launch::LAUNCHED.load(Ordering::SeqCst) {
+        // started with the game: the JVM holds the agent, so it can't load again until a restart
+        status(paths, "stayed loaded");
+    } else if IN_FLIGHT.load(Ordering::SeqCst) > 0 {
         // freeing the DLL now could crash the game; leaving it loaded costs a little memory
         log("a thread is still inside Prism; the agent stays loaded");
         SAFE_TO_FREE.store(false, Ordering::SeqCst);

@@ -10,7 +10,8 @@ public interface Source {
 
     /**
      * Where the key goes: a request header (e.g. {@code "API-Key"}) or, starting with {@code ?},
-     * a query parameter (e.g. {@code "?key"}). Without this the source needs no key. Returns this.
+     * a query parameter (e.g. {@code "?key"}), or {@code "{key}"} for a key inside the path: each
+     * {@code {key}} in a request's path is replaced by it. Without this the source needs no key. Returns this.
      */
     Source key(String where);
 

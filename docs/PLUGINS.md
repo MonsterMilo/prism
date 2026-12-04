@@ -258,14 +258,15 @@ cheat.alert().player("Kalamari_42").text("Scaffold (3 flags)")
 
 For web APIs that need the player's own key. The player pastes each key once on Prism's
 Sources and keys page; plugins aren't handed it, Prism adds it to requests for the source's host.
-Prism's own sources (Mojang, Urchin, Aurora, Tricklist, Xadia, Denicker) can only be declared with
+Prism's own sources (Mojang, Urchin, Aurora, Tricklist, Xadia, Zumo, Aubrey, Winstreak, Caramel,
+Denicker) can only be declared with
 their real hosts, and another plugin's source with the same id must use the same host or a part of
 the same site (`api.example.com` and `example.com`, never two names on a shared domain like
 `duckdns.org`).
 
 ```java
 Source urchin = ctx.sources().source("urchin", "Urchin", "Blacklist tags", "urchin.ws")
-        .key("?key")                  // a query parameter; or a header name like "API-Key"
+        .key("?key")                  // a query parameter; a header name like "API-Key"; or "{key}" for /api/{key}/... paths
         .test("/player/Technoblade"); // answers 200 when the key works (the page's Test button)
 urchin.get("/player/" + name).thenAccept(r -> {
     if (r.ok()) parse(r.body());

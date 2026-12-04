@@ -14,15 +14,20 @@ use windows_sys::Win32::System::Memory::{
     VirtualAllocEx, VirtualFreeEx, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE,
 };
 use windows_sys::Win32::System::ProcessStatus::{
-    EnumProcessModulesEx, GetModuleBaseNameW, LIST_MODULES_ALL,
+    EnumProcessModulesEx, EnumProcesses, GetModuleBaseNameW, LIST_MODULES_ALL,
 };
 use windows_sys::Win32::System::Threading::{
     CreateRemoteThread, IsWow64Process, IsWow64Process2, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
     PROCESS_CREATE_THREAD, PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    EnumWindows, GetClassLongPtrW, GetIconInfo, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+    IsWindowVisible, SendMessageTimeoutW, GCLP_HICON, HICON, ICONINFO, ICON_BIG, SMTO_ABORTIFHUNG, WM_GETICON,
 };
 
 struct Handle(HANDLE);
@@ -80,6 +85,93 @@ unsafe extern "system" fn collect_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
     TRUE
 }
 
+unsafe extern "system" fn find_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let (pid, out) = &mut *(lparam as *mut (u32, HWND));
+    let mut owner = 0u32;
+    GetWindowThreadProcessId(hwnd, &mut owner);
+    if owner == *pid && IsWindowVisible(hwnd) != 0 && GetWindowTextLengthW(hwnd) > 0 {
+        *out = hwnd;
+        return 0;
+    }
+    TRUE
+}
+
+/// A game window's icon (its client's logo: Lunar's, Badlion's, Minecraft's grass block) as RGBA.
+pub fn window_icon(pid: u32) -> Option<(usize, usize, Vec<u8>)> {
+    let mut found: (u32, HWND) = (pid, null_mut());
+    unsafe { EnumWindows(Some(find_window), &mut found as *mut _ as LPARAM) };
+    let hwnd = found.1;
+    if hwnd.is_null() {
+        return None;
+    }
+    let mut icon: usize = 0;
+    // a game that hangs mustn't hang the app: give up after 200 ms
+    let ok = unsafe { SendMessageTimeoutW(hwnd, WM_GETICON, ICON_BIG as usize, 0, SMTO_ABORTIFHUNG, 200, &mut icon) };
+    if ok == 0 || icon == 0 {
+        icon = unsafe { GetClassLongPtrW(hwnd, GCLP_HICON) };
+    }
+    if icon == 0 {
+        return None;
+    }
+    unsafe { icon_pixels(icon as HICON) }
+}
+
+unsafe fn icon_pixels(icon: HICON) -> Option<(usize, usize, Vec<u8>)> {
+    let mut info: ICONINFO = std::mem::zeroed();
+    if GetIconInfo(icon, &mut info) == 0 {
+        return None;
+    }
+    let free = |info: &ICONINFO| {
+        if !info.hbmColor.is_null() {
+            DeleteObject(info.hbmColor);
+        }
+        if !info.hbmMask.is_null() {
+            DeleteObject(info.hbmMask);
+        }
+    };
+    if info.hbmColor.is_null() {
+        free(&info);
+        return None;   // a black and white icon: not worth showing
+    }
+    let mut bm: BITMAP = std::mem::zeroed();
+    if GetObjectW(info.hbmColor, std::mem::size_of::<BITMAP>() as i32, &mut bm as *mut _ as *mut c_void) == 0
+        || bm.bmWidth <= 0
+        || bm.bmHeight <= 0
+        || bm.bmWidth > 512
+        || bm.bmHeight > 512
+    {
+        free(&info);
+        return None;
+    }
+    let (w, h) = (bm.bmWidth as usize, bm.bmHeight as usize);
+    let mut bi: BITMAPINFO = std::mem::zeroed();
+    bi.bmiHeader = BITMAPINFOHEADER {
+        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: w as i32,
+        biHeight: -(h as i32),   // top-down rows
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB,
+        ..std::mem::zeroed()
+    };
+    let mut px = vec![0u8; w * h * 4];
+    let dc = CreateCompatibleDC(null_mut());
+    let rows = GetDIBits(dc, info.hbmColor, 0, h as u32, px.as_mut_ptr() as *mut c_void, &mut bi, DIB_RGB_COLORS);
+    DeleteDC(dc);
+    free(&info);
+    if rows == 0 {
+        return None;
+    }
+    let has_alpha = px.chunks(4).any(|p| p[3] != 0);
+    for p in px.chunks_mut(4) {
+        p.swap(0, 2);   // BGRA -> RGBA
+        if !has_alpha {
+            p[3] = 255;
+        }
+    }
+    Some((w, h, px))
+}
+
 /// The full path of a process's program.
 fn exe_path(pid: u32) -> Option<String> {
     let p = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
@@ -109,6 +201,18 @@ fn not_x64(pid: u32) -> bool {
 /// Java's own launchers: Minecraft clients run in java.exe or javaw.exe. Checked from the program's
 /// path (limited access) before a process's modules are read, so other programs are never opened
 /// for reading, and a Java IDE (which hosts its JVM in its own exe) is never offered.
+/// Whether a program (by its full path, any case) is running.
+pub fn running(exe: &Path) -> bool {
+    let want = exe.to_string_lossy().to_lowercase();
+    let mut pids = vec![0u32; 4096];
+    let mut bytes = 0u32;
+    if unsafe { EnumProcesses(pids.as_mut_ptr(), (pids.len() * 4) as u32, &mut bytes) } == 0 {
+        return false;
+    }
+    pids.truncate(bytes as usize / 4);
+    pids.into_iter().any(|pid| pid != 0 && exe_path(pid).is_some_and(|p| p.to_lowercase() == want))
+}
+
 fn is_java(exe: &str) -> bool {
     let name = exe.rsplit(['\\', '/']).next().unwrap_or(exe).to_ascii_lowercase();
     name == "java.exe" || name == "javaw.exe"

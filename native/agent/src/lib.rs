@@ -11,9 +11,12 @@
 //!
 //! On other systems the same code can be loaded as a JVMTI agent (Agent_OnAttach), which the
 //! tests use: options = "<prism folder>|<core jar>".
+//!
+//! It can also start with the game (Agent_OnLoad, from -agentpath or JAVA_TOOL_OPTIONS): see launch.rs.
 
 mod boot;
 mod jvm;
+mod launch;
 mod log;
 #[path = "../../shared/secret.rs"]
 mod secret;
@@ -82,13 +85,21 @@ mod win {
     }
 
     unsafe extern "system" fn agent_thread(_: *mut c_void) -> u32 {
+        // loaded with the game: Agent_OnLoad runs right after this DLL loads, and starts the core
+        // itself once Java is up. The JVM holds the DLL, so it's never freed here.
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        if launch::LAUNCHED.load(std::sync::atomic::Ordering::SeqCst) {
+            return 0;
+        }
         // a panic must not take the game down, and the DLL must still be freed after one
         if std::panic::catch_unwind(agent_main).is_err() {
             log::log("agent thread panicked");
         }
         // give any thread that was just inside our code a moment to leave, then unload the DLL
         std::thread::sleep(std::time::Duration::from_millis(300));
-        if boot::SAFE_TO_FREE.load(std::sync::atomic::Ordering::SeqCst) {
+        if boot::SAFE_TO_FREE.load(std::sync::atomic::Ordering::SeqCst)
+            && !launch::LAUNCHED.load(std::sync::atomic::Ordering::SeqCst)
+        {
             FreeLibraryAndExitThread(SELF, 0);
         }
         0
@@ -129,6 +140,13 @@ mod win {
         }
     }
 
+    /// Loaded with the game (-agentpath:...\\prism_agent-<build>.dll).
+    #[no_mangle]
+    #[allow(non_snake_case)]
+    pub extern "system" fn Agent_OnLoad(vm: *mut JavaVM, _options: *const std::ffi::c_char, _reserved: *mut c_void) -> jint {
+        std::panic::catch_unwind(|| launch::on_load(vm, paths_from_dll(&own_path()))).unwrap_or(0)
+    }
+
     #[no_mangle]
     #[allow(non_snake_case)]
     pub extern "system" fn DllMain(module: HMODULE, reason: u32, _: *mut c_void) -> BOOL {
@@ -146,17 +164,9 @@ mod win {
     }
 }
 
-/// JVMTI entry for loading the agent with the attach API (used by the tests on Linux).
+/// The "<prism folder>|<core jar>" options of the JVMTI entries on other systems.
 #[cfg(not(windows))]
-#[no_mangle]
-#[allow(non_snake_case)]
-// called by the JVM, which passes a valid C string or null
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "system" fn Agent_OnAttach(
-    vm: *mut jni_sys::JavaVM,
-    options: *const std::ffi::c_char,
-    _reserved: *mut std::ffi::c_void,
-) -> jni_sys::jint {
+fn paths_from_options(options: *const std::ffi::c_char) -> boot::Paths {
     let opts = if options.is_null() {
         String::new()
     } else {
@@ -170,6 +180,34 @@ pub extern "system" fn Agent_OnAttach(
         .next()
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join("bin").join("prism-core.jar"));
+    boot::Paths { home, core_jar }
+}
+
+/// JVMTI entry for starting with the game (-agentpath:libprism_agent.so=<folder>|<jar>; the tests).
+#[cfg(not(windows))]
+#[no_mangle]
+#[allow(non_snake_case)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "system" fn Agent_OnLoad(
+    vm: *mut jni_sys::JavaVM,
+    options: *const std::ffi::c_char,
+    _reserved: *mut std::ffi::c_void,
+) -> jni_sys::jint {
+    std::panic::catch_unwind(|| launch::on_load(vm, paths_from_options(options))).unwrap_or(0)
+}
+
+/// JVMTI entry for loading the agent with the attach API (used by the tests on Linux).
+#[cfg(not(windows))]
+#[no_mangle]
+#[allow(non_snake_case)]
+// called by the JVM, which passes a valid C string or null
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "system" fn Agent_OnAttach(
+    vm: *mut jni_sys::JavaVM,
+    options: *const std::ffi::c_char,
+    _reserved: *mut std::ffi::c_void,
+) -> jni_sys::jint {
+    let boot::Paths { home, core_jar } = paths_from_options(options);
     log::open(&home.join("logs"));
     log::log("Prism agent loaded (attach)");
     let vm_addr = vm as usize;

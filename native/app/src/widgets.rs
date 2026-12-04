@@ -716,6 +716,33 @@ pub fn status(ui: &mut Ui, text: &str, color: Color32) {
     });
 }
 
+/// A status dot and word, then more about it in small grey text.
+pub fn status_detail(ui: &mut Ui, text: &str, color: Color32, detail: &str) {
+    let t = t(ui);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let (r, _) = ui.allocate_exact_size(vec2(8.0, 16.0), Sense::hover());
+        ui.painter().circle_filled(r.center(), 3.5, color);
+        let mut job = egui::text::LayoutJob::default();
+        let fmt = |size: f32, color: Color32| egui::TextFormat { font_id: egui::FontId::proportional(size), color, ..Default::default() };
+        job.append(text, 0.0, fmt(12.5, if color == t.faint { t.muted } else { color }));
+        if !detail.is_empty() {
+            job.append(&format!("  ·  {detail}"), 0.0, fmt(11.5, t.faint));
+        }
+        ui.add(egui::Label::new(job).truncate());
+    });
+}
+
+/// A rounded tile with a picture (a texture) in it.
+pub fn image_tile(ui: &mut Ui, texture: &egui::TextureHandle, color: Color32, size: f32) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, size * 0.28, color.gamma_multiply(0.14));
+    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    p.image(texture.id(), rect.shrink(size * 0.18), uv, Color32::WHITE);
+    resp
+}
+
 /// A rounded tile with an icon, tinted with `color`.
 pub fn icon_tile(ui: &mut Ui, icon: Icon, color: Color32, size: f32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
