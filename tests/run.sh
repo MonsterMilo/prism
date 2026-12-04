@@ -131,6 +131,8 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path in ("/users/profiles/minecraft/RealGuy", "/users/profiles/minecraft/NumGuy"):
             n = u.path.rsplit("/", 1)[1]
             code, body = 200, '{"id":"0000000000004000800000000000%04x","name":"%s"}' % (len(n), n)
+        elif u.path == "/users/profiles/minecraft/Watcher" and __import__("os").path.exists(sys.argv[2] + "/replay"):   # RealGuy, in a replay
+            code, body = 200, '{"id":"00000000000040008000000000000007","name":"Watcher"}'
         elif u.path.startswith("/users/profiles/minecraft/"): code, body = 204, ""
         elif u.path == "/add" and key == "denkey":
             with open(sys.argv[2] + "/api-posts", "a") as f: f.write(self.path + "\n")
@@ -289,6 +291,8 @@ tabframe | grep -q "GAME TAB vanilla" || fail "the game didn't draw its own tab 
 wait_for "$O" "${TAG}§7§e⚠ §7Add your Hypixel key"
 printf '{"off": []}\n' > "$W/home/config/prism.sources.json"
 wait_for "$O" "Stats from Aurora.*out of date"
+printf '{"off": ["aurora"]}\n' > "$W/home/config/prism.sources.json"   # Aurora off again, so Stats' columns can't come and go during this test
+for _ in $(seq 1 50); do python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if any(x["id"]=="aurora" and not x["enabled"] for x in s.get("sources", s) if isinstance(x, dict)) else 1)' "$W/home/config/prism.sources.state.json" 2>/dev/null && break; sleep 0.1; done; sleep 0.5
 say "/tabcol"
 wait_for "$L" "tab column set"
 tabkey
@@ -303,8 +307,21 @@ say "/tabcol off"
 wait_for "$L" "tab column removed"
 tabkey
 tabframe | grep -q "GAME TAB vanilla" || fail "the game's tab list didn't come back"
+# with no columns (a lobby), Prism still draws the tab to take Hypixel's ads out of the header and footer (Visuals, on by default)
+flag tabheader "$(printf '\n§bYou are playing on §e§lMC.HYPIXEL.NET\n')"
+flag tabfooter "$(printf '§eLobby line\n\n§aRanks, Boosters & MORE! §c§lSTORE.HYPIXEL.NET')"
+tabkey
+F=$(tabframe)
+echo "$F" | grep -q "GAME TAB vanilla" && fail "the game drew its own tab list with Hypixel's ads in it"
+echo "$F" | grep -q "HYPIXEL.NET" && fail "an ad line still shows: $F"
+echo "$F" | grep -q "GAME TEXT §eLobby line at" || fail "the rest of the footer went too: $F"
+flag tabheader "Fake Server"
+flag tabfooter ""
+tabkey
+tabframe | grep -q "GAME TAB vanilla" || fail "the game's tab list didn't come back without ads"
+printf '{"off": []}\n' > "$W/home/config/prism.sources.json"
 grep -q "tab list.*fail\|TabRenderer" "$L" && fail "tab renderer errors in the log"
-echo "ok  tab list: game's own until a column has cells, plugin column, heading, sort within a team, back to the game's"
+echo "ok  tab list: game's own until a column has cells, plugin column, heading, sort within a team, back to the game's, ads hidden without columns"
 
 # settings
 C="$W/home/config"
@@ -346,8 +363,8 @@ echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons,
 say "/prism set helpers timers.events true" "/prism set helpers strip.upgrades true" "/prism set helpers strip.team true" \
     "/prism set helpers shop.middle true" "/prism set lobby parties.leaves true" "/prism set stats pregame.talk true" \
     "/prism set visuals cleaner.short true" "/prism set visuals chat.heads true" "/prism set visuals game.hotbar true" \
-    "/prism set visuals game.hitboxes true" "/prism set nicks general.blocks true" "/prism set nicks general.tags true" \
-    "/prism set tags general.above true" "/prism set tags general.dcstart true"
+    "/prism set nicks general.blocks true" "/prism set nicks general.tags true" \
+    "/prism set tags general.above true" "/prism set tags general.dcstart true" "/prism set tags alerts.tagged-party true"
 wait_for "$O" "${TAG}§7Disconnects at game start §8» "
 
 # in-game menu
@@ -512,6 +529,14 @@ echo "$F" | grep -q "GAME TEXT §a3.00 at" || fail "no FKDR cell"
 echo "$F" | grep -q "GAME TEXT §72.00 at\|GAME TEXT §[0-9a-f]2.00 at" || fail "no WLR cell"
 grep -q "hypkey" "$L" && fail "the Hypixel key reached the log"
 echo "ok  built-in Stats: looks up players in tab with your Hypixel key, stars, FKDR and WLR columns"
+# loaded in a lobby (the Mod API hasn't said where you are): its sidebar says BED WARS too, but no stats there
+flag sidebar "§fTokens: §a5,000"
+for _ in $(seq 1 30); do tabkey; tabframe | grep -q "GAME TEXT §7Lvl at" || break; sleep 0.2; done
+tabframe | grep -q "GAME TEXT §7Lvl at" && fail "stats in a lobby's tab list: $(tabframe)"
+flag sidebarremove "§fTokens: §a5,000"
+for _ in $(seq 1 30); do tabkey; tabframe | grep -q "GAME TEXT §7Lvl at" && break; sleep 0.2; done
+tabframe | grep -q "GAME TEXT §7Lvl at" || fail "stats didn't come back once the sidebar was a game's again"
+echo "ok  no stats in a lobby before the Mod API says where you are"
 
 # name tags: the Stats line just above a player's name; nobody without stats gets one
 flag labels 1
@@ -743,6 +768,23 @@ flag location "lobby7 BEDWARS lobby7 LOBBY -"
 wait_for "$L" "location .*lobby7"
 echo "ok  monthly columns: Aurora in batches, Urchin one by one, this month or 30 days, a hint with no key, keys kept out of the log"
 
+# replays: no stats in tab unless In replays is on; then the replay's players are found by name (not version 4 UUIDs there)
+touch "$W/replay"
+flag location "replay1 REPLAY - - -"
+wait_for "$L" "location .*replay1"
+for _ in $(seq 1 30); do tabkey; tabframe | grep -q "GAME TEXT §7Lvl at" || break; sleep 0.2; done
+tabframe | grep -q "GAME TEXT §7Lvl at" && fail "stats in a replay with In replays off: $(tabframe)"
+say "/prism set stats tab.replays true"
+for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §f777 at" && break; sleep 0.2; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §7Lvl at" || fail "no Stats columns in a replay with In replays on: $F"
+echo "$F" | grep -q "GAME TEXT §f777 at" || fail "a replay player wasn't found by name: $F"
+say "/prism set stats tab.replays false"
+rm -f "$W/replay"
+flag location "lobby8 BEDWARS lobby8 LOBBY -"
+wait_for "$L" "location .*lobby8"
+echo "ok  replays: stats in tab only with In replays on, players found by name"
+
 # built-in Nicks: nicks (version 1 UUIDs) labelled in tab and above names; named by skin, the Denicker API and numbers (Aurora)
 grep -q "enabled Nicks " "$L" || fail "built-in Nicks not enabled"
 printf '{"keys": {"hypixel": "plain:%s", "denicker": "plain:%s", "aurora": "plain:%s"}}\n' "$(printf hypkey | base64)" "$(printf denkey | base64)" "$(printf aurkey | base64)" > "$C/prism.sources.json"
@@ -827,8 +869,9 @@ echo "$F" | grep -q "GAME TEXT XadGuy§r §7C at" || fail "Xadia's tag didn't sh
 echo "$F" | grep -q "GAME TEXT CleanGuy at" || fail "an untagged player got icons, or their name changed: $F"
 shade CleanGuy 70ff8a1f || fail "disconnects didn't make an orange row: $F"
 echo "$F" | grep -q "GAME TEXT §.TagGuy" && fail "a name was recoloured: $F"
-wait_for "$O" "${TAG}§.TagGuy §7is §cSniper §8(Urchin)"
+wait_for "$O" "${TAG}§.TagGuy §7is §cSniper §8(Urchin).*HOVER{§.TagGuy|.*|§cSniper §8(Urchin)|§7Queues"
 wait_for "$L" "card shown: TagGuy \[Tagged is"
+wait_for "$O" "SERVER GOT C01PacketChatMessage /pc TagGuy is tagged: Sniper (Urchin)$"
 tr -d ' \n' < "$W/api-posts" | grep -q "/v3/players{[^}]*0000000000a" && fail "a nick was looked up"
 # a nick Nicks named (SkinNick is RealGuy): the real player's tags are asked for and their stats show on the nick's row
 tr -d ' \n' < "$W/api-posts" | grep -q "/v3/players{[^}]*00000000000040008000000000000007" || fail "a named nick's real account wasn't looked up for tags"

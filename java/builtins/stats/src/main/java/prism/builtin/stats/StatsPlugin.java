@@ -38,7 +38,7 @@ public final class StatsPlugin implements Plugin {
 
     private PluginContext ctx;
     private Source hypixel, aurora;
-    private Setting<Boolean> show, colours, tags, talk;
+    private Setting<Boolean> show, colours, tags, talk, replays;
     private Setting<String> mode, sort;
     private Setting<List<String>> picks, tagPicks, duelPicks, duelTagPicks, skyPicks, skyTagPicks;
     private static final List<Columns.Col> BEDWARS = Columns.bedwars(), DUELS = Columns.duels(), SKYWARS = Columns.skywars();
@@ -94,6 +94,7 @@ public final class StatsPlugin implements Plugin {
         picks = tab.columns("columns", "Bed Wars columns", COLUMNS, labels(Stat.STARS, Stat.FKDR, Stat.WLR, Stat.FINALS, Stat.WINS),
                 Columns.options(BEDWARS)).describe("Drag to reorder").needs(show);
         sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, Stat.labels()).describe("Stronger players first in each team").needs(show);
+        replays = tab.toggle("replays", "In replays", false).describe("Stats for the players in a Hypixel replay").needs(show);
         aurora = ctx.sources().source("aurora", "Aurora", "Monthly stats, and stats without a Hypixel key", "api.bordic.xyz").key("?key")
                 .optionalKey();   // its saved Hypixel profiles need no key
         Source urchin = ctx.sources().source("urchin", "Urchin", "Monthly stats", "api.urchin.gg").key("X-API-Key");
@@ -130,6 +131,7 @@ public final class StatsPlugin implements Plugin {
         colours.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         mode.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         show.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
+        replays.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         tags.onChange(v -> tagLine.clear());
         sort.onChange(v -> applySort());
         ctx.events().on(NickNamedEvent.class, e -> named.put(e.nick(), e.account()));
@@ -197,7 +199,8 @@ public final class StatsPlugin implements Plugin {
             rebuild();
             return;
         }
-        boolean tab = show.get() && !columns.isEmpty(), above = tags.get();
+        boolean replay = replay();
+        boolean tab = show.get() && !columns.isEmpty(), above = tags.get() && !replay;
         boolean on = now != null && (tab || above);
         Source from = statsFrom();
         if (from != lookedFrom) {   // a key added or Aurora turned on/off: what was looked up came from elsewhere
@@ -228,6 +231,8 @@ public final class StatsPlugin implements Plugin {
             if (id == null) continue;
             // Hypixel's NPCs and nicks aren't real accounts; a nick Nicks named shows its player's stats
             UUID account = id.version() == 4 ? id : named.get(id);
+            // a replay's players aren't their real accounts: found by name (Hypixel's NPCs have random ones)
+            if (account == null && replay && !NPC_NAME.matcher(e.name()).matches()) account = accounts.peek(e.name());
             if (account == null) continue;
             Looked l = lookUp(account, time);
             boolean known = l != null && l.player != null;
@@ -359,6 +364,7 @@ public final class StatsPlugin implements Plugin {
 
     private String prefix() {
         if (!MODES[0].equals(mode.get())) return "";
+        if (replay()) return "bedwars".equals(game) ? Bedwars.prefix(replayMode()) : "";
         Location loc = ctx.hypixel().location();
         if (loc == null) return "";
         return loc.is("DUELS") ? Duels.prefix(loc.mode()) : loc.is("SKYWARS") ? Sky.suffix(loc.mode()) : Bedwars.prefix(loc.mode());
@@ -443,11 +449,56 @@ public final class StatsPlugin implements Plugin {
 
     /** The game you're playing ("bedwars", "duels" or "skywars"; not a lobby), from Hypixel's Mod API or else the scoreboard. */
     String game() {
+        if (replay()) return replays.get() ? replayGame() : null;
         Location loc = ctx.hypixel().location();
         if (loc != null) return !loc.inGame() ? null : loc.is("BEDWARS") ? "bedwars" : loc.is("DUELS") ? "duels"
                 : loc.is("SKYWARS") ? "skywars" : null;
         Sidebar side = ctx.game().sidebar();
+        if (side != null && side.lobby()) return null;
         String title = side == null ? "" : side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT);
         return title.contains("BED WARS") ? "bedwars" : title.contains("DUELS") ? "duels" : title.contains("SKYWARS") ? "skywars" : null;
     }
+
+    /** Hypixel's NPCs: a random name of ten lower-case letters and digits. */
+    private static final java.util.regex.Pattern NPC_NAME = java.util.regex.Pattern.compile("[a-z0-9]{10}");
+
+    /** Watching a Hypixel replay: its Mod API location, or the sidebar's REPLAY title. */
+    boolean replay() {
+        Location loc = ctx.hypixel().location();
+        if (loc != null && (loc.is("REPLAY") || (loc.server() != null && loc.server().toLowerCase(Locale.ROOT).startsWith("replay")))) return true;
+        Sidebar side = ctx.game().sidebar();
+        return side != null && plain(side.title()).equals("REPLAY");
+    }
+
+    /** The replay's game from its sidebar ("Game: Bed Wars"); Bed Wars when it doesn't say. */
+    private String replayGame() {
+        String g = replayLine("GAME:");
+        if (g == null || g.contains("BED WARS")) return "bedwars";
+        return g.contains("DUELS") ? "duels" : g.contains("SKYWARS") ? "skywars" : null;
+    }
+
+    /** The replay's Bed Wars mode from its sidebar ("Mode: Solo"), as the Mod API names it; null when it doesn't say. */
+    private String replayMode() {
+        String m = replayLine("MODE:");
+        if (m == null) return null;
+        if (m.contains("SOLO")) return "BEDWARS_EIGHT_ONE";
+        if (m.contains("DOUBLES")) return "BEDWARS_EIGHT_TWO";
+        if (m.contains("3V3V3V3")) return "BEDWARS_FOUR_THREE";
+        if (m.contains("4V4V4V4")) return "BEDWARS_FOUR_FOUR";
+        if (m.contains("4V4")) return "BEDWARS_TWO_FOUR";
+        return null;
+    }
+
+    /** What a sidebar line starting with {@code label} says, upper case, or null. */
+    private String replayLine(String label) {
+        Sidebar side = ctx.game().sidebar();
+        if (side == null) return null;
+        for (String line : side.lines()) {
+            String l = plain(line).toUpperCase(Locale.ROOT);
+            if (l.startsWith(label)) return l.substring(label.length()).trim();
+        }
+        return null;
+    }
+
+    private static String plain(String s) { return s == null ? "" : s.replaceAll("§.", "").trim(); }
 }

@@ -435,6 +435,8 @@ public class Minecraft {
                 for (net.minecraft.client.network.NetworkPlayerInfo i : theMinecraft.netHandler.playerInfoMap.values())
                     if (i.getGameProfile().getName().equals(f[0])) i.type = net.minecraft.world.WorldSettings.GameType.valueOf(f[1]);
             }
+            String head = readFlag("tabheader");   // the server's tab list header (\n between lines)
+            if (head != null && theMinecraft != null) theMinecraft.tabList.setHeader(new net.minecraft.util.ChatComponentText(head.replaceAll("\\n$", "")));
             String foot = readFlag("tabfooter");   // the server's tab list footer (\n between lines)
             if (foot != null && theMinecraft != null) theMinecraft.tabList.setFooter(new net.minecraft.util.ChatComponentText(foot.replaceAll("\\n$", "")));
             String add = readFlag("tabadd");   // players joining: "uuid name textures" per line ("-" for no skin), in the world too
@@ -465,6 +467,8 @@ public class Minecraft {
                     if (e != theMinecraft.thePlayer) theMinecraft.renderManager.testHitbox((net.minecraft.entity.Entity) e);
             String side = readFlag("sidebar");   // a line added to the sidebar (its score is 2)
             if (side != null && theMinecraft.theWorld != null) theMinecraft.theWorld.getScoreboard().scores.put(side.trim(), 2);
+            String unside = readFlag("sidebarremove");   // a sidebar line taken away
+            if (unside != null && theMinecraft.theWorld != null) theMinecraft.theWorld.getScoreboard().scores.remove(unside.trim());
             if (flag("tab") && theMinecraft.theWorld != null) {   // the tab key held for one frame
                 net.minecraft.client.gui.FontRenderer.logAll = true;
                 System.out.println("GAME TAB start");

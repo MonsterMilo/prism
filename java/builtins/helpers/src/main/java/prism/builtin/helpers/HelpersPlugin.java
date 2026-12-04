@@ -93,7 +93,7 @@ public final class HelpersPlugin implements Plugin {
         Location loc = ctx.hypixel().location();
         if (loc != null) return loc.is("BEDWARS") && loc.inGame();
         Sidebar side = ctx.game().sidebar();
-        return side != null && Gens.plain(side.title()).toUpperCase(Locale.ROOT).contains("BED WARS");
+        return side != null && !side.lobby() && Gens.plain(side.title()).toUpperCase(Locale.ROOT).contains("BED WARS");
     }
 
     /**

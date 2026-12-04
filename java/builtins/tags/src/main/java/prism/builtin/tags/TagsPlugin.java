@@ -399,14 +399,57 @@ public final class TagsPlugin implements Plugin {
     private void alert(UUID id, List<Tag> tags) {
         String name = nameOf(id);
         if (name == null) return;
-        StringBuilder text = new StringBuilder();
+        StringBuilder text = new StringBuilder(), hover = new StringBuilder();
         Set<String> seen = new HashSet<>();
         for (Tag t : tags) {
-            if (!seen.add(t.type + t.source)) continue;
+            if (!seen.add(t.type + t.source + t.reason)) continue;
+            String tag = t.color + t.type + " §8(" + t.source + ")";
+            if (hover.length() > 0) hover.append("\n\n");
+            hover.append(tag);
+            String why = t.reason.trim().isEmpty() ? "No reason given" : Character.toUpperCase(t.reason.trim().charAt(0)) + t.reason.trim().substring(1);
+            for (String l : wrap(why, HOVER_WIDTH)) hover.append('\n').append(t.reason.trim().isEmpty() ? "§8" : "§7").append(l);
+            if (text.indexOf(tag) >= 0) continue;   // two reasons for the same tag: one in the line
             if (text.length() > 0) text.append("§7, ");
-            text.append(t.color).append(t.type).append(" §8(").append(t.source).append(')');
+            text.append(tag);
         }
-        tagged.alert().player(name).text("is " + text).chat(Style.TAG + shown(id) + " §7is " + text).party(name + " is tagged: " + tags.get(0).type + " (" + tags.get(0).source + ")").send();
+        // party chat: every tag with all its sources, "Sniper (Urchin, Aurora), Cheater (Xadia)"
+        Map<String, List<String>> bySource = new LinkedHashMap<>();
+        for (Tag t : tags) {
+            List<String> from = bySource.computeIfAbsent(t.type, k -> new ArrayList<>());
+            if (!from.contains(t.source)) from.add(t.source);
+        }
+        StringBuilder party = new StringBuilder();
+        for (Map.Entry<String, List<String>> e : bySource.entrySet()) {
+            if (party.length() > 0) party.append(", ");
+            party.append(e.getKey()).append(" (").append(String.join(", ", e.getValue())).append(')');
+        }
+        String who = shown(id);
+        tagged.alert().player(name).text("is " + text).chat(Style.TAG + who + " §7is " + text)
+                .hover(who + "\n" + Style.HOVER_RULE + "\n" + hover)
+                .party(name + " is tagged: " + party).send();
+    }
+
+    /** A tag's reason fits a hover box this wide (characters). */
+    private static final int HOVER_WIDTH = 40;
+
+    /** {@code text} in lines of at most {@code width} characters, broken between words (a long word on its own). */
+    static List<String> wrap(String text, int width) {
+        List<String> out = new ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        for (String word : text.replaceAll("§.", "").trim().split("\\s+")) {
+            if (line.length() > 0 && line.length() + 1 + word.length() > width) {
+                out.add(line.toString());
+                line.setLength(0);
+            }
+            if (line.length() > 0) line.append(' ');
+            line.append(word);
+        }
+        if (line.length() > 0) out.add(line.toString());
+        if (out.size() > 6) {   // a reason that's an essay: its start
+            out = new ArrayList<>(out.subList(0, 6));
+            out.set(5, out.get(5) + "…");
+        }
+        return out;
     }
 
     /** Their name (the real one once denicked) in their team colour. */
@@ -438,7 +481,8 @@ public final class TagsPlugin implements Plugin {
         Location loc = ctx.hypixel().location();
         if (loc != null) return loc.inGame();
         Sidebar side = ctx.game().sidebar();
-        String title = side == null ? "" : side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT);
+        if (side == null || side.lobby()) return false;
+        String title = side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT);
         return title.contains("BED WARS") || title.contains("DUELS") || title.contains("SKYWARS");
     }
 
