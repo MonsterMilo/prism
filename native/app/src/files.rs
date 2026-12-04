@@ -213,6 +213,11 @@ pub struct PluginFile {
 /// builtin/<name>.plugin in the core jar is still listed, after these.
 const BUILTINS: &[&str] = &["stats", "nicks", "tags", "lobby", "anticheat", "helpers", "visuals"];
 
+/// Whether `id` is a built-in plugin's (the website can't offer one in its place).
+pub fn is_builtin_id(id: &str) -> bool {
+    BUILTINS.contains(&id) || builtins().iter().any(|p| p.id.as_deref() == Some(id))
+}
+
 /// The built-in categories inside this build's core jar (builtin/<name>.plugin, each a plugin jar).
 /// The built-in plugins (read once: they ship inside this exe).
 pub fn builtins() -> Vec<PluginFile> {

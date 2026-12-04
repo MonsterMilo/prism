@@ -3,6 +3,10 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.37.0
+- Updates are signed: the app only installs a new Prism.exe signed by Prism's release key
+- Get plugins skips catalog entries with odd repo names or download links, and ones that reuse a built-in's name
+
 ## 0.36.0
 Fixes from a full review of Prism.
 - Your own name counts while you're nicked (teammates, party, Pregame, Anticheat)
