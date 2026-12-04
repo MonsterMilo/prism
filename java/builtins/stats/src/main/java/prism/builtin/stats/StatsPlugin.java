@@ -27,12 +27,12 @@ import prism.api.tab.TabColumn;
 
 /**
  * Stats: Bed Wars stats in the tab list, from the player's own Hypixel key. Looks up everyone in
- * the tab list once (kept for 10 minutes), a few at a time, and keeps to Hypixel's rate limit
+ * the tab list (asked again after 30 minutes), a few at a time, and keeps to Hypixel's rate limit
  * through Prism's shared Hypixel source.
  */
 public final class StatsPlugin implements Plugin {
-    private static final long RETRY_MS = 2 * 60_000;
-    private static final int AT_ONCE = 3, COLUMNS = 6, TAG_STATS = 3, KEEP = 5000;
+    private static final long RETRY_MS = 2 * 60_000, FRESH_MS = 30 * 60_000;
+    private static final int AT_ONCE = 3, COLUMNS = 6, TAG_STATS = 3, KEEP = 1000;
     private static final String WAIT = "§8…", NONE = "§8-";
     static final String[] MODES = {"This mode", "Overall"};
 
@@ -54,7 +54,7 @@ public final class StatsPlugin implements Plugin {
     private Accounts accounts;
     private final List<TabColumn> columns = new ArrayList<>();
     private final List<Columns.Col> shown = new ArrayList<>();
-    /** Each player's answer, asked once and kept for the session (the oldest go past {@code KEEP}). */
+    /** Each player's answer, asked again after {@code FRESH_MS} (the oldest go past {@code KEEP}). */
     private final Map<UUID, Looked> looked = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<UUID, Looked>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<UUID, Looked> e) { return size() > KEEP; }
     });
@@ -68,12 +68,17 @@ public final class StatsPlugin implements Plugin {
         final Object player;
         final long at;
         final boolean pending, failed;
+        /** Why it failed, short ("key refused", "rate limited"), or "". */
+        final String why;
 
-        Looked(Object player, long at, boolean pending, boolean failed) {
+        Looked(Object player, long at, boolean pending, boolean failed) { this(player, at, pending, failed, ""); }
+
+        Looked(Object player, long at, boolean pending, boolean failed, String why) {
             this.player = player;
             this.at = at;
             this.pending = pending;
             this.failed = failed;
+            this.why = why == null ? "" : why;
         }
     }
 
@@ -82,7 +87,7 @@ public final class StatsPlugin implements Plugin {
         this.ctx = ctx;
         hypixel = ctx.sources().hypixel();
         Section gen = ctx.settings().section("general", "General");
-        mode = gen.choice("mode", "Stats for", MODES[1], MODES).describe("All modes, or only the mode you're playing");
+        mode = gen.choice("mode", "Stats for", MODES[1], MODES).describe("Only the mode you're in, or all modes");
         colours = gen.toggle("colours", "Colours", true).describe("Prestige colours, and colour steps for each stat");
         Section tab = ctx.settings().section("tab", "Tab list").describe("Stat columns in the tab list");
         show = tab.toggle("show", "Stats in tab", true).describe("Adds stat columns to the tab list");
@@ -315,7 +320,7 @@ public final class StatsPlugin implements Plugin {
     /** What Hypixel said about a player, asking again when it's old (or never asked). */
     Looked lookUp(UUID id, long time) {
         Looked l = looked.get(id);
-        if (l == null || (l.failed && !l.pending && time - l.at > RETRY_MS)) ask(id, time);
+        if (l == null || (!l.pending && time - l.at > (l.failed ? RETRY_MS : FRESH_MS))) ask(id, time);
         return looked.get(id);
     }
 
@@ -373,12 +378,21 @@ public final class StatsPlugin implements Plugin {
         });
     }
 
+    /** A failed reply in a few words. */
+    static String why(Reply r) {
+        if (r == null) return "no answer";
+        if (r.status() == 401 || r.status() == 403) return "key refused";
+        if (r.status() == 429) return "rate limited";
+        if (r.status() != 0) return "Hypixel answered " + r.status();
+        return r.error() == null || r.error().isEmpty() ? "no answer" : r.error();
+    }
+
     private Looked read(Reply r, Looked before) {
         long now = System.currentTimeMillis();
         Object old = before == null ? null : before.player;
         if (r == null || !r.ok()) {
             if (r != null && r.status() != 0) ctx.log().warn("Hypixel answered " + r.status() + " for a player");
-            return new Looked(old, now, false, true);
+            return new Looked(old, now, false, true, why(r));
         }
         try {
             Object body = Json.parse(r.body());
@@ -386,7 +400,7 @@ public final class StatsPlugin implements Plugin {
             return new Looked(Trim.player(player), now, false, false);
         } catch (RuntimeException e) {
             ctx.log().warn("bad reply from Hypixel: " + e.getMessage());
-            return new Looked(old, now, false, true);
+            return new Looked(old, now, false, true, "bad reply");
         }
     }
 

@@ -49,8 +49,14 @@ final class ClientThread {
     private static final java.util.Queue<Runnable> nextTick = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     /** Called from the tick hook: remembers which thread is the client thread and runs {@link #nextTick} tasks. */
+    private static volatile long ticks;
+
+    /** How many game ticks have started since Prism loaded. */
+    static long ticks() { return ticks; }
+
     static void markTick() {
         if (clientThread == null) clientThread = Thread.currentThread();
+        ticks++;
         Runnable r;
         while ((r = nextTick.poll()) != null) {
             try {

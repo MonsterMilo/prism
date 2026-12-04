@@ -21,7 +21,7 @@ import prism.core.net.Connections;
  */
 public final class Prism {
 
-    public static final String VERSION = "0.35.0";
+    public static final String VERSION = "0.36.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -151,7 +151,7 @@ public final class Prism {
             Setting<String> layout = menuSection.choice("layout", "Layout", layouts[0], layouts)
                     .describe("A window in the middle, or a drawer on the right");
             Setting<Integer> opacity = menuSection.slider("opacity", "Background opacity", 94, 50, 100)
-                    .describe("How see-through the menu is");
+                    .describe("How solid the menu is");
             Setting<Boolean> pluginMessages = coreSettings.section("chat", "Chat")
                     .toggle("pluginMessages", "Plugin messages", true)
                     .describe("Shows \"Loaded\" and similar lines in chat");

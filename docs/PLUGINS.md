@@ -224,14 +224,21 @@ cheat.alert().player("Kalamari_42").text("Scaffold (3 flags)")
   highest `priority` first.
 - Chat lines read `[Prism] Kalamari_42 is nicked`, the name in its team colour; `chat(...)` sets your own line, `hover(...)` the text shown when the mouse is over it.
 - Sound plays `note.pling` unless you pick another with `sound(name, pitch)`. A burst plays once.
-- Party chat sends `/pc Kalamari_42 Nick: is nicked`, a little apart; `party(...)` sets your own
-  message, `party(null)` sends none. Leave it off by default.
+- A card reads the kind's label, then your text: "Nick is nicked". Write the text to follow the
+  player's name. When the label is long for the table ("Teammate finals and beds"), give cards a
+  shorter word with `tag("Teammate")`.
+- Party chat sends `/pc [Prism] Kalamari_42 is nicked`, a little apart, cut to 96 characters (the
+  game cuts at 100); `party(...)` sets your own message, `party(null)` sends none. Leave it off by default.
 - The table is your settings section `"alerts"`, so don't use that key yourself.
 
 ## 10. Web sources and keys
 
 For web APIs that need the player's own key. The player pastes each key once on Prism's
-Sources and keys page; plugins never see it, Prism adds it to requests for the source's host.
+Sources and keys page; plugins aren't handed it, Prism adds it to requests for the source's host.
+Prism's own sources (Mojang, Urchin, Aurora, Tricklist, Xadia, Denicker) can only be declared with
+their real hosts, and another plugin's source with the same id must use the same host or a part of
+the same site (`api.example.com` and `example.com`, never two names on a shared domain like
+`duckdns.org`).
 
 ```java
 Source urchin = ctx.sources().source("urchin", "Urchin", "Blacklist tags", "urchin.ws")

@@ -130,7 +130,7 @@ final class Team {
                 if (left <= 0) continue;
                 part = "§f" + m.name + " §e" + left + "s";
             } else if (m.state == State.OUT) {
-                part = "§7§m" + m.name + "§r §cout";
+                part = "§8" + m.name + " §cout";
             } else {
                 part = "§7" + m.name + " §8DC";
             }

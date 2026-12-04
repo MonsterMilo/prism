@@ -240,7 +240,8 @@ final class MenuService implements MenuModel {
         @Override
         public String subtitle() {
             if (s.info == null) return s.file;
-            String v = s.builtin ? "Built into Prism" : "Version " + s.info.version();
+            if (s.builtin) return s.info.description();   // the sidebar's Built-in group already says it
+            String v = "Version " + s.info.version();
             return s.info.description().isEmpty() ? v : s.info.description() + "  ·  " + v;
         }
 

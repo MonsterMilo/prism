@@ -122,7 +122,10 @@ mod win {
                 }
                 hit
             }),
-            None => log::log("no JVM in this process"),
+            None => {
+                log::log("no JVM in this process");
+                boot::status(&paths, "failed: no Java in this game");
+            }
         }
     }
 

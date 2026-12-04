@@ -33,8 +33,8 @@ import prism.core.menu.MenuModel;
 /**
  * Sources and keys: web APIs plugins use with the player's own keys. Keys are saved in
  * {@code config/prism.sources.json}, encrypted for the Windows user (DPAPI, through the agent; the
- * app uses the same), and only ever added to requests for the source's own host, so plugins never
- * see them. What's declared and how each key's last test went goes to
+ * app uses the same), and only ever added to requests for the source's own host, so plugins aren't
+ * handed them. What's declared and how each key's last test went goes to
  * {@code config/prism.sources.state.json} for the app.
  */
 final class SourceService {
@@ -77,13 +77,14 @@ final class SourceService {
         this.store = new ConfigFile(configDir.resolve("prism.sources.json"));
         this.stateFile = new ConfigFile(configDir.resolve("prism.sources.state.json"));
         this.log = log;
-        web = new ScheduledThreadPoolExecutor(3, r -> {
+        web = new ScheduledThreadPoolExecutor(6, r -> {
             Thread t = new Thread(r, "Prism Web");
             t.setDaemon(true);
             return t;
         });
         web.setRemoveOnCancelPolicy(true);
-        Def h = new Def(HYPIXEL, "Hypixel", "Player stats", "api.hypixel.net");
+        Def h = new Def(HYPIXEL, "Hypixel", "api.hypixel.net");
+        h.whats.put("Prism", "Player stats");
         h.where = "API-Key";
         h.testPath = "/v2/punishmentstats";
         defs.put(HYPIXEL, h);
@@ -102,18 +103,59 @@ final class SourceService {
 
     // ------------------------------------------------------------------ declared sources
 
+    /**
+     * Sources Prism's built-ins use, and the only hosts each may be declared with: a plugin can't point
+     * one of these ids (and the key the player saved for it) anywhere else.
+     */
+    private static final Map<String, List<String>> KNOWN = new HashMap<>();
+    static {
+        KNOWN.put("mojang", java.util.Arrays.asList("api.mojang.com"));
+        KNOWN.put("urchin", java.util.Arrays.asList("api.urchin.gg"));
+        KNOWN.put("aurora", java.util.Arrays.asList("api.bordic.xyz", "bordic.xyz"));
+        KNOWN.put("tricklist", java.util.Arrays.asList("trickapi.duckdns.org"));
+        KNOWN.put("xadia", java.util.Arrays.asList("xadia.club"));
+        KNOWN.put("denicker", java.util.Arrays.asList("http://denicker.ignorelist.com:5025"));
+    }
+
+    /** Domains where anyone can have a name: two hosts under one of these aren't one site. */
+    private static final Set<String> PUBLIC = new java.util.HashSet<>(java.util.Arrays.asList(
+            "duckdns.org", "ignorelist.com", "afraid.org", "mooo.com", "onrender.com", "github.io", "herokuapp.com",
+            "pages.dev", "workers.dev", "vercel.app", "netlify.app", "repl.co", "glitch.me", "ngrok.io", "ngrok-free.app",
+            "web.app", "firebaseapp.com", "azurewebsites.net", "cloudfront.net", "fly.dev", "railway.app",
+            "co.uk", "com.au", "co.nz", "com.br", "co.jp", "no-ip.org", "ddns.net", "hopto.org", "zapto.org"));
+
     private final class Def {
-        final String id, label, what, host;
+        final String id, label, host;
         volatile String where, testPath;
+        /** The host the test path is on (the plugin that gave it may use another part of the site). */
+        volatile String testHost;
         final Set<String> users = new LinkedHashSet<>();   // plugin names, for the page
+        /** What each plugin uses it for (plugin name -> what). */
+        final Map<String, String> whats = new LinkedHashMap<>();
         volatile Boolean ok;          // last test: null = not tested
+        /** Requests running for this source, and the ones waiting their turn (guarded by this Def). */
+        int running;
+        final java.util.ArrayDeque<Runnable> queue = new java.util.ArrayDeque<>();
         volatile String status = "";
 
-        Def(String id, String label, String what, String host) {
+        Def(String id, String label, String host) {
             this.id = id;
             this.label = label;
-            this.what = what;
             this.host = host;
+            this.testHost = host;
+        }
+
+        /** Every plugin's use, as one line ("Monthly stats, blacklist tags"). Holds the service's lock. */
+        String what() {
+            List<String> all = new ArrayList<>();
+            for (String w : whats.values()) {
+                if (w == null || w.isEmpty()) continue;
+                String lower = all.isEmpty() ? w : Character.toLowerCase(w.charAt(0)) + w.substring(1);
+                boolean had = false;
+                for (String a : all) had |= a.equalsIgnoreCase(lower);
+                if (!had) all.add(lower);
+            }
+            return String.join(", ", all);
         }
     }
 
@@ -133,16 +175,22 @@ final class SourceService {
             if (id == null || !id.matches(KEY)) throw new IllegalArgumentException("bad source id '" + id + "': use letters, digits, - or _");
             String bare = host != null && host.toLowerCase(Locale.ROOT).startsWith("http://") ? host.substring(7) : host;
             if (bare == null || !bare.matches(HOST)) throw new IllegalArgumentException("bad host '" + host + "'");
+            String lower = host.toLowerCase(Locale.ROOT);
+            List<String> allowed = KNOWN.get(id);
+            if (allowed != null && !allowed.contains(lower)) {
+                throw new IllegalArgumentException("source '" + id + "' is Prism's own, on " + String.join(" or ", allowed));
+            }
             synchronized (SourceService.this) {
                 Def d = defs.get(id);
                 if (d == null) {
-                    d = new Def(id, label == null || label.isEmpty() ? id : label, what == null ? "" : what, host.toLowerCase(Locale.ROOT));
+                    d = new Def(id, label == null || label.isEmpty() ? id : label, allowed != null ? allowed.get(0) : lower);
                     defs.put(id, d);
-                } else if (!d.host.equalsIgnoreCase(host) && !sameSite(d.host, host)) {
+                } else if (allowed == null && !d.host.equals(lower) && !sameSite(d.host, lower)) {
                     throw new IllegalArgumentException("source '" + id + "' is " + d.host + ", not " + host);
                 }
                 use(d);
-                return new Handle(d, id.equals(HYPIXEL), host.toLowerCase(Locale.ROOT));
+                if (d.whats.put(name, what == null ? "" : what) == null) stateDirty = true;
+                return new Handle(d, id.equals(HYPIXEL), lower);
             }
         }
 
@@ -165,6 +213,7 @@ final class SourceService {
                 for (String id : used) {
                     Def d = defs.get(id);
                     if (d != null && d.users.remove(name)) stateDirty = true;
+                    if (d != null && !id.equals(HYPIXEL)) d.whats.remove(name);
                 }
             }
         }
@@ -202,6 +251,7 @@ final class SourceService {
             if (path == null || !path.startsWith("/")) throw new IllegalArgumentException("a test path starts with /");
             if (!fixed && d.testPath == null) {
                 d.testPath = path;
+                d.testHost = host;
                 markState();
             }
             return this;
@@ -215,6 +265,7 @@ final class SourceService {
 
         @Override public boolean enabled() { return isEnabled(d.id); }
         @Override public boolean hasKey() { return d.where == null || storedKey(d.id) != null; }
+        @Override public boolean usable() { return enabled() && (optional || hasKey()); }
         @Override public CompletableFuture<Reply> get(String path) {
             if (fixed && path != null && path.startsWith(SHARED_PATH)) return sharedGet(this, path);
             return ask(d, host, optional, "GET", path, null, false);
@@ -228,7 +279,7 @@ final class SourceService {
     private static final String SHARED_PATH = "/v2/player?uuid=";
     private static final long SHARED_MS = 10 * 60_000L;
     private final Map<String, Object[]> shared = new LinkedHashMap<String, Object[]>(16, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) { return size() > 300; }
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) { return size() > 64; }
     };
 
     private CompletableFuture<Reply> sharedGet(Handle h, String path) {
@@ -241,6 +292,7 @@ final class SourceService {
                 return old;
             }
             f = ask(h.d, h.host, false, "GET", path, null, false);
+            shared.values().removeIf(e -> now - (Long) e[1] >= SHARED_MS);   // whole replies are big: don't keep old ones
             shared.put(path, new Object[] {f, now});
         }
         f.thenAccept(r -> {
@@ -288,10 +340,16 @@ final class SourceService {
         }
     }
 
-    /** Two hosts of one site: the same last two parts of the name (bordic.xyz, api.bordic.xyz), same scheme and port. */
+    /**
+     * Two hosts of one site: one is the other or a part of it (bordic.xyz, api.bordic.xyz), with the same
+     * scheme and port, and the shorter isn't a domain anyone can have a name under (x.duckdns.org).
+     */
     static boolean sameSite(String a, String b) {
         String[] x = split(a), y = split(b);
-        return x[0].equals(y[0]) && x[2].equals(y[2]) && site(x[1]).equals(site(y[1])) && site(x[1]).indexOf('.') > 0;
+        if (!x[0].equals(y[0]) || !x[2].equals(y[2])) return false;
+        String shorter = x[1].length() <= y[1].length() ? x[1] : y[1], longer = shorter == x[1] ? y[1] : x[1];
+        if (!(longer.equals(shorter) || longer.endsWith("." + shorter))) return false;
+        return shorter.indexOf('.') > 0 && !PUBLIC.contains(shorter);
     }
 
     /** {scheme, name, port}. */
@@ -301,12 +359,6 @@ final class SourceService {
         if (scheme.equals("http")) h = h.substring(7);
         int colon = h.indexOf(':');
         return new String[] {scheme, colon < 0 ? h : h.substring(0, colon), colon < 0 ? "" : h.substring(colon)};
-    }
-
-    private static String site(String name) {
-        int last = name.lastIndexOf('.');
-        int before = last <= 0 ? -1 : name.lastIndexOf('.', last - 1);
-        return before < 0 ? name : name.substring(before + 1);
     }
 
     private CompletableFuture<Reply> ask(Def d, String method, String path, String body, boolean testing) {
@@ -320,11 +372,48 @@ final class SourceService {
             return f;
         }
         try {
-            web.execute(() -> f.complete(request(d, hostName, optional, method, path, body, testing)));
+            submit(d, () -> f.complete(request(d, hostName, optional, method, path, body, testing)));
         } catch (RuntimeException stopping) {
             f.complete(Answer.refused("Prism is stopping"));
         }
         return f;
+    }
+
+    /** At most this many requests per source at once, so one slow or dead API can't hold every web thread. */
+    private static final int PER_SOURCE = 3;
+
+    private void submit(Def d, Runnable job) {
+        synchronized (d) {
+            if (d.running >= PER_SOURCE) {
+                d.queue.add(job);
+                return;
+            }
+            d.running++;
+        }
+        web.execute(turn(d, job));
+    }
+
+    private Runnable turn(Def d, Runnable job) {
+        return () -> {
+            try {
+                job.run();
+            } finally {
+                Runnable next;
+                synchronized (d) {
+                    next = d.queue.poll();
+                    if (next == null) d.running--;
+                }
+                if (next != null) {
+                    try {
+                        web.execute(turn(d, next));
+                    } catch (RuntimeException stopping) {   // shutting down: nothing more runs
+                        synchronized (d) {
+                            d.running--;
+                        }
+                    }
+                }
+            }
+        };
     }
 
     private Reply request(Def d, String hostName, boolean optional, String method, String path, String body, boolean testing) {
@@ -385,7 +474,7 @@ final class SourceService {
             return Answer.refused("timed out");
         } catch (IOException | RuntimeException e) {
             String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            if (key != null) m = m.replace(key, "***");   // never log or show the key
+            if (key != null) m = m.replace(key, "***").replace(encode(key), "***");   // never log or show the key
             return Answer.refused(m);
         } finally {
             if (c != null) c.disconnect();
@@ -503,7 +592,7 @@ final class SourceService {
             return;
         }
         setStatus(d, null, "testing…");
-        ask(d, "GET", d.testPath, null, true).thenAccept(r -> {
+        ask(d, d.testHost, false, "GET", d.testPath, null, true).thenAccept(r -> {
             if (r.ok()) setStatus(d, true, "works");
             else if (r.status() == 401 || r.status() == 403) setStatus(d, false, "key refused");
             else if (r.status() == 429) setStatus(d, false, "rate limited");
@@ -620,7 +709,8 @@ final class SourceService {
                 Map<String, Object> s = new LinkedHashMap<>();
                 s.put("id", d.id);
                 s.put("label", d.label);
-                s.put("what", d.what);
+                s.put("what", d.what());
+                s.put("whats", new LinkedHashMap<String, Object>(d.whats));
                 s.put("host", d.host);
                 s.put("needsKey", d.where != null);
                 s.put("hasKey", keys.containsKey(d.id));
@@ -666,8 +756,9 @@ final class SourceService {
         synchronized (this) {
             for (Def d : ordered()) {
                 if (!shown(d)) continue;
-                out.add(new MenuModel.SourceRow(d.id, d.label, d.what, d.host, d.where != null, keys.containsKey(d.id),
-                        !off.contains(d.id), d.testPath != null, d.ok, d.status, String.join(", ", d.users)));
+                out.add(new MenuModel.SourceRow(d.id, d.label, d.what(), d.host, d.where != null, keys.containsKey(d.id),
+                        !off.contains(d.id), d.testPath != null, d.ok, d.status, String.join(", ", d.users),
+                        new LinkedHashMap<>(d.whats)));
             }
         }
         return out;

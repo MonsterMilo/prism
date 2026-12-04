@@ -248,8 +248,8 @@ public final class Menu implements View {
             } else if (hov) {
                 Paint.round(x + 6, iy, w - 12, 16, R_CTRL, T.navHover);
             }
-            int dot = p.error() != null ? T.bad : !p.enabled() ? T.faint : p.toggleable() ? T.good : T.accent;
-            Paint.circle(x + 13, iy + 8, 1.8f, dot);
+            int dot = p.error() != null ? T.bad : !p.enabled() ? T.faint : p.toggleable() ? T.good : 0;   // Prism's own pages: none
+            if (dot != 0) Paint.circle(x + 13, iy + 8, 1.8f, dot);
             Text.draw(Text.fit(p.title(), w - 30, BODY, sel), x + 19, iy + (16 - Text.height(BODY)) / 2, BODY,
                     sel ? T.navActiveText : (p.enabled() ? T.navText : T.muted), sel);
             String id = p.id();
@@ -280,7 +280,7 @@ public final class Menu implements View {
         Text.draw(Text.fit(page.title(), w - 40, TITLE, true), x, y, TITLE, T.text, true);
         float sub = y + Text.height(TITLE) + 1;
         String subtitle = page.subtitle() == null ? "" : page.subtitle();
-        if (!subtitle.isEmpty()) Text.draw(Text.fit(subtitle, w - 40, SMALL + 0.6f, false), x, sub, SMALL + 0.6f, T.muted, false);
+        if (!subtitle.isEmpty()) Text.draw(Text.fit(subtitle, w, SMALL + 0.6f, false), x, sub, SMALL + 0.6f, T.muted, false);
         if (page.toggleable()) {
             boolean on = page.enabled();
             float sx = x + w - 20, sy = y + 3;
@@ -335,7 +335,8 @@ public final class Menu implements View {
             for (Setting<?> s : settings.all()) if (s.key().startsWith(sec.key() + ".")) items.add(s);
             if (items.isEmpty()) continue;
             String desc = sec.description();
-            float headH = 12 + (desc.isEmpty() ? 0 : 8);
+            List<String> descLines = lines(desc, w - 16);
+            float headH = 12 + descLines.size() * 8;
             float cardH = headH + 4;
             List<String> cols = sec.columns();
             String foldId = page.id() + "/" + sec.key() + ":fold";
@@ -347,7 +348,7 @@ public final class Menu implements View {
             Paint.round(x, cy, w, cardH, R_CARD, T.card);
             if (T.cardBorder != 0) Paint.ring(x, cy, w, cardH, R_CARD, Math.max(Paint.pixel, 0.5f), T.cardBorder);
             Text.draw(sec.label().toUpperCase(Locale.ROOT), x + 8, cy + 6.5f, SMALL, T.section, true);
-            if (!desc.isEmpty()) Text.draw(Text.fit(desc, w - 16, SMALL, false), x + 8, cy + 15, SMALL, T.muted, false);
+            for (int i = 0; i < descLines.size(); i++) Text.draw(descLines.get(i), x + 8, cy + 15 + i * 8, SMALL, T.muted, false);
             if (sec.folded()) foldButton(foldId, !shut, x + w - 8, cy + 5, cy + 14 > top && cy < top + bodyH);
             float ry = cy + headH + 2;
             if (shut) {
@@ -508,8 +509,8 @@ public final class Menu implements View {
         } else if (hov) {
             Paint.round(x, y, w, rowH, R_CTRL, T.rowHover);
         }
-        int dot = p.error() != null ? T.bad : !p.enabled() ? T.faint : p.toggleable() ? T.good : T.accent;
-        Paint.circle(x + 7, y + rowH / 2, 1.8f, dot);
+        int dot = p.error() != null ? T.bad : !p.enabled() ? T.faint : p.toggleable() ? T.good : 0;
+        if (dot != 0) Paint.circle(x + 7, y + rowH / 2, 1.8f, dot);
         float nameW = w - 46;
         Text.draw(Text.fit(p.title(), nameW, BODY, true), x + 13, y + (rowH - Text.height(BODY)) / 2, BODY,
                 p.enabled() ? T.text : T.muted, true);
@@ -574,9 +575,8 @@ public final class Menu implements View {
                 cy += 3;
                 continue;
             }
-            String desc = sec.description();
-            if (!desc.isEmpty()) {
-                if (draw) Text.draw(Text.fit(desc, w - 16, SMALL, false), x + 8, cy, SMALL, T.muted, false);
+            for (String line : lines(sec.description(), w - 16)) {
+                if (draw) Text.draw(line, x + 8, cy, SMALL, T.muted, false);
                 cy += 8;
             }
             List<String> cols = sec.columns();
@@ -938,9 +938,11 @@ public final class Menu implements View {
         String sid = r.id;
         if (visible) hit(id + ".on", swx - 2, swy - 2, 22, 14, () -> page.setSource(sid, !on));
         ty += Text.height(BODY) + 1;
-        float lw = Text.draw(Text.fit(r.what, w - 16, SMALL, false), x + 8, ty, SMALL, T.muted, false);
+        // on a plugin's own page, what that plugin uses it for; on Sources and keys, every use
+        String what = r.whats.containsKey(page.title()) ? r.whats.get(page.title()) : r.what;
+        float lw = Text.draw(Text.fit(what, w - 16, SMALL, false), x + 8, ty, SMALL, T.muted, false);
         if (!r.users.isEmpty()) {
-            float ux = x + 8 + (r.what.isEmpty() ? 0 : lw + 6);
+            float ux = x + 8 + (what.isEmpty() ? 0 : lw + 6);
             Text.draw(Text.fit("Used by " + r.users, x + w - 8 - ux, SMALL, false), ux, ty, SMALL, T.faint, false);
         }
         ty += Text.height(SMALL) + 4;
@@ -960,7 +962,9 @@ public final class Menu implements View {
             for (int i = 0; i < Math.min(typed.length(), 40); i++) dots.append('\u2022');
             shown = dots.toString();
         } else {
-            shown = editing ? "Paste your key (Ctrl+V), then Enter" : r.hasKey ? "Key saved" : "Click and paste your key";
+            boolean clear = r.host.startsWith("http://");   // this API has no https: say so where the key goes in
+            shown = editing ? "Paste your key (Ctrl+V), then Enter" : r.hasKey ? (clear ? "Key saved (sent unencrypted)" : "Key saved")
+                    : clear ? "Click and paste your key (sent unencrypted)" : "Click and paste your key";
             color = T.faint;
         }
         float tw = Text.draw(Text.fit(shown, fw - 10, BODY, false), fx + 5, ty + (fh - Text.height(BODY)) / 2, BODY, color, false);
@@ -1014,14 +1018,64 @@ public final class Menu implements View {
         Text.draw(Text.fit(text, w, BODY, false), x, y + 4, BODY, T.muted, false);
     }
 
-    private static float headHeight(Setting<?> s) { return s.description().isEmpty() ? 17 : 24; }
+    private float headHeight(Setting<?> s, float w) {
+        return s.description().isEmpty() ? 17 : 24 + (lines(s.description(), labelWidth(s, w)).size() - 1) * Text.height(SMALL);
+    }
+
+    /** Small text wrapped to at most two lines, the second cut with "…" if it's still longer. */
+    private static List<String> lines(String text, float w) {
+        if (text == null || text.isEmpty()) return java.util.Collections.emptyList();
+        List<String> all = Text.wrap(text, w, SMALL, false);
+        if (all.size() <= 2) {
+            List<String> out = new ArrayList<>();
+            for (String l : all) out.add(Text.fit(l, w, SMALL, false));
+            return out;
+        }
+        StringBuilder rest = new StringBuilder();
+        for (int i = 1; i < all.size(); i++) rest.append(i > 1 ? " " : "").append(all.get(i));
+        List<String> out = new ArrayList<>();
+        out.add(Text.fit(all.get(0), w, SMALL, false));
+        out.add(Text.fit(rest.toString(), w, SMALL, false));
+        return out;
+    }
+
+    /** Room for a row's label and description: the row less its control (picks and columns go under them). */
+    private float labelWidth(Setting<?> s, float w) {
+        if (s.type() == SettingType.PICKS) return w - 16;
+        return Math.max(w * 0.35f, w - 16 - controlWidth(s, w) - 8);
+    }
+
+    /** How wide a row's control is drawn. */
+    private float controlWidth(Setting<?> s, float w) {
+        switch (s.type()) {
+            case TOGGLE: return 28;
+            case COLUMNS: return 46;
+            case SLIDER: return 114;
+            case TEXT: return 100;
+            case KEY: return 60;
+            case COLOR: return 20;
+            case BUTTON: return Text.width(s.label(), BODY, true) + 14;
+            case CHOICE: {
+                List<String> labels = s.optionLabels();
+                float total = 4, widest = 0;
+                for (String l : labels) {
+                    float lw = Text.width(l, BODY, false);
+                    total += lw + 10;
+                    widest = Math.max(widest, lw);
+                }
+                if (labels.size() <= 4 && total <= w * 0.62f) return total;   // shown as a segmented control
+                return Math.max(widest + 30, 50);
+            }
+            default: return w * 0.5f;
+        }
+    }
 
     private float rowHeight(Setting<?> s, float w) {
         if (s.type() == SettingType.SOURCE) {
             MenuModel.SourceRow r = sourceRowFor(s);
             return r == null ? 0 : sourceHeight(r);
         }
-        float h = headHeight(s);
+        float h = headHeight(s, w);
         if (s.type() == SettingType.PICKS) h += chipRows(s, w) * (CHIP_H + CHIP_GAP) + 3;
         if (s.type() == SettingType.COLUMNS) h += columnsHeight();
         return h;
@@ -1114,15 +1168,15 @@ public final class Menu implements View {
         }
         boolean rowHover = hover(x + 3, y, w - 6, h) && mouseY >= clipTop && mouseY < clipTop + clipH;
         if (rowHover) Paint.round(x + 3, y, w - 6, h, R_CTRL, T.rowHover);
-        // a switch is small: its label and description may use the rest of the row; picks go under them
-        float labelW = s.type() == SettingType.TOGGLE ? w - 52 : s.type() == SettingType.PICKS ? w - 16
-                : s.type() == SettingType.COLUMNS ? w - 70 : w * 0.5f;
-        float ly = y + (s.description().isEmpty() ? (headHeight(s) - Text.height(BODY)) / 2 : 4);
+        // the label and description get the row less the control beside them (two lines at most)
+        float labelW = labelWidth(s, w), head = headHeight(s, w);
+        float ly = y + (s.description().isEmpty() ? (head - Text.height(BODY)) / 2 : 4);
         Text.draw(Text.fit(s.label(), labelW, BODY, false), x + 8, ly, BODY, T.text, false);
-        if (!s.description().isEmpty()) {
-            Text.draw(Text.fit(s.description(), labelW, SMALL, false), x + 8, ly + Text.height(BODY), SMALL, T.muted, false);
+        List<String> desc = lines(s.description(), labelW);
+        for (int i = 0; i < desc.size(); i++) {
+            Text.draw(desc.get(i), x + 8, ly + Text.height(BODY) + i * Text.height(SMALL), SMALL, T.muted, false);
         }
-        float right = x + w - 8, cy = y + h / 2;
+        float right = x + w - 8, cy = y + (s.type() == SettingType.PICKS || s.type() == SettingType.COLUMNS ? head : h) / 2;
         boolean clickable = visible;
         switch (s.type()) {
             case TOGGLE: {
@@ -1137,10 +1191,10 @@ public final class Menu implements View {
             case TEXT: drawTextField(id, s, right, cy, clickable); break;
             case KEY: drawKey(id, s, right, cy, clickable); break;
             case COLOR: drawColor(id, s, right, cy, clickable); break;
-            case PICKS: drawPicks(page, id, s, x + 8, y + headHeight(s), w - 16, clickable); break;
+            case PICKS: drawPicks(page, id, s, x + 8, y + head, w - 16, clickable); break;
             case COLUMNS:
-                drawAddButton(page, id, s, right, y + headHeight(s) / 2, clickable);
-                drawColumns(page, id, s, x + 8, y + headHeight(s), w - 16, clickable);
+                drawAddButton(page, id, s, right, y + head / 2, clickable);
+                drawColumns(page, id, s, x + 8, y + head, w - 16, clickable);
                 break;
             case BUTTON: {
                 float bw = Text.width(s.label(), BODY, true) + 14;

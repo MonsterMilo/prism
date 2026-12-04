@@ -177,7 +177,7 @@ final class Session {
         if (current == null || e.type() == ChatReceiveEvent.Type.ACTION_BAR) return;   // game lines; player chat is skipped below
         prism.api.game.LocalPlayer me = ctx.game().player();
         if (me == null) return;
-        for (String raw : e.message().split("\n")) line(raw.trim(), me.name());
+        for (String raw : e.message().split("\n")) line(raw.trim(), me.shownName());
     }
 
     /** One game line ("me": your name in game, your nick when nicked). */

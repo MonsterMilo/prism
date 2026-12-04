@@ -189,7 +189,7 @@ thread_local! {
 }
 
 /// Native.retransform0(Class target, Function<byte[], byte[]> transformer): retransforms `target`,
-/// passing its current bytes through `transformer` (null = back to the original class).
+/// passing its original bytes (not earlier retransforms) through `transformer` (null = back to the original class).
 /// Returns 0 or the JVMTI error code (-1 when JVMTI is not available).
 extern "system" fn n_retransform(
     env: *mut JNIEnv,
@@ -340,10 +340,28 @@ pub struct Paths {
 }
 
 /// Everything the agent does, start to unload. `extra_unload` is polled for an outside unload request.
+/// bin\status-<pid>: one line for the app ("starting", "started", "failed: <why>", "stayed loaded", "unloaded").
+pub fn status(paths: &Paths, line: &str) {
+    let file = paths.core_jar.with_file_name(format!("status-{}", std::process::id()));
+    if std::fs::write(&file, line).is_err() {
+        log("can't write the status file");
+    }
+}
+
+static FAILED: AtomicBool = AtomicBool::new(false);
+
+fn failed(paths: &Paths, why: &str) {
+    FAILED.store(true, Ordering::SeqCst);
+    status(paths, &format!("failed: {why}"));
+}
+
 pub fn run(vm: *mut JavaVM, paths: Paths, extra_unload: impl Fn() -> bool) {
     UNLOAD.store(false, Ordering::SeqCst);
+    FAILED.store(false, Ordering::SeqCst);
+    status(&paths, "starting");
     let Some(env) = jvm::attach(vm, "Prism Agent") else {
         log("can't attach to the JVM");
+        failed(&paths, "can't attach to Java");
         return;
     };
     let ti = Jvmti::get(vm);
@@ -365,7 +383,7 @@ pub fn run(vm: *mut JavaVM, paths: Paths, extra_unload: impl Fn() -> bool) {
     let started = Instant::now();
     let game = loop {
         if UNLOAD.load(Ordering::SeqCst) || extra_unload() {
-            return finish(vm, ti, None, None);
+            return finish(vm, ti, None, None, &paths);
         }
         let g = if env.push_frame(256) {
             let threads = ti.is_none() || started.elapsed() > Duration::from_secs(60);
@@ -380,7 +398,8 @@ pub fn run(vm: *mut JavaVM, paths: Paths, extra_unload: impl Fn() -> bool) {
         }
         if started.elapsed() > Duration::from_secs(300) {
             log("gave up: no Minecraft 1.8.9 classes found in 5 minutes");
-            return finish(vm, ti, None, None);
+            failed(&paths, "this game isn't Minecraft 1.8.9");
+            return finish(vm, ti, None, None, &paths);
         }
         std::thread::sleep(Duration::from_millis(500));
     };
@@ -397,9 +416,13 @@ pub fn run(vm: *mut JavaVM, paths: Paths, extra_unload: impl Fn() -> bool) {
     ));
 
     let core = match start_core(env, &paths, &game) {
-        Ok(c) => Some(c),
+        Ok(c) => {
+            status(&paths, "started");
+            Some(c)
+        }
         Err(e) => {
             log(&format!("core failed to start: {e}"));
+            failed(&paths, &e);
             None
         }
     };
@@ -410,7 +433,7 @@ pub fn run(vm: *mut JavaVM, paths: Paths, extra_unload: impl Fn() -> bool) {
         }
         log("unload requested");
     }
-    finish(vm, ti, Some(game), core)
+    finish(vm, ti, Some(game), core, &paths)
 }
 
 pub struct Core {
@@ -508,7 +531,7 @@ fn close_loader(env: Env, loader: jobject) {
 }
 
 /// Stops the core, removes our natives and lets go of every Java reference, then detaches.
-fn finish(vm: *mut JavaVM, ti: Option<Jvmti>, game: Option<Game>, core: Option<Core>) {
+fn finish(vm: *mut JavaVM, ti: Option<Jvmti>, game: Option<Game>, core: Option<Core>, paths: &Paths) {
     if let Some(env) = jvm::env_of(vm) {
         if let Some(core) = core {
             if let Some(stop) = env.static_method(core.prism, "stop", "()V") {
@@ -546,6 +569,9 @@ fn finish(vm: *mut JavaVM, ti: Option<Jvmti>, game: Option<Game>, core: Option<C
         // freeing the DLL now could crash the game; leaving it loaded costs a little memory
         log("a thread is still inside Prism; the agent stays loaded");
         SAFE_TO_FREE.store(false, Ordering::SeqCst);
+        status(paths, "stayed loaded");
+    } else if !FAILED.load(Ordering::SeqCst) {
+        status(paths, "unloaded");
     }
     log("unloaded");
     crate::log::close();

@@ -116,14 +116,24 @@ final class PrismCommand {
             call.reply("§f" + s.name() + " §7has no settings");
             return;
         }
-        call.reply("Settings" + Style.SEP + "§f" + s.name());
-        call.reply(Style.RULE);
-        for (int i = 0; i < all.size(); i++) {
-            prism.api.settings.Setting<?> st = all.get(i);
-            PluginSettings.SettingImpl<?> impl = s.settings.impl(st.key());
-            String value = st.type().valueless() ? "§8" + st.type().name().toLowerCase(java.util.Locale.ROOT) : "§f" + impl.display();
-            call.reply(Style.row(st.label() + Style.DASH + value + Style.source(st.key()), i == all.size() - 1));
+        call.reply("Settings" + Style.SEP + "§f" + s.name() + Style.source("hover a row for its key"));
+        for (java.util.Map.Entry<String, List<PluginSettings.SettingImpl<?>>> section : s.settings.bySection()) {
+            List<PluginSettings.SettingImpl<?>> rows = new java.util.ArrayList<>();
+            for (PluginSettings.SettingImpl<?> st : section.getValue()) if (!st.type().valueless()) rows.add(st);   // buttons and sources live in the menu
+            if (rows.isEmpty()) continue;
+            call.reply("§f" + section.getKey());
+            for (int i = 0; i < rows.size(); i++) {
+                PluginSettings.SettingImpl<?> st = rows.get(i);
+                String hover = "§7Change it with\n§e/prism set " + s.info.id() + " " + st.key() + " <value>";
+                CommandRegistry.reply(call, Style.row(st.label() + Style.DASH + shown(st), i == rows.size() - 1), hover);
+            }
         }
+    }
+
+    /** A setting's value for chat, On/Off in colour. */
+    private static String shown(PluginSettings.SettingImpl<?> st) {
+        if (st.type() == SettingType.TOGGLE) return Boolean.TRUE.equals(st.get()) ? "§aOn" : "§cOff";
+        return "§f" + st.display();
     }
 
     private static void set(CommandCall call, PluginManager plugins) throws CommandException {
@@ -131,7 +141,7 @@ final class PrismCommand {
         PluginManager.State s = running(call, plugins, call.args().get(1));
         String key = call.args().get(2);
         PluginSettings.SettingImpl<?> impl = s.settings.impl(key);
-        if (impl == null) throw new CommandException(s.name() + " has no setting '" + key + "' (see /prism settings " + s.info.id() + ")");
+        if (impl == null) throw new CommandException(s.name() + " has no setting '" + key + "'" + Style.source("see /prism settings " + s.info.id()));
         if (impl.type() == SettingType.SOURCE) throw new CommandException(impl.label() + ": turn it on and set its key on Sources and keys");
         if (impl.type().valueless()) {
             impl.press();

@@ -23,7 +23,6 @@ import prism.api.event.LocationEvent;
 import prism.api.event.PacketReceiveEvent;
 import prism.api.event.PacketSendEvent;
 import prism.api.game.LocalPlayer;
-import prism.api.game.TabEntry;
 import prism.api.hypixel.Location;
 import prism.api.hypixel.Party;
 import prism.api.settings.Section;
@@ -62,7 +61,16 @@ public final class AnticheatPlugin implements Plugin {
     private final Map<String, long[]> said = new HashMap<>();      // "uuid|check" -> {shown, times...}
     private final Map<String, List<Long>> seen = new HashMap<>();
     private final Map<String, Long> partySaid = new HashMap<>();
-    private boolean errorSaid;
+    /** What went wrong already, so each kind is logged once (and the same failure isn't rebuilt forever). */
+    private final Map<String, Integer> errors = new HashMap<>();
+    /**
+     * Whether the checks get packets here: in a Bed Wars game (its waiting lobby too, where the map
+     * arrives), a replay, or a new world whose location isn't known yet. Not in lobbies or other games.
+     */
+    private volatile boolean feeding = true;
+    /** Packets read even with every check off (who's on which team, and a new world). */
+    private static final java.util.Set<String> ALWAYS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "S01PacketJoinGame", "S07PacketRespawn", "S38PacketPlayerListItem", "S3EPacketTeams"));
 
     private volatile Location where;
     private volatile Set<String> party = Collections.emptySet();   // your party's uuids, you too
@@ -77,9 +85,7 @@ public final class AnticheatPlugin implements Plugin {
         packets = new Packets(ctx.game());
         ac = new Adapter(new Cfg(), this::flag);
         ac.onError = (type, e) -> {
-            if (errorSaid) return;
-            errorSaid = true;
-            ctx.log().error("check failed on " + type + " (said once)", e);
+            if (firstTime("check:" + type)) ctx.log().error("check failed on " + type + " (said once)", e);
         };
 
         ctx.events().on(PacketReceiveEvent.class, this::onPacket);
@@ -107,6 +113,14 @@ public final class AnticheatPlugin implements Plugin {
     private void onLocation(Location loc) {
         where = loc;
         party = Collections.emptySet();
+        boolean feed = loc == null || (loc.is("BEDWARS") && loc.inGame()) || replay();
+        synchronized (lock) {
+            if (feeding && !feed) ac.world();   // a lobby or another game: nothing to check, drop the last world
+            feeding = feed;
+            said.clear();
+            seen.clear();
+            partySaid.clear();
+        }
         if (loc != null && loc.is("BEDWARS") && loc.inGame()) {
             ctx.hypixel().party().thenAccept(this::partyIs).exceptionally(e -> null);
         }
@@ -122,9 +136,7 @@ public final class AnticheatPlugin implements Plugin {
     private void whoAmI() {
         LocalPlayer me = ctx.game().player();
         if (me == null) return;
-        String name = me.name();
-        for (TabEntry e : ctx.game().tabList()) if (me.uuid() != null && me.uuid().equals(e.uuid())) name = e.name();
-        ac.myName = name;
+        ac.myName = me.shownName();
         synchronized (lock) {
             if (ac.selfEid == null) ac.selfEid = me.entityId();
         }
@@ -153,11 +165,15 @@ public final class AnticheatPlugin implements Plugin {
     private void onPacket(PacketReceiveEvent e) {
         Integer id = Packets.SERVER.get(e.name());
         if (id == null) return;
+        boolean checking = anyOn() && feeding;
+        if (!checking && !ALWAYS.contains(e.name())) return;   // not read at all: chunks are big
         Wire.Pk p = read(e.packet(), id);
         if (p == null) return;
         synchronized (lock) {
             ac.track(p);
-            if (!anyOn()) return;
+            boolean newWorld = p.name.equals("login") || p.name.equals("respawn");
+            if (newWorld) feeding = true;   // until its location says otherwise
+            if (!checking && !newWorld) return;
             double real = System.currentTimeMillis();
             ac.packet(p, time(real), real);
         }
@@ -166,6 +182,7 @@ public final class AnticheatPlugin implements Plugin {
     private void onSend(PacketSendEvent e) {
         Integer id = Packets.CLIENT.get(e.name());
         if (id == null) return;
+        if (!feeding || !anyOn()) return;
         Wire.Pk p;
         try {
             if (!packets.ready()) return;
@@ -195,11 +212,14 @@ public final class AnticheatPlugin implements Plugin {
     }
 
     private void failed(String what, Exception ex) {
-        synchronized (lock) {
-            if (errorSaid) return;
-            errorSaid = true;
+        if (firstTime("read:" + what)) ctx.log().error("can't read " + what + " (said once)", ex);
+    }
+
+    /** True the first time this kind of failure happens. */
+    private boolean firstTime(String what) {
+        synchronized (errors) {
+            return errors.merge(what, 1, Integer::sum) == 1;
         }
-        ctx.log().error("can't read " + what + " (said once)", ex);
     }
 
     /** Engine time: the wall clock, or the replay's own clock. Holds lock. */

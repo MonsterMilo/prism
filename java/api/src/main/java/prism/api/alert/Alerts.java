@@ -19,7 +19,7 @@ public interface Alerts {
      * are the routes it uses until the player changes them.
      *
      * @param id    letters, digits, {@code -} or {@code _}
-     * @param label shown on cards, in chat and in the table, e.g. "Nick"
+     * @param label the row in the table and the word on cards ({@link AlertKind#tag} for a shorter one), e.g. "Nick"
      * @param color 0xAARRGGBB, the card's stripe and the chat label's colour
      */
     AlertKind kind(String id, String label, int color, Route... on);

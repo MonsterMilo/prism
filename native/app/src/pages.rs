@@ -213,23 +213,6 @@ impl App {
                         clicks.page = Some(page);
                     }
                 };
-                nav(ui, clicks, Page::Home, Lead::Icon(Icon::Home), "Home", None);
-                nav(
-                    ui,
-                    clicks,
-                    Page::Prism,
-                    Lead::Icon(Icon::Sliders),
-                    "Prism",
-                    None,
-                );
-                nav(
-                    ui,
-                    clicks,
-                    Page::Sources,
-                    Lead::Icon(Icon::Key),
-                    "Sources and keys",
-                    None,
-                );
                 let group = |ui: &mut Ui, title: &str, count: usize| {
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
@@ -253,27 +236,32 @@ impl App {
                         t.good
                     }
                 };
-                let builtins: Vec<files::PluginFile> = self.plugins.iter().filter(|p| p.builtin).cloned().collect();
-                if !builtins.is_empty() {
-                    group(ui, "BUILT-IN", 0);
-                    ui.add_space(4.0);
-                    for p in &builtins {
-                        let page = Page::Plugin(p.file.clone());
-                        let on = !searching && self.page == page;
-                        if nav_item(ui, &t, on, Lead::Dot(dot_of(p)), &p.name, None).clicked() && !on {
-                            clicks.page = Some(page);
-                        }
-                    }
-                }
+                // Home down to your plugins scroll; Get plugins, the update and Log stay at the bottom
+                // (their height is known from the last frame)
+                let id = egui::Id::new("nav-bottom");
+                let h = ui.ctx().data(|d| d.get_temp::<f32>(id)).unwrap_or(80.0);
                 let own = self.plugins.iter().filter(|p| !p.builtin).count();
-                group(ui, "PLUGINS", own);
-                ui.add_space(4.0);
-                let bottom = ui.ctx().data(|d| d.get_temp::<f32>(egui::Id::new("nav-bottom"))).unwrap_or(36.0) + 12.0;
-                let list_h = (ui.available_height() - bottom - 42.0).max(40.0);
                 egui::ScrollArea::vertical()
-                    .max_height(list_h)
+                    .max_height((ui.available_height() - h - 6.0).max(60.0))
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
+                        nav(ui, clicks, Page::Home, Lead::Icon(Icon::Home), "Home", None);
+                        nav(ui, clicks, Page::Prism, Lead::Icon(Icon::Sliders), "Prism", None);
+                        nav(ui, clicks, Page::Sources, Lead::Icon(Icon::Key), "Sources and keys", None);
+                        let builtins: Vec<&files::PluginFile> = self.plugins.iter().filter(|p| p.builtin).collect();
+                        if !builtins.is_empty() {
+                            group(ui, "BUILT-IN", 0);
+                            ui.add_space(4.0);
+                            for p in builtins {
+                                let page = Page::Plugin(p.file.clone());
+                                let on = !searching && self.page == page;
+                                if nav_item(ui, &t, on, Lead::Dot(dot_of(p)), &p.name, None).clicked() && !on {
+                                    clicks.page = Some(page);
+                                }
+                            }
+                        }
+                        group(ui, "PLUGINS", own);
+                        ui.add_space(4.0);
                         for p in self.plugins.iter().filter(|p| !p.builtin) {
                             let id = p.id.clone().unwrap_or_default();
                             let dot = dot_of(p);
@@ -296,7 +284,8 @@ impl App {
                             });
                         }
                     });
-                ui.add_space(2.0);
+                ui.add_space((ui.available_height() - h).max(6.0));
+                let top = ui.cursor().top();
                 let n = updates.len();
                 nav(
                     ui,
@@ -306,18 +295,14 @@ impl App {
                     "Get plugins",
                     (n > 0).then(|| n.to_string()),
                 );
-                // the update and Log sit at the bottom (their height is known from the last frame)
-                let id = egui::Id::new("nav-bottom");
-                let h = ui.ctx().data(|d| d.get_temp::<f32>(id)).unwrap_or(36.0);
-                ui.add_space((ui.available_height() - h).max(0.0));
-                let top = ui.cursor().top();
                 if let (Some(rel), true) = (&self.update, self.page != Page::Home) {
+                    ui.add_space(4.0);
                     let go = update_nudge(ui, &t, &rel.version, self.downloading.is_some());
                     if go {
                         clicks.update = true;
                         clicks.page = Some(Page::Home);
                     }
-                    ui.add_space(8.0);
+                    ui.add_space(4.0);
                 }
                 nav(ui, clicks, Page::Log, Lead::Icon(Icon::Log), "Log", None);
                 let used = ui.min_rect().bottom() - top;
@@ -464,20 +449,30 @@ impl App {
     /// Big title and a line under it, with buttons on the right.
     fn header(&self, ui: &mut Ui, title: &str, subtitle: &str, right: impl FnOnce(&mut Ui)) {
         let t = self.theme;
+        // the buttons on the right get what they used last frame; the title and subtitle the rest
+        let id = egui::Id::new("header-right").with(title);
+        let right_w = ui.ctx().data(|d| d.get_temp::<f32>(id)).unwrap_or(260.0);
         ui.horizontal(|ui| {
             ui.set_max_width(ui.available_width() - 30.0);
             ui.vertical(|ui| {
-                ui.set_max_width(ui.available_width() - 260.0);
+                ui.set_max_width((ui.available_width() - right_w - 24.0).max(120.0));
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.add(egui::Label::new(semi(title, 26.0).color(t.text)).truncate());
                 if !subtitle.is_empty() {
-                    ui.add(
-                        egui::Label::new(RichText::new(subtitle).size(13.5).color(t.muted))
-                            .truncate(),
-                    );
+                    ui.add(egui::Label::new(RichText::new(subtitle).size(13.5).color(t.muted)).wrap());
                 }
             });
-            ui.with_layout(Layout::right_to_left(Align::Center), right);
+            let used = ui
+                .with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let right_edge = ui.max_rect().right();
+                    right(ui);
+                    if ui.min_rect().width() > 0.0 { right_edge - ui.min_rect().left() } else { 0.0 }
+                })
+                .inner;
+            if (used - right_w).abs() > 0.5 {
+                ui.ctx().data_mut(|d| d.insert_temp(id, used));
+                ui.ctx().request_repaint();
+            }
         });
         ui.add_space(16.0);
     }
@@ -526,14 +521,28 @@ impl App {
                 // injected with another build of Prism (from before an update)
                 let older = g.injected && build.is_some() && g.build.is_some() && g.build != build;
                 let working = self.busy.contains(&g.pid) || self.reloading.contains(&g.pid);
+                let agent = self.agent.get(&g.pid).map(String::as_str).unwrap_or("");
+                let stuck = g.injected && agent == "stayed loaded";
+                let failed = agent.strip_prefix("failed: ").filter(|_| !g.injected && !working);
+                let failed_word = failed.map(|why| format!("Couldn't start: {why}"));
                 let (word, col) = if working && !g.injected {
                     ("Injecting…", t.accent)
+                } else if stuck {
+                    ("Off: restart the game to load Prism again", t.muted)
                 } else if self.unloading.contains(&g.pid) {
                     ("Unloading…", t.muted)
+                } else if g.injected && agent == "starting" {
+                    ("Starting…", t.accent)
                 } else if older {
                     ("Older version", t.accent)
                 } else if g.injected {
                     ("Injected", t.good)
+                } else if let Some(p) = &g.problem {
+                    (p.as_str(), t.bad)
+                } else if let Some(w) = &failed_word {
+                    (w.as_str(), t.bad)
+                } else if !g.is_189() {
+                    ("Doesn't look like 1.8.9", t.faint)
                 } else {
                     ("Not injected", t.faint)
                 };
@@ -547,7 +556,17 @@ impl App {
                         );
                         ui.add_space(4.0);
                         ui.vertical(|ui| {
-                            ui.set_max_width(ui.available_width() - 200.0);
+                            // room for the buttons on the right: none, one, or Unload and Reload
+                            let buttons = if working {
+                                40.0
+                            } else if stuck || (g.problem.is_some() && !g.injected) {
+                                10.0
+                            } else if g.injected && older {
+                                200.0
+                            } else {
+                                110.0
+                            };
+                            ui.set_max_width(ui.available_width() - buttons);
                             ui.spacing_mut().item_spacing.y = 0.0;
                             ui.add_space(3.0);
                             ui.add(egui::Label::new(semi(&g.title, 15.0).color(t.text)).truncate());
@@ -556,6 +575,8 @@ impl App {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if working {
                                 ui.add(egui::Spinner::new().size(18.0).color(t.accent));
+                            } else if stuck || (g.problem.is_some() && !g.injected) {
+                                // unloading again would wait forever / it can't go in: nothing to press
                             } else if g.injected {
                                 if Btn::secondary("Unload")
                                     .show(ui)
@@ -572,9 +593,10 @@ impl App {
                                 {
                                     clicks.game = Some((g.pid, GameAction::Reload));
                                 }
-                            } else if Btn::primary("Inject")
+                            } else if Btn::new("Inject", if g.is_189() { Look::Primary } else { Look::Secondary })
                                 .enabled(self.install.is_ok())
                                 .show(ui)
+                                .on_hover_text(if g.is_189() { "Adds Prism to this game" } else { "Prism is for Minecraft 1.8.9" })
                                 .clicked()
                             {
                                 clicks.game = Some((g.pid, GameAction::Inject));
@@ -811,9 +833,10 @@ impl App {
             for (id, secs) in &groups {
                 let values = self.values.get(id).unwrap_or(&empty);
                 let key_edits = &mut self.key_edits;
+                let name = self.plugins.iter().find(|p| p.id.as_deref() == Some(id.as_str())).map(|p| p.name.clone());
                 let mut source = |ui: &mut Ui, sid: &str| {
                     if let Some(src) = sources.iter().find(|s| s.id == sid) {
-                        source_body(ui, &t, src, key_edits, game_running, clicks);
+                        source_body(ui, &t, src, name.as_deref(), key_edits, game_running, clicks);
                     }
                 };
                 let acts = settings_ui::show(ui, &mut self.edit, id, secs, values, game_running, &mut source);
@@ -856,11 +879,11 @@ impl App {
                 return;
             };
             for src in &list {
-                widgets::card(ui, |ui| source_body(ui, &t, src, &mut self.key_edits, game_running, clicks));
+                widgets::card(ui, |ui| source_body(ui, &t, src, None, &mut self.key_edits, game_running, clicks));
             }
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Keys are only sent to each source's own site, never to plugins.")
+                RichText::new("Keys are encrypted and only sent to each source's own site. Plugins run in your game: install ones you trust.")
                     .size(12.0)
                     .color(t.faint),
             );
@@ -942,9 +965,10 @@ impl App {
                     let values = self.values.get(&id).unwrap_or(&empty);
                     let sources = self.sources.clone().unwrap_or_default();
                     let key_edits = &mut self.key_edits;
+                    let name = p.name.clone();
                     let mut source = |ui: &mut Ui, sid: &str| {
                         if let Some(src) = sources.iter().find(|s| s.id == sid) {
-                            source_body(ui, &t, src, key_edits, game_running, clicks);
+                            source_body(ui, &t, src, Some(name.as_str()), key_edits, game_running, clicks);
                         }
                     };
                     let acts = settings_ui::show(ui, &mut self.edit, &id, sections, values, game_running, &mut source);
@@ -1139,7 +1163,7 @@ impl App {
                             });
                         src.has_key |= self.saved_keys.contains(id);
                         widgets::card(ui, |ui| {
-                            source_body(ui, &t, &src, &mut self.key_edits, game_running, clicks);
+                            source_body(ui, &t, &src, None, &mut self.key_edits, game_running, clicks);
                             ui.add_space(2.0);
                             link(ui, &t, "Get a key", url);
                         });
@@ -1211,8 +1235,8 @@ impl App {
                 });
             }
         });
-        // a key pasted but not saved yet is saved on Next
-        if next {
+        // a key pasted but not saved yet is saved on Next, Done and Skip
+        if next || clicks.setup == Some(false) {
             for &(id, ..) in SETUP_KEYS {
                 if let Some(k) = self.key_edits.get(id).map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
                     if !clicks.keys.iter().any(|(i, _)| i == id) {
@@ -1328,6 +1352,8 @@ impl App {
     fn log_page(&mut self, ui: &mut Ui) {
         let t = self.theme;
         let mut copy = false;
+        let mut pick = None;
+        let shown = if self.log_app { 1 } else { 0 };
         self.header(ui, "Log", "What Prism did, newest at the bottom.", |ui| {
             if Btn::secondary("Open folder")
                 .icon(Icon::Folder)
@@ -1344,8 +1370,16 @@ impl App {
                 .on_hover_text("Copy the log")
                 .clicked();
         });
+        ui.horizontal(|ui| {
+            pick = widgets::segmented(ui, egui::Id::new("log-tab"), &["Game".to_string(), "App".to_string()], shown);
+        });
+        ui.add_space(10.0);
+        if let Some(i) = pick {
+            self.log_app = i == 1;
+        }
+        let text = if self.log_app { self.app_log.clone() } else { self.log.clone() };
         if copy {
-            ui.ctx().copy_text(self.log.clone());
+            ui.ctx().copy_text(text.clone());
             self.status = Some(("Copied the log".into(), true));
         }
         let h = ui.available_height() - 14.0;
@@ -1357,13 +1391,9 @@ impl App {
                 .inner_margin(Margin::symmetric(16.0, 12.0))
                 .show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
-                    if self.log.is_empty() {
-                        widgets::empty(
-                            ui,
-                            Icon::Log,
-                            "Nothing yet",
-                            "Prism writes here once it runs in a game.",
-                        );
+                    if text.is_empty() {
+                        let note = if self.log_app { "The app writes here when it injects or updates." } else { "Prism writes here once it runs in a game." };
+                        widgets::empty(ui, Icon::Log, "Nothing yet", note);
                         return;
                     }
                     ui.style_mut().interaction.selectable_labels = true;
@@ -1371,7 +1401,7 @@ impl App {
                         .auto_shrink([false, false])
                         .stick_to_bottom(true)
                         .show(ui, |ui| {
-                            ui.label(log_text(&self.log, &t));
+                            ui.label(log_text(&text, &t));
                         });
                 });
             widgets::outline(ui.painter(), frame.response.rect, 14.0, t.card_border);
@@ -1907,6 +1937,8 @@ fn source_body(
     ui: &mut Ui,
     t: &Theme,
     src: &files::SourceState,
+    // the plugin page it's on: that plugin's own words for what it's used for
+    plugin: Option<&str>,
     key_edits: &mut HashMap<String, String>,
     game_running: bool,
     clicks: &mut Clicks,
@@ -1935,12 +1967,15 @@ fn source_body(
             }
         });
     });
-    if !src.what.is_empty() || !src.users.is_empty() {
+    let what = plugin
+        .and_then(|n| src.whats.iter().find(|(k, w)| k == n && !w.is_empty()))
+        .map_or(src.what.as_str(), |(_, w)| w.as_str());
+    if !what.is_empty() || !src.users.is_empty() {
         ui.horizontal_wrapped(|ui| {
-            if !src.what.is_empty() {
-                ui.label(RichText::new(&src.what).size(12.5).color(t.muted));
+            if !what.is_empty() {
+                ui.label(RichText::new(what).size(12.5).color(t.muted));
             }
-            if !src.users.is_empty() {
+            if !src.users.is_empty() && plugin.is_none() {
                 ui.label(RichText::new(format!("Used by {}", src.users.join(", "))).size(12.5).color(t.faint));
             }
         });
@@ -1951,10 +1986,12 @@ fn source_body(
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         let buf = key_edits.entry(src.id.clone()).or_default();
-        let hint = if src.has_key {
-            "Key saved"
-        } else {
-            "Paste your key"
+        let plain = src.host.starts_with("http://");
+        let hint = match (src.has_key, plain) {
+            (true, false) => "Key saved",
+            (true, true) => "Key saved (sent unencrypted)",
+            (false, false) => "Paste your key",
+            (false, true) => "Paste your key (sent unencrypted)",
         };
         let buttons = 90.0 + if src.has_key { 120.0 } else { 0.0 };
         let resp = ui.add(

@@ -28,17 +28,20 @@ final class Shop {
     private Setting<Boolean> helper, middle;
     private Subscription drawn, clicked;
     private PluginContext ctx;
+    private java.util.function.BooleanSupplier inBedWars = () -> true;
 
     void settings(Section s) {
         helper = s.toggle("helper", "Shop helper", true).describe("Dims what you can't afford, marks what you have");
         middle = s.toggle("middle", "Middle-click in shops", true).describe("Clicks never pick up the item");
     }
 
-    void enable(PluginContext ctx) {
+    /** Only in a Bed Wars game: other games have menus named "... Shop" too. */
+    void enable(PluginContext ctx, java.util.function.BooleanSupplier inBedWars) {
         this.ctx = ctx;
+        this.inBedWars = inBedWars;
         drawn = ctx.events().on(ContainerDrawEvent.class, this::draw);
         clicked = ctx.events().on(ContainerClickEvent.class, e -> {
-            if (!middle.get() || !shop(e.container())) return;
+            if (!middle.get() || !shop(e.container()) || !this.inBedWars.getAsBoolean()) return;
             if (e.button() == 0 && e.mode() == 0 && e.slot() >= 0 && e.slot() < e.container().size()) e.middleClick();
         });
     }
@@ -56,7 +59,7 @@ final class Shop {
 
     private void draw(ContainerDrawEvent e) {
         Container c = e.container();
-        if (!helper.get() || !shop(c)) return;
+        if (!helper.get() || !shop(c) || !inBedWars.getAsBoolean()) return;
         LocalPlayer me = ctx.game().player();
         int[] have = me == null ? new int[4] : resources(me.inventory());
         for (int i = 0; i < c.size(); i++) {

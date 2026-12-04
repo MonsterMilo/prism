@@ -17,8 +17,9 @@ import prism.api.event.ChatScreenKeyEvent;
  */
 final class Tabs {
     static final int HEIGHT = 11, GAP = 2, PAD = 4;
-    private static final int SHOWN_BG = 0xC0202028, HIDDEN_BG = 0x80000000, DOT = 0xFFFF5555;
-    private static final String ALL = "All", SEARCH = "Search";
+    private static final int SHOWN_BG = 0xFF34343E, HIDDEN_BG = 0xF0101014;   // solid: the bar sits on the hotbar
+    private static final int DOT = 0xFFFF5555;
+    private static final String ALL = "All", SEARCH = "Search", PRISM = "[Prism] ";
 
     /** The kinds picked; empty is All. */
     private final Set<Kind> shown = EnumSet.noneOf(Kind.class);
@@ -32,13 +33,14 @@ final class Tabs {
 
     /** Whether a message shows with the tabs picked and the search typed. */
     boolean visible(String text) {
-        if (tabs && !shown.isEmpty() && !shown.contains(Kind.of(text))) return false;
+        // Prism's own lines are answers to you (commands, alerts): every tab shows them
+        if (tabs && !shown.isEmpty() && !text.startsWith(PRISM) && !shown.contains(Kind.of(text))) return false;
         return !searching || query.isEmpty() || text.toLowerCase(Locale.ROOT).contains(query);
     }
 
     /** A server message came: a dot on its tab if it's hidden now. */
     void arrived(String text) {
-        if (!tabs || shown.isEmpty()) return;
+        if (!tabs || shown.isEmpty() || text.startsWith(PRISM)) return;
         Kind k = Kind.of(text);
         if (!shown.contains(k)) unread.add(k);
     }

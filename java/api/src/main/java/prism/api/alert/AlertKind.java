@@ -6,6 +6,13 @@ public interface AlertKind {
 
     String label();
 
+    /**
+     * The short word in front of the text on cards, when the table's label is too long for that
+     * (e.g. label "Teammate finals and beds", tag "Teammate"). The label by default; "" shows none.
+     * Returns this kind.
+     */
+    AlertKind tag(String tag);
+
     int color();
 
     /** Whether the player has this kind going to {@code route} right now. */

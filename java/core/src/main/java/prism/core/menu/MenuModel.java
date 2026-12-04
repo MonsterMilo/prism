@@ -85,12 +85,15 @@ public interface MenuModel {
     /** One source on the Sources and keys page. Keys themselves are never here, only whether one is set. */
     final class SourceRow {
         public final String id, label, what, host, status, users;
+        /** What each plugin uses it for (plugin name -> what): a plugin's own page shows its own. */
+        public final java.util.Map<String, String> whats;
         public final boolean needsKey, hasKey, enabled, canTest;
         /** The last test: true works, false failed, null not tested. */
         public final Boolean ok;
 
         public SourceRow(String id, String label, String what, String host, boolean needsKey, boolean hasKey, boolean enabled,
-                         boolean canTest, Boolean ok, String status, String users) {
+                         boolean canTest, Boolean ok, String status, String users, java.util.Map<String, String> whats) {
+            this.whats = whats == null ? java.util.Collections.<String, String>emptyMap() : whats;
             this.id = id;
             this.label = label;
             this.what = what;

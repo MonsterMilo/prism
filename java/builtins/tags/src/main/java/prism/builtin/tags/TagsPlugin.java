@@ -78,6 +78,8 @@ public final class TagsPlugin implements Plugin {
     private final Map<UUID, UUID> named = new ConcurrentHashMap<>();
     private final Map<UUID, String> realNames = new ConcurrentHashMap<>();
     private long trickAt;
+    /** Lookups kept before they're all forgotten at the next server (each is asked again when seen). */
+    private static final int KEEP = 20_000;
 
     @Override
     public void onEnable(PluginContext ctx) {
@@ -85,17 +87,17 @@ public final class TagsPlugin implements Plugin {
         urchin = ctx.sources().source("urchin", "Urchin", "Blacklist tags", "api.urchin.gg")
                 .key("X-API-Key").test("/v3/player/tags?name=Notch");
         aurora = ctx.sources().source("aurora", "Aurora", "Blacklist tags", "api.bordic.xyz").key("?key").optionalKey();
-        tricklist = ctx.sources().source("tricklist", "Tricklist", "Blacklist tags (TrickAPI)", "trickapi.duckdns.org")
+        tricklist = ctx.sources().source("tricklist", "Tricklist", "Blacklist tags", "trickapi.duckdns.org")
                 .key("API-Key").test("/api/tricklist/view-tags?search=Notch");
         xadia = ctx.sources().source("xadia", "Xadia", "Blacklist tags", "xadia.club").key("?key").test("/v1/key");
         hypixel = ctx.sources().hypixel();
 
-        Section gen = ctx.settings().section("general", "Blacklist Tags");
+        Section gen = ctx.settings().section("general", "General");
         icons = gen.toggle("icons", "Icons in tab", true).describe("A tag's icon after their name");
         above = gen.toggle("above", "Icons above names", true).describe("The same icons over their head");
-        score = gen.toggle("score", "Sniper score", true).describe("Rows turn light red from 50, dark red from 150");
+        score = gen.toggle("score", "Sniper score", true).describe("Tints risky players' rows in tab: light red from 50, dark from 150");
         verified = gen.toggle("verified", "Checked tags only", false).describe("Leaves out automatic and unconfirmed tags");
-        dcStart = gen.toggle("dcstart", "Disconnects at game start", true).describe("Risky players' disconnect share when a game starts");
+        dcStart = gen.toggle("dcstart", "Disconnects at game start", true).describe("At game start, says which risky players often disconnect");
         Section src = ctx.settings().section("sources", "Blacklists").describe("Urchin, Tricklist and Xadia need your key");
         src.source(urchin);
         src.source(aurora);
@@ -122,6 +124,13 @@ public final class TagsPlugin implements Plugin {
             startAt = 0;
             told.clear();
             named.clear();
+            realNames.clear();
+            if (asked.values().stream().mapToInt(Map::size).sum() > KEEP) {   // a long session: start over, not grow forever
+                found.clear();
+                asked.clear();
+                statPoints.clear();
+                finals.clear();
+            }
             askParty();
         });
         askParty();
@@ -166,18 +175,23 @@ public final class TagsPlugin implements Plugin {
         }
         if (score.get() && hypixel.hasKey()) {
             for (UUID id : due("hypixel", players, now, Integer.MAX_VALUE)) {
-                hypixel.get("/v2/player?uuid=" + Tag.plain(id)).thenAccept(r -> ctx.scheduler().runOnClientThread(() -> {
+                hypixel.get("/v2/player?uuid=" + Tag.plain(id)).thenAccept(r -> {
                     if (!r.ok()) return;   // asked again in a while
-                    try {
-                        Object player = Json.at(Json.parse(r.body()), "player");
-                        statPoints.put(id, Score.fromStats(player, System.currentTimeMillis()));
-                        int[] f = Score.finals(player instanceof Map ? Json.obj(player, "stats.Bedwars") : null);
-                        if (f != null) finals.put(id, f);
-                        put("hypixel", id, new ArrayList<>());
+                    Object player;
+                    try {   // parsed here, off the client thread: a whole player is big
+                        player = Json.at(Json.parse(r.body()), "player");
                     } catch (RuntimeException ex) {
                         ctx.log().warn("bad reply from Hypixel: " + ex.getMessage());
+                        return;
                     }
-                }));
+                    int points = Score.fromStats(player, System.currentTimeMillis());
+                    int[] f = Score.finals(player instanceof Map ? Json.obj(player, "stats.Bedwars") : null);
+                    ctx.scheduler().runOnClientThread(() -> {
+                        statPoints.put(id, points);
+                        if (f != null) finals.put(id, f);
+                        put("hypixel", id, new ArrayList<>());
+                    });
+                });
             }
         }
         show(players);
@@ -222,7 +236,7 @@ public final class TagsPlugin implements Plugin {
         ctx.game().say("Disconnects" + Style.SEP + String.join("§7, ", parts), String.join("\n", hover));
     }
 
-    private boolean usable(Source s) { return s.enabled() && s.hasKey(); }
+    private static boolean usable(Source s) { return s.usable(); }
 
     /** Players the source hasn't been asked about yet (or whose lookup failed a while ago), at most `max`. */
     private List<UUID> due(String source, List<UUID> players, long now, int max) {
@@ -419,7 +433,7 @@ public final class TagsPlugin implements Plugin {
     // ------------------------------------------------------------------ /tag
 
     private void tagCommand(CommandCall call) throws CommandException {
-        if (call.args().size() < 2) throw new CommandException("Usage: §e/tag <player> <reason>");
+        if (call.args().size() < 2) throw CommandException.usage();
         if (!urchin.hasKey()) throw new CommandException("Add your Urchin key in Blacklist Tags (or Sources and keys) first");
         if (!urchin.enabled()) throw new CommandException("Urchin is turned off in Blacklist Tags");
         String name = call.arg(0);

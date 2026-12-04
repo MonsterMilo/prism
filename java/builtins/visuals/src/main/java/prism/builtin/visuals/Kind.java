@@ -16,8 +16,12 @@ enum Kind {
     private static final Pattern SENDER = Pattern.compile(
             "^(?:(?:Party|P|Guild|G|Officer|O|Friend|F) > |(?:From|To) )?(?:\\[[^\\]]*\\] )*([A-Za-z0-9_]{1,16})(?: \\[[^\\]]*\\])?: ");
 
+    /** Hypixel's own party lines (invites, joins, leaves, the member list), which have no "Party >". */
+    private static final Pattern PARTY_SYSTEM = Pattern.compile("(?i)\\bparty\\b");
+
     static Kind of(String text) {
         if (text.startsWith("Party > ") || text.startsWith("P > ")) return PARTY;
+        if (PARTY_SYSTEM.matcher(text).find() && !SENDER.matcher(text).find()) return PARTY;
         if (text.startsWith("Guild > ") || text.startsWith("G > ") || text.startsWith("Officer > ") || text.startsWith("O > ")) return GUILD;
         if (text.startsWith("Friend > ") || text.startsWith("F > ") || DM.matcher(text).find()) return DMS;
         return GAME;

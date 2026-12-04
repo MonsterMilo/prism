@@ -38,7 +38,7 @@ public final class Native {
     }
 
     /**
-     * Retransforms a loaded class (JVMTI): its current bytes go through {@code transformer}, whose
+     * Retransforms a loaded class (JVMTI): its original bytes (not those of an earlier retransform) go through {@code transformer}, whose
      * result becomes the class. {@code null} restores the class as the game loaded it.
      * Returns 0, a JVMTI error code, or -1 when the agent can't do it.
      */

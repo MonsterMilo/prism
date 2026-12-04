@@ -236,7 +236,8 @@ Prism patches a few game methods to raise its events:
 
 - Plugins declare web sources (id, label, host, where the key goes, a test path); Hypixel is built in.
   Requests run on "Prism Web" threads over HTTPS to the declared host only (no redirects), with the
-  key added by the core, so plugins never hold keys.
+  key added by the core, so plugins aren't handed keys (they run in the game's JVM, so this is a
+  guard against mistakes, not against a hostile plugin). Built-in source ids are bound to their hosts.
 - Keys live in `config/prism.sources.json` as `dpapi:<base64>`: DPAPI for the Windows user, through
   the agent's `Native.crypt0` in the game and `native/shared/secret.rs` in the app (`plain:` only off
   Windows, for tests). `off` lists sources the player turned off.

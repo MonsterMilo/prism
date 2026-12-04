@@ -105,7 +105,8 @@ final class CoreLog {
                 written += s.length() + 1;
                 if (written > MAX_BYTES) {
                     out.write("log is full (" + (MAX_BYTES >> 20) + " MB): nothing more is written this session\n");
-                    close();
+                    out.close();   // keeps prism.lock: another game started now must still use its own log
+                    out = null;
                     return;
                 }
                 out.write(s);

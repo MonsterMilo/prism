@@ -3,7 +3,6 @@ package prism.builtin.stats;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import prism.api.json.Json;
@@ -34,8 +33,15 @@ final class Guilds {
     private static final long RETRY_MS = 2 * 60_000;
 
     private final Source hypixel;
-    private final Map<UUID, Guild> byPlayer = new ConcurrentHashMap<>();
-    private final Map<UUID, Long> failedAt = new ConcurrentHashMap<>();
+    /** Each player's guild, the least recently used going past {@code KEEP} (a reply names every member). */
+    private final Map<UUID, Guild> byPlayer = lru();
+    private final Map<UUID, Long> failedAt = lru();
+
+    private static <V> Map<UUID, V> lru() {
+        return java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<UUID, V>(64, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<UUID, V> e) { return size() > KEEP; }
+        });
+    }
     private final AtomicInteger asking = new AtomicInteger();
 
     Guilds(Source hypixel) { this.hypixel = hypixel; }
@@ -55,7 +61,7 @@ final class Guilds {
     }
 
     private void ask(UUID id) {
-        if (asking.get() >= AT_ONCE || byPlayer.size() > KEEP) return;
+        if (asking.get() >= AT_ONCE) return;
         asking.incrementAndGet();
         byPlayer.put(id, PENDING);
         hypixel.get("/v2/guild?player=" + id.toString().replace("-", "")).whenComplete((r, t) -> {
@@ -70,12 +76,13 @@ final class Guilds {
                 String tag = Json.str(g, "tag");
                 Guild guild = new Guild(String.valueOf(Json.str(g, "name")), tag == null ? "" : tag,
                         Ranks.code(Json.str(g, "tagColor"), '7'), Lookup.guildLevel(Json.num(g, "exp", 0).doubleValue()));
-                byPlayer.put(id, guild);
                 Object members = Json.at(g, "members");
                 if (members instanceof List) for (Object m : (List<?>) members) {
                     UUID u = uuid(Json.str(m, "uuid"));
                     if (u != null) byPlayer.put(u, guild);
                 }
+                byPlayer.put(id, guild);   // last, so the members can't push it out
+                failedAt.remove(id);
             } catch (RuntimeException e) {
                 byPlayer.put(id, FAILED);
                 failedAt.put(id, System.currentTimeMillis());
@@ -92,5 +99,8 @@ final class Guilds {
         }
     }
 
-    void clear() { byPlayer.clear(); }
+    void clear() {
+        byPlayer.clear();
+        failedAt.clear();
+    }
 }

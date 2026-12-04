@@ -20,7 +20,7 @@ final class Cleaner {
     private Setting<Boolean> shortNames, joins, ads, gg, white;
 
     void settings(Section s) {
-        shortNames = s.toggle("short", "Short channel names", true).describe("Party > becomes P >, Guild > G >, Friend > F >");
+        shortNames = s.toggle("short", "Short channel names", true).describe("Party, Guild and Friend become P, G and F");
         joins = s.toggle("joins", "Hide lobby joins", true).describe("Lines like \"[MVP+] Name joined the lobby!\"");
         ads = s.toggle("ads", "Hide ads", true).describe("Store links and Watchdog reports");
         gg = s.toggle("gg", "Hide gg messages", false).describe("Players saying only gg or gf");

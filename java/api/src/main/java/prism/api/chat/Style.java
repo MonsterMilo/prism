@@ -65,9 +65,9 @@ public final class Style {
         return " §8(" + where + ")";
     }
 
-    /** One row of a list: {@code ┣ text}, or {@code ┗ text} for the last one. */
+    /** One row of a list: {@code ├ text}, or {@code └ text} for the last one (the game draws these two cleanly). */
     public static String row(String text, boolean last) {
-        return (last ? "§8┗ " : "§8┣ ") + TEXT + text;
+        return (last ? "§8└ " : "§8├ ") + TEXT + text;
     }
 
     /** A stat: its label and value share a colour, e.g. {@code stat(Style.NUMBER, "WS", 4)}. */

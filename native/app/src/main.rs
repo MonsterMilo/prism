@@ -48,7 +48,29 @@ fn main() -> eframe::Result<()> {
             .with_min_inner_size([720.0, 480.0]),
         ..Default::default()
     };
-    eframe::run_native("Prism", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    // a crash or a window that can't open leaves a line in app.log (there's no console)
+    std::panic::set_hook(Box::new(|info| {
+        files::app_log(&files::home(), &format!("crashed: {info}"));
+    }));
+    let r = eframe::run_native("Prism", options, Box::new(|cc| Ok(Box::new(App::new(cc)))));
+    if let Err(e) = &r {
+        files::app_log(&files::home(), &format!("couldn't open the window: {e}"));
+        message_box(&format!("Prism couldn't open its window: {e}\n\nUpdating your graphics driver usually fixes this."));
+    }
+    r
+}
+
+#[cfg(windows)]
+fn message_box(text: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide("Prism"));
+    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR) };
+}
+
+#[cfg(not(windows))]
+fn message_box(text: &str) {
+    eprintln!("{text}");
 }
 
 enum Job {
@@ -90,6 +112,9 @@ struct Snapshot {
     values: HashMap<String, Map<String, Value>>,
     sources: Option<Vec<files::SourceState>>,
     log: String,
+    app_log: String,
+    /// each game's line from the agent (bin\status-<pid>): "starting", "started", "failed: …", "stayed loaded"
+    agent: HashMap<u32, String>,
 }
 
 impl Snapshot {
@@ -110,7 +135,8 @@ impl Snapshot {
                     let title = f.next().unwrap_or_default().to_string();
                     let injected = f.next() == Some("1");
                     let build = f.next().filter(|b| !b.is_empty()).map(str::to_string);
-                    GameProcess { pid: 1000 + i as u32, title, injected, build, exe: None }
+                    let problem = f.next().filter(|p| !p.is_empty()).map(str::to_string);
+                    GameProcess { pid: 1000 + i as u32, title, injected, build, exe: None, problem }
                 })
                 .collect();
         }
@@ -135,7 +161,9 @@ impl Snapshot {
         };
         let log = files::log_tail(home, name, 200);
         let sources = files::sources(home);
-        Snapshot { taken, games, plugins, disabled, schemas, values, sources, log }
+        let agent = files::agent_status(home, &games.iter().map(|g| g.pid).collect::<Vec<_>>());
+        let app_log = files::log_tail(home, "app.log", 200);
+        Snapshot { taken, games, plugins, disabled, schemas, values, sources, log, app_log, agent }
     }
 }
 
@@ -244,6 +272,11 @@ struct App {
     busy: HashSet<u32>,
     /// games being reloaded: unloading, then injected again with this build
     reloading: HashSet<u32>,
+    /// the agent's line per game (see Snapshot::agent)
+    agent: HashMap<u32, String>,
+    /// app.log's tail, and whether the Log page shows it instead of the game's log
+    app_log: String,
+    log_app: bool,
     jobs_tx: mpsc::Sender<Job>,
     jobs_rx: mpsc::Receiver<Job>,
     /// the running exe (what an update replaces)
@@ -322,6 +355,9 @@ impl App {
             auto_tried: HashSet::new(),
             busy: HashSet::new(),
             reloading: HashSet::new(),
+            agent: HashMap::new(),
+            app_log: String::new(),
+            log_app: false,
             jobs_tx,
             jobs_rx,
             exe: std::env::current_exe().ok(),
@@ -427,6 +463,17 @@ impl App {
         self.reloading.retain(|pid| live.contains(pid));
         // a load that outlasted the inject call: done once the DLL is there (or the game is gone)
         self.busy.retain(|pid| live.contains(pid) && !injected.contains(pid));
+        // Prism stayed in the game after an unload: nothing more will happen until it restarts
+        self.unloading.retain(|pid| snap.agent.get(pid).map(String::as_str) != Some("stayed loaded"));
+        for (pid, line) in &snap.agent {
+            if self.agent.get(pid) != Some(line) {
+                if let Some(why) = line.strip_prefix("failed: ") {
+                    files::app_log(&self.home, &format!("game {pid}: Prism couldn't start: {why}"));
+                    self.status = Some((format!("Prism couldn't start: {why}"), false));
+                }
+            }
+        }
+        self.agent = snap.agent;
         let reload: Vec<u32> = done.into_iter().filter(|pid| self.reloading.remove(pid) && live.contains(pid)).collect();
         self.games = snap.games;
         self.plugins = snap.plugins;
@@ -435,6 +482,7 @@ impl App {
         self.values = snap.values;
         self.sources = snap.sources;
         self.log = snap.log;
+        self.app_log = snap.app_log;
         for pid in reload {
             self.inject(pid);
         }
@@ -518,7 +566,7 @@ impl App {
         let due: Vec<u32> = self
             .games
             .iter()
-            .filter(|g| g.is_189() && !g.injected && !self.busy.contains(&g.pid) && !self.auto_tried.contains(&g.pid))
+            .filter(|g| g.is_189() && g.problem.is_none() && !g.injected && !self.busy.contains(&g.pid) && !self.auto_tried.contains(&g.pid))
             .filter(|g| {
                 self.first_seen
                     .get(&g.pid)
@@ -628,7 +676,11 @@ impl eframe::App for App {
             self.auto_inject();
         }
         // the refresher wakes us on new data; this only keeps the auto-inject delay moving
-        ctx.request_repaint_after(Duration::from_secs(1));
+        let waiting = self.settings.auto_inject
+            && self.games.iter().any(|g| g.is_189() && g.problem.is_none() && !g.injected && !self.auto_tried.contains(&g.pid));
+        if waiting {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
         // back to the window after a while: look for a release again
         let focused = ctx.input(|i| i.focused);
         if focused && !self.focused && self.settings.check_updates && self.update_at.elapsed() >= UPDATE_ON_FOCUS {

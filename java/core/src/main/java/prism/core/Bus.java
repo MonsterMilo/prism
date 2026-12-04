@@ -93,6 +93,9 @@ final class Bus {
             // Prism's own events come from the game; a plugin faking one would fool everyone else
             if (event.getClass().getName().startsWith("prism.api.event."))
                 throw new IllegalArgumentException(event.getClass().getSimpleName() + " is posted by Prism only");
+            // who a nick is: only Prism's Nicks says so (Stats and Blacklist Tags trust it)
+            if (event instanceof prism.api.nicks.NickNamedEvent && !"nicks".equals(name))
+                throw new IllegalArgumentException("NickNamedEvent is posted by Prism's Nicks only");
             return Bus.this.post(event);
         }
 

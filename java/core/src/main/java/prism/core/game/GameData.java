@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +53,17 @@ public final class GameData {
         this.checkThread = checkThread;
     }
 
+    /** What the game is playing as right now (changes with every new world and respawn), or null. */
+    public Object identity() {
+        try {
+            Object mc = minecraft.get();
+            Object p = mc == null ? null : m.get("Minecraft#thePlayer", mc);
+            return p != null ? p : mc == null ? null : m.get("Minecraft#theWorld", mc);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     public LocalPlayer player() {
         return safe("player", null, () -> {
             Object mc = minecraft.get();
@@ -61,7 +71,10 @@ public final class GameData {
             Object world = m.get("Minecraft#theWorld", mc);
             if (p == null || world == null) return null;
             LocalSnap s = new LocalSnap();
-            fill(s, p, m.call("World#getScoreboard", world), tabIds(mc));
+            Map<UUID, String> tab = tabNames(mc);
+            fill(s, p, m.call("World#getScoreboard", world), tab.keySet());
+            String shown = s.uuid == null ? null : tab.get(s.uuid);
+            s.shownName = shown != null ? shown : s.name;
             s.maxHealth = (Float) m.call("EntityLivingBase#getMaxHealth", p);
             s.absorption = (Float) m.call("EntityLivingBase#getAbsorptionAmount", p);
             Object food = m.call("EntityPlayer#getFoodStats", p);
@@ -105,7 +118,7 @@ public final class GameData {
             Object world = m.get("Minecraft#theWorld", mc);
             if (world == null) return null;
             Object scoreboard = m.call("World#getScoreboard", world);
-            Set<UUID> tab = tabIds(mc);
+            Set<UUID> tab = tabNames(mc).keySet();
             Map<Object, PlayerSnap> seen = new IdentityHashMap<>();
             List<Player> players = new ArrayList<>();
             for (Object e : ((List<?>) m.get("World#playerEntities", world)).toArray()) {
@@ -178,7 +191,7 @@ public final class GameData {
                         : team == null ? name : team.prefix() + name + team.suffix();
                 out.add(new TabSnap(name, profileId(profile), shown,
                         (Integer) m.call("NetworkPlayerInfo#getResponseTime", info),
-                        mode(m.call("NetworkPlayerInfo#getGameType", info)), team, textures(profile)));
+                        mode(m.call("NetworkPlayerInfo#getGameType", info)), team, () -> textures(profile)));
             }
             out.sort((a, b) -> {
                 int c = Boolean.compare(a.gameMode == GameMode.SPECTATOR, b.gameMode == GameMode.SPECTATOR);
@@ -278,14 +291,15 @@ public final class GameData {
         s.team = scoreboard == null || s.name == null ? null : team(m.call("Scoreboard#getPlayersTeam", scoreboard, s.name));
     }
 
-    /** The UUIDs in the tab list. */
-    private Set<UUID> tabIds(Object mc) {
-        Set<UUID> ids = new HashSet<>();
+    /** The tab list's names by UUID. */
+    private Map<UUID, String> tabNames(Object mc) {
+        Map<UUID, String> ids = new java.util.HashMap<>();
         Object net = m.get("EntityPlayerSP#sendQueue", m.get("Minecraft#thePlayer", mc));
         if (net == null) return ids;
         for (Object info : ((Collection<?>) m.call("NetHandlerPlayClient#getPlayerInfoMap", net)).toArray()) {
-            UUID id = profileId(m.call("NetworkPlayerInfo#getGameProfile", info));
-            if (id != null) ids.add(id);
+            Object profile = m.call("NetworkPlayerInfo#getGameProfile", info);
+            UUID id = profileId(profile);
+            if (id != null) ids.put(id, profileName(profile));
         }
         return ids;
     }
@@ -325,12 +339,10 @@ public final class GameData {
     /** The profile's "textures" property value (authlib's PropertyMap is a Guava Multimap), or null. */
     private static String textures(Object profile) {
         try {
-            Object props = profile.getClass().getMethod("getProperties").invoke(profile);
+            Object props = method(profile.getClass(), "getProperties").invoke(profile);
             if (props == null) return null;
-            Method get = props.getClass().getMethod("get", Object.class);
-            get.setAccessible(true);
-            for (Object p : (java.util.Collection<?>) get.invoke(props, "textures")) {
-                Object v = p.getClass().getMethod("getValue").invoke(p);
+            for (Object p : (java.util.Collection<?>) method(props.getClass(), "get", Object.class).invoke(props, "textures")) {
+                Object v = method(p.getClass(), "getValue").invoke(p);
                 if (v instanceof String) return (String) v;
             }
         } catch (ReflectiveOperationException | RuntimeException e) {
@@ -339,11 +351,24 @@ public final class GameData {
         return null;
     }
 
+    /** Methods by class and name, so each is looked up once (these run for every player, every tick). */
+    private static final Map<String, Method> METHODS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static Method method(Class<?> c, String name, Class<?>... params) throws NoSuchMethodException {
+        String key = c.getName() + "#" + name + params.length;
+        Method x = METHODS.get(key);
+        if (x == null) {
+            x = c.getMethod(name, params);
+            x.setAccessible(true);
+            METHODS.put(key, x);
+        }
+        return x;
+    }
+
     private static Object profileCall(Object profile, String method) {
         if (profile == null) return null;
         try {
-            Method x = profile.getClass().getMethod(method);
-            return x.invoke(profile);
+            return method(profile.getClass(), method).invoke(profile);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("GameProfile." + method + " failed", e);
         }

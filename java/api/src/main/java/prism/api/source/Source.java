@@ -17,17 +17,20 @@ public interface Source {
     /** A path whose answer 200 means the key works, for the page's Test button. Returns this. */
     Source test(String path);
 
-    /** False while the player has it turned off. */
     /**
      * This plugin's requests also work without a key: sent without one until the player pastes one.
      * Returns this.
      */
     default Source optionalKey() { return this; }
 
+    /** False while the player has it turned off. */
     boolean enabled();
 
     /** Whether the player has pasted a key (always true for a source without one). */
     boolean hasKey();
+
+    /** Whether a request can go now: turned on, and with a key unless {@link #optionalKey()} said it isn't needed. */
+    default boolean usable() { return enabled() && hasKey(); }
 
     /**
      * GET {@code https://<host><path>}. Never fails: a turned-off source, a missing key, the rate

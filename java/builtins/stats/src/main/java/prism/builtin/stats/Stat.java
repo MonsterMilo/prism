@@ -60,7 +60,7 @@ enum Stat {
     /** The cell for a player, coloured or plain. */
     String cell(Bedwars b, boolean colours) {
         switch (this) {
-            case STARS: return colours ? starText(b.star) : "§7" + b.star + symbol(b.star);
+            case STARS: return colours ? starText(b.star) : "§7[" + b.star + symbol(b.star) + "]";
             case FKDR: return num(b.fkdr(), T_FKDR, colours, true);
             case WLR: return num(b.wlr(), T_WLR, colours, true);
             case BBLR: return num(b.bblr(), T_BBLR, colours, true);

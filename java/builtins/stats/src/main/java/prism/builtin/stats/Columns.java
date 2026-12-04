@@ -108,6 +108,7 @@ final class Columns {
     private static Col month(String label, String heading, MonthCell cell) {
         return new Col(label, heading, "Monthly", (v, c) -> {
             if (v.month == null) return "§8…";
+            if (v.month == Monthly.UNKNOWN) return "§8?";
             Bedwars b = Monthly.stats(v.month, v.prefix);
             return b == null ? "§8-" : cell.of(b, c);
         }, false, true);

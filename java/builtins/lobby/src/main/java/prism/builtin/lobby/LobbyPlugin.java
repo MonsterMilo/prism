@@ -80,7 +80,7 @@ public final class LobbyPlugin implements Plugin {
             Pattern.compile("^" + RANK + "(\\w{1,16}) was removed from your party because they disconnected\\.?$")};
     private static final Pattern[] PARTY_CLEAR = {
             Pattern.compile("^You left the party\\.$"), Pattern.compile("^You are not currently in a party\\.$"),
-            Pattern.compile("^You have been kicked from the party.*"), Pattern.compile(".*disbanded the party!?$"),
+            Pattern.compile("^You have been kicked from the party.*"), Pattern.compile("^" + RANK + "\\w{1,16} has disbanded the party!?$"),
             Pattern.compile("^The party was disbanded.*")};
     private static final Pattern PARTY_WITH = Pattern.compile("^You'll be partying with: (.+)$");
 
@@ -92,6 +92,8 @@ public final class LobbyPlugin implements Plugin {
     private final Set<String> party = new HashSet<>();
     private int partyCount = -1;   // from the Mod API (you too), -1 = not known
     private boolean asked, answered, askDone;
+    /** Whether you lead your party (true when you're not in one), from the Mod API. */
+    private boolean leading = true;
     private long askAt;
 
     // dodging, across lobbies
@@ -138,15 +140,15 @@ public final class LobbyPlugin implements Plugin {
         nickAlerts = p.toggle("nicks", "Nick joins", true).describe("Says when a nick joins");
         window = p.choice("window", "Party window", "100 ms", WINDOWS).describe("Join lines this close together count as one party");
 
-        Section d = ctx.settings().section("dodge", "Auto dodge").describe("Never in the last 2 seconds before the start");
-        dodgeOn = d.toggle("on", "Auto dodge", false).describe("Turns every dodge below on or off");
+        Section d = ctx.settings().section("dodge", "Auto dodge").describe("Leaves the lobby for you when one of these joins. Never in the last 2 seconds");
+        dodgeOn = d.toggle("on", "Auto dodge", false).describe("Master switch for the dodges below");
         partyOn = d.toggle("parties", "Parties", false).describe("Dodges when a party joins");
         partyDodge = d.choice("partysize", "Party size", "3+", PARTY_SIZES).describe("How big a party it dodges");
         nickOn = d.toggle("nicks", "Nicks", false).describe("Dodges when nicks are in the lobby");
         nickDodge = d.choice("nickcount", "Nick count", "1+", COUNTS).describe("How many nicks it dodges");
-        openOn = d.toggle("open", "Open queue", false).describe("Dodges when players were in the lobby before you");
-        openDodge = d.choice("opencount", "Open queue size", "2+", COUNTS).describe("How many players it dodges");
-        split = d.toggle("split", "Party split", false).describe("Dodges when your party doesn't all make it in");
+        openOn = d.toggle("open", "Lobby had players", false).describe("Dodges when players were in the lobby before you");
+        openDodge = d.choice("opencount", "Players there", "2+", COUNTS).describe("How many players it dodges");
+        split = d.toggle("split", "Party left behind", false).describe("Dodges when your party doesn't all make it in");
         command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge");
 
         Section pc = ctx.settings().section("partychat", "Party chat").describe("Only while you're in a party");
@@ -226,15 +228,17 @@ public final class LobbyPlugin implements Plugin {
 
     /** Who's in tab and in the world, and when each first showed (also run before each chat line). */
     private void scan() {
-        if (!pregame) return;
+        if (!pregame || started) return;   // only pregame needs it
         long now = System.currentTimeMillis();
         List<TabEntry> tab;
+        prism.api.game.World world;
         try {
             tab = ctx.game().tabList();
+            world = ctx.game().world();
         } catch (RuntimeException e) {
             return;
         }
-        if (!started) {
+        {
             Set<String> current = new HashSet<>();
             for (TabEntry e : tab) {
                 if (e.name() == null) continue;
@@ -249,11 +253,11 @@ public final class LobbyPlugin implements Plugin {
             lastTab.clear();
             lastTab.addAll(current);
         }
-        if (ctx.game().world() == null) return;
-        for (Player pl : ctx.game().world().players()) {
+        if (world == null) return;
+        for (Player pl : world.players()) {
             if (pl.name() == null) continue;
             int id = pl.entityId();
-            if (!started && spawnIds.add(id)) {
+            if (spawnIds.add(id)) {
                 String lower = plain(pl.name()).toLowerCase(Locale.ROOT);
                 entities.put(lower, id);
                 spawns.add(new Spawn(id, lower, now));
@@ -327,6 +331,8 @@ public final class LobbyPlugin implements Plugin {
             if (lobby != lobbyId) return;
             if (p != null) {
                 partyCount = p.inParty() ? p.members().size() : 0;
+                java.util.UUID me = ctx.game().player() == null ? null : ctx.game().player().uuid();
+                leading = !p.inParty() || p.leader() == null || p.leader().equals(me);
                 answered = true;
             }
             askDone = true;
@@ -374,6 +380,7 @@ public final class LobbyPlugin implements Plugin {
 
     /** How many are in your party, you included. */
     int partySize() {
+        if (answered && partyCount >= 0) return Math.max(partyCount, 1);   // the Mod API's count, for this lobby
         return Math.max(Math.max(party.size() + 1, partyCount), 1);
     }
 
@@ -382,12 +389,13 @@ public final class LobbyPlugin implements Plugin {
         if (mode.contains("EIGHT_ONE")) return 1;
         if (mode.contains("EIGHT_TWO")) return 2;
         if (mode.contains("FOUR_THREE")) return 3;
+        if (mode.contains("CASTLE")) return 40;
         return 4;
     }
 
     private String myName() {
         try {
-            String n = ctx.game().player() != null ? ctx.game().player().name() : null;
+            String n = ctx.game().player() != null ? ctx.game().player().shownName() : null;
             return n == null ? "" : n;
         } catch (RuntimeException e) {
             return "";
@@ -441,6 +449,7 @@ public final class LobbyPlugin implements Plugin {
         long since = System.currentTimeMillis();
         Runnable[] poll = new Runnable[1];
         poll[0] = () -> {
+            if (lobby != lobbyId) return;
             if (askDone || System.currentTimeMillis() - since >= waitFor) done.run();
             else ctx.scheduler().later(50, poll[0]);
         };
@@ -731,6 +740,11 @@ public final class LobbyPlugin implements Plugin {
     }
 
     private void dodge(String what, String partyNotice) {
+        if (partySize() > 1 && !leading) {   // leaving alone would split the party: only its leader dodges
+            dodged = true;
+            say(what + " §8(not dodging: you're not the party leader)");
+            return;
+        }
         dodged = true;
         say("§cDodging" + Style.SEP + what);
         if (pcDodges.get() && partySize() > 1) {

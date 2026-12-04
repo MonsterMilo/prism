@@ -20,6 +20,8 @@ pub struct GameProcess {
     pub build: Option<String>,
     /// Full path of the process's program (e.g. Lunar's javaw.exe), if readable.
     pub exe: Option<String>,
+    /// Why Prism can't go into this game (32-bit Java, runs as administrator), shown instead of Inject.
+    pub problem: Option<String>,
 }
 
 /// The build in an agent DLL's file name: "prism_agent-0123abcd4567.dll" -> "0123abcd4567".
@@ -61,7 +63,7 @@ pub fn request_unload(bin_dir: &Path, pid: u32) -> std::io::Result<()> {
 mod tests {
     #[test]
     fn is_189() {
-        let g = |title: &str| super::GameProcess { pid: 1, title: title.into(), injected: false, build: None, exe: None };
+        let g = |title: &str| super::GameProcess { pid: 1, title: title.into(), injected: false, build: None, exe: None, problem: None };
         assert!(g("Lunar Client 1.8.9 (v2.18.3-2451)").is_189());
         assert!(g("Minecraft 1.8.9").is_189());
         assert!(!g("Lunar Client 1.21.4").is_189());
