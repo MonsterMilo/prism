@@ -170,7 +170,7 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
             if (added == 0) return;
             String text = textOf(component);
             for (Predicate<String> f : filters) {
-                if (!f.test(text)) {
+                if (!visible(f, text)) {
                     for (int i = 0; i < added; i++) drawn.remove(0);
                     return;
                 }
@@ -179,7 +179,7 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
             if (who != null) faces.put(drawn.get(added - 1), who);
         } catch (RuntimeException e) {
             linesBroken = true;
-            log.error("chat filter failed", e);
+            log.error("chat lines not available", e);
         }
     }
 
@@ -190,10 +190,25 @@ public final class ChatBoxImpl implements ChatBox, Visuals {
 
     private String sender(String text) {
         for (Function<String, String> f : senders) {
-            String who = f.apply(text);
+            String who;
+            try {
+                who = f.apply(text);
+            } catch (RuntimeException e) {   // plugins' own are guarded with their name; this is a last stop
+                log.error("chat faces failed", e);
+                continue;
+            }
             if (who != null && !who.isEmpty()) return who;
         }
         return null;
+    }
+
+    private boolean visible(Predicate<String> f, String text) {
+        try {
+            return f.test(text);
+        } catch (RuntimeException e) {
+            log.error("a chat filter failed", e);
+            return true;
+        }
     }
 
     // ------------------------------------------------------------------ faces (GuiNewChat.drawChat)

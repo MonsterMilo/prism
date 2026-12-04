@@ -596,7 +596,11 @@ final class PluginManager {
             if (entry.getSize() > 64 * 1024) throw new IOException(file + ": plugin.properties is too big");
             Properties p = new Properties();
             try (InputStream in = zip.getInputStream(entry)) {
-                p.load(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+                byte[] buf = new byte[64 * 1024 + 1];   // the size in the zip can lie: read at most 64 KB
+                int n = 0, r;
+                while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) n += r;
+                if (n > 64 * 1024) throw new IOException(file + ": plugin.properties is too big");
+                p.load(new java.io.InputStreamReader(new java.io.ByteArrayInputStream(buf, 0, n), java.nio.charset.StandardCharsets.UTF_8));
             }
             return p;
         }
@@ -785,10 +789,12 @@ final class PluginManager {
         private final TabService.Owned tabList;
         private final NametagService.Owned nametagLines;
         private final prism.api.screen.Screens windows;
+        private final OwnedGame ownGame;
 
         Context(PluginInfo info) {
             this.info = info;
             this.log = CoreLog.forSource(info.id());
+            this.ownGame = new OwnedGame(game, log);
             this.events = bus.owned(info.id());
             this.tasks = new Tasks.Owned(log);
             this.cmds = commands.owned(info.id(), info.name());
@@ -810,7 +816,7 @@ final class PluginManager {
         @Override public Logger log() { return log; }
         @Override public EventBus events() { return events; }
         @Override public Scheduler scheduler() { return tasks; }
-        @Override public Game game() { return game; }
+        @Override public Game game() { return ownGame; }
         @Override public Network network() { return network; }
         @Override public Commands commands() { return cmds; }
         @Override public Settings settings() { return settings; }
@@ -870,6 +876,7 @@ final class PluginManager {
         }
 
         void close() {
+            ownGame.close();
             events.close();
             tasks.close();
             cmds.close();

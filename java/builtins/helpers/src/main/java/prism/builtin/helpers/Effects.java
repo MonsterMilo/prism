@@ -16,7 +16,8 @@ import prism.api.game.LocalPlayer;
  */
 final class Effects {
     static final int WARN_S = 5;
-    private static final long MILK_MS = 30_000, DRINK_MS = 4_000;
+    /** Drinking takes 1.6 s of holding use; a little less is allowed for the tick it's seen in. */
+    private static final long MILK_MS = 30_000, DRINK_MS = 1_300, LET_GO_MS = 300;
     private static final Map<String, String> SHOWN = new LinkedHashMap<>();
 
     static {
@@ -26,7 +27,8 @@ final class Effects {
         SHOWN.put("mining_fatigue", "§cFatigue");
     }
 
-    private long milkUntil, usedAt;
+    private long milkUntil, pressedAt, releasedAt;
+    private boolean holding;
     private int milkSlot = -1;
     private String held;
     /** Effects already warned about (each once, as it runs out). */
@@ -45,8 +47,22 @@ final class Effects {
         held = null;
     }
 
-    /** You pressed use (right mouse). */
-    void used(long now) { usedAt = now; }
+    /** You pressed or let go of use (right mouse). */
+    void used(long now, boolean pressed) {
+        if (pressed) {
+            holding = true;
+            pressedAt = now;
+        } else if (holding) {
+            holding = false;
+            releasedAt = now;
+        }
+    }
+
+    /** Use was held long enough to drink, up to now (or until just now). */
+    private boolean drank(long now) {
+        long until = holding ? now : releasedAt;
+        return pressedAt > 0 && until - pressedAt >= DRINK_MS && now - until <= LET_GO_MS;
+    }
 
     void chat(String line) {
         if (line.equals("Your Magic Milk wore off!")) milkUntil = 0;
@@ -60,7 +76,7 @@ final class Effects {
         Item item = slot >= 0 && slot < inv.size() ? inv.get(slot) : null;
         String id = item == null ? null : item.id();
         if (slot == milkSlot && "minecraft:milk_bucket".equals(held) && !"minecraft:milk_bucket".equals(id)
-                && now - usedAt < DRINK_MS) {
+                && drank(now)) {
             milkUntil = now + MILK_MS;
             warned.remove("milk");
         }
@@ -69,7 +85,7 @@ final class Effects {
     }
 
     /**
-     * "Speed 0:23 · Milk 18s" for the strip, or null. {@code warn} gets the names of effects that
+     * "Speed 23s · Milk 18s" for the strip, or null. {@code warn} gets the names of effects that
      * just reached {@link #WARN_S} seconds left.
      */
     String line(LocalPlayer me, long now, java.util.function.Consumer<String> warn) {
@@ -99,6 +115,6 @@ final class Effects {
     private static void append(StringBuilder out, String label, int seconds) {
         if (out.length() > 0) out.append(" §8· ");
         String time = seconds >= 60 ? Clock.time(seconds) : seconds + "s";
-        out.append(label).append(' ').append(seconds <= WARN_S ? "§e§l" : "§f").append(time).append("§r");
+        out.append(label).append(' ').append(seconds <= WARN_S ? "§e" : "§f").append(time).append("§r");
     }
 }

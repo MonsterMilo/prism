@@ -77,9 +77,9 @@ public final class NicksPlugin implements Plugin {
     @Override
     public void onEnable(PluginContext ctx) {
         this.ctx = ctx;
-        Section gen = ctx.settings().section("general", "Nicks");
-        skins = gen.toggle("skins", "Skin check", true).describe("Names nicks who kept their own skin");
-        blocks = gen.toggle("blocks", "Block list", true).describe("Says who a nick you blocked was once they change name");
+        Section gen = ctx.settings().section("general", "General");
+        skins = gen.toggle("skins", "Skin check", true).describe("Finds who a nick is from their skin");
+        blocks = gen.toggle("blocks", "Block list", true).describe("Reads your /block list now and then to name nicks you blocked");
         labels = gen.toggle("labels", "Labels in tab", true).describe("[NICK], or their real name once found");
         tags = gen.toggle("tags", "Labels above names", true).describe("The same label over their head");
         aurora = ctx.sources().source("aurora", "Aurora", "Number denicker", "bordic.xyz")
@@ -97,7 +97,7 @@ public final class NicksPlugin implements Plugin {
         mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
 
         spotted = ctx.alerts().kind("nick", "Nick", 0xFFFF5555, Route.CARD);
-        named = ctx.alerts().kind("named", "Nick named", 0xFFFFAA00, Route.CARD, Route.CHAT, Route.SOUND);
+        named = ctx.alerts().kind("named", "Nick named", 0xFFFFAA00, Route.CARD, Route.CHAT, Route.SOUND).tag("Nick");
         tagLine = ctx.nametags().line("nick");
 
         blockList = new Blocks(ctx, new Blocks.Listener() {
@@ -112,6 +112,7 @@ public final class NicksPlugin implements Plugin {
         tags.onChange(v -> relabel());
         ctx.events().on(LocationEvent.class, e -> {
             forget();
+            dropOld();
             if (blocks.get()) blockList.moved();
         });
         ctx.events().on(ConnectEvent.class, e -> ctx.scheduler().runOnClientThread(blockList::connected));
@@ -182,6 +183,16 @@ public final class NicksPlugin implements Plugin {
     private final Map<String, Long> unknown = new ConcurrentHashMap<>();
     /** Aurora number lookups: "kind number range" -> {answer, when}. */
     private final Map<String, Object[]> numberAnswers = new ConcurrentHashMap<>();
+
+    /** Drops cached answers whose time is up (a long session would otherwise keep them all). */
+    private void dropOld() {
+        long now = System.currentTimeMillis();
+        known.values().removeIf(k -> now - (Long) k[2] >= KEEP_NAMED);
+        unknown.values().removeIf(at -> now - at >= KEEP_MISS);
+        numberAnswers.values().removeIf(a -> now - (Long) a[1] >= KEEP_MISS);
+        if (accounts.size() > 2000) accounts.clear();
+        if (submitted.size() > 2000) submitted.clear();
+    }
 
     /** A nick just showed up: what's already known, their skin, then the Denicker database. */
     private void spot(Nick n, String textures) {
@@ -388,7 +399,7 @@ public final class NicksPlugin implements Plugin {
         String name = m.group(1);
         String lower = name.toLowerCase(Locale.ROOT);
         LocalPlayer me = ctx.game().player();
-        if (me != null && me.name().equalsIgnoreCase(name)) return;
+        if (me != null && (me.shownName().equalsIgnoreCase(name) || me.name().equalsIgnoreCase(name))) return;
         if (!mojang.enabled() || !inPregame() || !talked.add(lower)) return;
         mojang.get("/users/profiles/minecraft/" + enc(name)).thenAccept(r -> ctx.scheduler().runOnClientThread(() -> {
             if (stopped || !talked.contains(lower) || pregame.containsKey(lower)) return;

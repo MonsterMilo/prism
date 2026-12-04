@@ -29,6 +29,7 @@ final class Accounts {
         }
         UUID k = known.get(key);
         if (k != null) return CompletableFuture.completedFuture(k == NOBODY ? null : k);
+        if (!name.matches("[A-Za-z0-9_]{1,16}")) return CompletableFuture.completedFuture(null);   // can't be a name
         if (mojang == null) mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
         return mojang.get("/users/profiles/minecraft/" + name).thenApply(r -> {
             if (r.status() == 204 || r.status() == 404) {

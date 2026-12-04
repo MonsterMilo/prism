@@ -17,6 +17,63 @@ final class Trim {
     /** The few text stats kept (the rest of a game's stats are numbers). */
     private static final String[] TEXT = {"levelFormatted", "levelFormattedWithBrackets"};
 
+    /** Stat names, shared by every player (the same few thousand names repeat for everyone). */
+    private static final Map<String, String> NAMES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String name(String k) {
+        String had = NAMES.putIfAbsent(k, k);
+        return had != null ? had : k;
+    }
+
+    /**
+     * One game's stats, compact: shared names and plain numbers instead of a map entry, a String and a
+     * boxed number for each stat (a long-time player has over a thousand). Read-only.
+     */
+    static final class Stats extends java.util.AbstractMap<String, Object> {
+        private final String[] names;
+        private final double[] values;
+        private final Map<String, Object> text = new java.util.HashMap<>(2);
+
+        Stats(Map<?, ?> game) {
+            java.util.TreeMap<String, Number> nums = new java.util.TreeMap<>();
+            for (Map.Entry<?, ?> e : game.entrySet()) {
+                String k = String.valueOf(e.getKey());
+                if (e.getValue() instanceof Number) nums.put(k, (Number) e.getValue());
+                else for (String t : TEXT) if (t.equals(k)) text.put(t, e.getValue());
+            }
+            names = new String[nums.size()];
+            values = new double[nums.size()];
+            int i = 0;
+            for (Map.Entry<String, Number> e : nums.entrySet()) {
+                names[i] = name(e.getKey());
+                values[i++] = e.getValue().doubleValue();
+            }
+        }
+
+        private static Object number(double v) {
+            return v == Math.rint(v) && Math.abs(v) < 1e15 ? (Object) (long) v : (Object) v;
+        }
+
+        @Override
+        public Object get(Object key) {
+            if (!(key instanceof String)) return null;
+            int at = java.util.Arrays.binarySearch(names, key);
+            return at >= 0 ? number(values[at]) : text.get(key);
+        }
+
+        @Override public boolean containsKey(Object key) { return get(key) != null; }
+
+        @Override public int size() { return names.length + text.size(); }
+
+        @Override
+        public java.util.Set<Map.Entry<String, Object>> entrySet() {
+            java.util.Set<Map.Entry<String, Object>> all = new java.util.LinkedHashSet<>();
+            for (int i = 0; i < names.length; i++) all.add(new java.util.AbstractMap.SimpleImmutableEntry<>(names[i], number(values[i])));
+            for (Map.Entry<String, Object> e : text.entrySet()) all.add(new java.util.AbstractMap.SimpleImmutableEntry<>(e));
+            return java.util.Collections.unmodifiableSet(all);
+        }
+    }
+
     static Map<String, Object> player(Object raw) {
         if (!(raw instanceof Map)) return null;
         Map<?, ?> p = (Map<?, ?>) raw;
@@ -37,13 +94,7 @@ final class Trim {
         if (all instanceof Map) for (String g : GAMES) {
             Object game = ((Map<?, ?>) all).get(g);
             if (!(game instanceof Map)) continue;
-            Map<String, Object> kept = new LinkedHashMap<>();
-            for (Map.Entry<?, ?> e : ((Map<?, ?>) game).entrySet()) {
-                String k = String.valueOf(e.getKey());
-                if (e.getValue() instanceof Number) kept.put(k, e.getValue());
-                else for (String t : TEXT) if (t.equals(k)) kept.put(k, e.getValue());
-            }
-            stats.put(g, kept);
+            stats.put(g, new Stats((Map<?, ?>) game));
         }
         out.put("stats", stats);
         return out;

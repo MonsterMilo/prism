@@ -44,6 +44,8 @@ final class AlertService {
     private static final String KEY = "[A-Za-z0-9][A-Za-z0-9_-]*";
     private static final long SLIDE_MS = 180, FADE_MS = 300, SOUND_GAP_MS = 120, PARTY_GAP_MS = 1500;
     private static final int PARTY_QUEUE = 5;
+    /** The game cuts a chat message at 100 characters; "/pc " takes 4. */
+    static final int PARTY_MAX = 96;
     /** Logs each card as it shows (for the tests). */
     private static final boolean DEBUG = Boolean.getBoolean("prism.menu.debug");
 
@@ -115,7 +117,8 @@ final class AlertService {
         void close() {
             closed = true;
             synchronized (AlertService.this) {
-                cards.removeIf(c -> c.owner.equals(owner));
+                for (Card c : cards) c.parts.removeIf(p -> p.kind != null && p.kind.owner == this);
+                cards.removeIf(c -> c.parts.isEmpty());   // a card shared with another plugin keeps its parts
             }
         }
     }
@@ -123,6 +126,7 @@ final class AlertService {
     private final class Kind implements AlertKind {
         final Owned owner;
         final String id, label;
+        volatile String tag;
         final int color;
         final List<Setting<Boolean>> toggles;
         volatile int priority;
@@ -133,12 +137,19 @@ final class AlertService {
             this.owner = owner;
             this.id = id;
             this.label = label;
+            this.tag = label;
             this.color = color | 0xFF000000;
             this.toggles = toggles;
         }
 
         @Override public String id() { return id; }
         @Override public String label() { return label; }
+
+        @Override
+        public AlertKind tag(String t) {
+            tag = t == null ? "" : t.trim();
+            return this;
+        }
         @Override public int color() { return color; }
         @Override public boolean on(Route r) { return Boolean.TRUE.equals(toggles.get(r.ordinal()).get()); }
 
@@ -203,7 +214,8 @@ final class AlertService {
         if (k.on(Route.SOUND)) sound(k.sound, k.pitch);
         if (k.on(Route.PARTY)) {
             String msg = a.partySet ? a.partyText
-                    : (a.player != null ? a.player + " " : "") + k.label + (a.text.isEmpty() ? "" : ": " + a.text);
+                    : a.player != null ? "[Prism] " + a.player + " " + a.text
+                    : "[Prism] " + (k.tag.isEmpty() ? k.label : k.tag) + (a.text.isEmpty() ? "" : ": " + a.text);
             if (msg != null) party(strip(msg));
         }
     }
@@ -222,7 +234,7 @@ final class AlertService {
         if (msg.trim().isEmpty()) return;
         synchronized (this) {
             if (party.size() >= PARTY_QUEUE) return;
-            party.add(msg.length() > 240 ? msg.substring(0, 240) : msg);
+            party.add(cut(msg.trim(), PARTY_MAX));
             if (partyScheduled) return;
             partyScheduled = true;
         }
@@ -295,7 +307,17 @@ final class AlertService {
             return 0xFF000000 | r << 16 | g << 8 | b;
         }
 
-        String label() { return kind == null ? "Alert" : kind.label; }
+        /** The short word in front of the text: the kind's tag ("" draws none). */
+        String label() { return kind == null ? "Alert" : kind.tag; }
+
+        /** The title of a card with no player: the tag, else the table label. */
+        String title() { return label().isEmpty() ? kind.label : label(); }
+
+        /** The tag and a space, or nothing. */
+        String lead() {
+            String l = label();
+            return l.isEmpty() ? "" : l + " ";
+        }
     }
 
     private static final class Card {
@@ -356,13 +378,14 @@ final class AlertService {
             next.expires = now + next.duration;
             if (DEBUG) {
                 StringBuilder parts = new StringBuilder();
-                for (Part p : next.parts) parts.append(parts.length() == 0 ? "" : ", ").append(p.label()).append(' ').append(p.text);
+                for (Part p : next.parts) parts.append(parts.length() == 0 ? "" : ", ").append(p.lead()).append(p.text);
                 log.info("card shown: " + (next.player == null ? "-" : next.player) + " [" + parts + "]");
             }
         }
     }
 
     private synchronized List<Card> showing() {
+        if (cards.isEmpty()) return java.util.Collections.emptyList();   // most frames
         promote(System.currentTimeMillis());
         List<Card> out = new ArrayList<>();
         for (Card c : cards) if (c.shown != 0) out.add(c);
@@ -435,8 +458,8 @@ final class AlertService {
             w = card.player != null ? c.textWidth(card.player, TITLE, true) : 0;
             for (Part p : card.parts) {
                 float lw = card.player == null && card.parts.size() == 1
-                        ? Math.max(c.textWidth(p.label(), TITLE, true), c.textWidth(p.text, LINE, false))
-                        : c.textWidth(p.label() + " ", LINE, true) + c.textWidth(p.text, LINE, false);
+                        ? Math.max(c.textWidth(p.title(), TITLE, true), c.textWidth(p.text, LINE, false))
+                        : c.textWidth(p.lead(), LINE, true) + c.textWidth(p.text, LINE, false);
                 w = Math.max(w, lw);
             }
             w += PAD * 2 + 3;
@@ -465,7 +488,7 @@ final class AlertService {
         for (int i = 0; i < card.parts.size(); i++) {
             Part part = card.parts.get(i);
             if (i > 0) add(c, l, "  ", p.muted(), false, max);
-            add(c, l, part.label() + " ", part.ink(p), true, max);
+            add(c, l, part.lead(), part.ink(p), true, max);
             add(c, l, part.text, p.muted(), false, max);
         }
         return l;
@@ -503,13 +526,13 @@ final class AlertService {
                 c.text(c.fit(card.player != null ? card.player : "Alerts", inner, TITLE, true), tx, ty, TITLE, p.text(), true);
                 ty += c.lineHeight(TITLE) + 1.5f;
                 for (Part part : card.parts) {
-                    float lw = c.text(c.fit(part.label() + " ", inner, LINE, true), tx, ty, LINE, part.ink(p), true);
+                    float lw = part.lead().isEmpty() ? 0 : c.text(c.fit(part.lead(), inner, LINE, true), tx, ty, LINE, part.ink(p), true);
                     c.text(c.fit(part.text, inner - lw, LINE, false), tx + lw, ty, LINE, p.muted(), false);
                     ty += c.lineHeight(LINE) + 1;
                 }
             } else {
                 Part part = card.parts.get(0);
-                c.text(c.fit(part.label(), inner, TITLE, true), tx, ty, TITLE, part.ink(p), true);
+                c.text(c.fit(part.title(), inner, TITLE, true), tx, ty, TITLE, part.ink(p), true);
                 ty += c.lineHeight(TITLE) + 1.5f;
                 c.text(c.fit(part.text, inner, LINE, false), tx, ty, LINE, p.muted(), false);
             }
@@ -523,6 +546,14 @@ final class AlertService {
     // ------------------------------------------------------------------ text
 
     static String strip(String s) { return s.replaceAll("§.", ""); }
+
+    /** {@code s} in at most {@code max} characters, cut at a space with "..." when it's longer. */
+    static String cut(String s, int max) {
+        if (s.length() <= max) return s;
+        int end = s.lastIndexOf(' ', max - 3);
+        if (end < max / 2) end = max - 3;
+        return s.substring(0, end).trim() + "...";
+    }
 
     static final Anchor ANCHOR = Anchor.TOP_RIGHT;
 }

@@ -193,6 +193,7 @@ final class Names {
         {"GlStateManager#enableBlend", "()V", "enableBlend", "func_179147_l", "l", "()V"},
         {"GlStateManager#tryBlendFuncSeparate", "(IIII)V", "tryBlendFuncSeparate", "func_179120_a", "a", "(IIII)V"},
         {"Render#renderLivingLabel", "(Lnet/minecraft/entity/Entity;Ljava/lang/String;DDDI)V", "renderLivingLabel", "func_147906_a", "a", "(Lpk;Ljava/lang/String;DDDI)V"},
+        {"ScorePlayerTeam#getNameTagVisibility", "()Lnet/minecraft/scoreboard/Team$EnumVisible;", "getNameTagVisibility", "func_178770_i", "i", "()Lauq$a;"},
         {"Entity#isInvisibleToPlayer", "(Lnet/minecraft/entity/player/EntityPlayer;)Z", "isInvisibleToPlayer", "func_98034_c", "f", "(Lwn;)Z"},
         {"Minecraft#getRenderManager", "()Lnet/minecraft/client/renderer/entity/RenderManager;", "getRenderManager", "func_175598_ae", "af", "()Lbiu;"},
         {"Minecraft#getRenderViewEntity", "()Lnet/minecraft/entity/Entity;", "getRenderViewEntity", "func_175606_aa", "ac", "()Lpk;"},

@@ -33,6 +33,8 @@ pub struct EditState {
     dragging: Option<(String, String, f64)>,
     /// colour being picked: shown until the mouse is let go, then saved once
     picking: Option<(String, String, u32)>,
+    /// text box typed in: when the last key was pressed (saved a moment after typing stops)
+    typed_at: Option<((String, String), f64)>,
 }
 
 /// Draws every section, each in its own card; returns what to save or press. `source` draws a
@@ -84,7 +86,14 @@ pub fn show(
                     if i > 0 {
                         ui.add_space(10.0);
                     }
-                    source(ui, &st.source);
+                    // inset like the rows around it: label and switch line up with theirs
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        ui.vertical(|ui| {
+                            ui.set_max_width(ui.available_width() - 8.0);
+                            source(ui, &st.source);
+                        });
+                    });
                     ui.add_space(4.0);
                 } else if st.kind == Kind::Picks {
                     picks_row(ui, id, st, current, &mut actions);
@@ -695,10 +704,32 @@ fn control(
                     .desired_width(180.0)
                     .margin(egui::vec2(10.0, 7.0)),
             );
+            let now = ui.input(|i| i.time);
+            if resp.changed() {
+                edit.typed_at = Some((me.clone(), now));
+            }
             if resp.lost_focus() {
                 let typed = edit.texts.remove(&me).unwrap_or_default();
+                if edit.typed_at.as_ref().is_some_and(|(k, _)| k == &me) {
+                    edit.typed_at = None;
+                }
                 if typed != cur {
                     return save(Value::String(typed));
+                }
+            } else if resp.has_focus() {
+                // saves while still typing too, once the keys stop for a moment
+                if let Some((k, at)) = &edit.typed_at {
+                    if k == &me {
+                        if now - at >= 0.8 {
+                            edit.typed_at = None;
+                            let typed = edit.texts.get(&me).cloned().unwrap_or_default();
+                            if typed != cur {
+                                return save(Value::String(typed));
+                            }
+                        } else {
+                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+                        }
+                    }
                 }
             } else if !resp.has_focus() {
                 edit.texts.remove(&me); // not editing: follow the saved value

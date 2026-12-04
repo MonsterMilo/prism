@@ -164,9 +164,14 @@ final class HudEditor implements View {
         doneW = Text.width("Done", bs, true) + 22;
         buttonH = 15;
         float barH = 23, total = 10 + hw + 12 + resetW + 5 + doneW + 4;
-        // at the top (the game's hotbar is at the bottom), above the hotbar when a piece sits under it; faded while dragging
-        float bx = Math.round(W / 2f - total / 2), by = 10;
-        if (overlapsAny(bx, by, total, barH) && !overlapsAny(bx, H - barH - 50, total, barH)) by = H - barH - 50;
+        if (total > W * 0.6f) {   // big GUI scale: just the buttons
+            hint = "";
+            hw = -12;
+            total = 10 + resetW + 5 + doneW + 4;
+        }
+        // where it covers the fewest pieces (kept still while dragging); faded while dragging
+        if (dragging == null || barW != total) place(total, barH);
+        float bx = barX, by = barY;
         if (dragging != null) Paint.fade *= 0.25f;
         if (T.shadow != 0) Paint.shadow(bx, by, total, barH, 8, 10, 2, T.shadow);
         Paint.round(bx, by, total, barH, 8, T.window);
@@ -200,11 +205,43 @@ final class HudEditor implements View {
         log.info("menu layout\n" + layout + "menu layout end");
     }
 
-    private boolean overlapsAny(float x, float y, float w, float h) {
-        for (float[] b : boxes.values()) {
-            if (b[0] < x + w && b[0] + b[2] > x && b[1] < y + h && b[1] + b[3] > y) return true;
+    private float barX, barY, barW;
+
+    /** Top centre, else above the hotbar, else the spot that covers the least of any piece. */
+    private void place(float w, float h) {
+        barW = w;
+        float cx = Math.round(W / 2f - w / 2);
+        float[][] tries = {{cx, 10}, {cx, H - h - 50}};
+        for (float[] t : tries) {
+            if (covered(t[0], t[1], w, h) == 0) {
+                barX = t[0];
+                barY = t[1];
+                return;
+            }
         }
-        return false;
+        float best = Float.MAX_VALUE;
+        float[] xs = {cx, 6, W - w - 6};
+        for (float y = 4; y <= H - h - 4; y += 2) {
+            for (float x : xs) {
+                float c = covered(x, y, w, h);
+                if (c < best) {
+                    best = c;
+                    barX = Math.round(x);
+                    barY = Math.round(y);
+                }
+            }
+        }
+    }
+
+    /** How much of the pieces' boxes the bar would cover there. */
+    private float covered(float x, float y, float w, float h) {
+        float sum = 0;
+        for (float[] b : boxes.values()) {
+            float ox = Math.min(x + w, b[0] + b[2] + PAD) - Math.max(x, b[0] - PAD);
+            float oy = Math.min(y + h, b[1] + b[3] + PAD) - Math.max(y, b[1] - PAD);
+            if (ox > 0 && oy > 0) sum += ox * oy;
+        }
+        return sum;
     }
 
         private static boolean inside(float mx, float my, float x, float y, float w, float h) {

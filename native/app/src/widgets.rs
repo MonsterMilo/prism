@@ -711,11 +711,8 @@ pub fn status(ui: &mut Ui, text: &str, color: Color32) {
         ui.spacing_mut().item_spacing.x = 6.0;
         let (r, _) = ui.allocate_exact_size(vec2(8.0, 16.0), Sense::hover());
         ui.painter().circle_filled(r.center(), 3.5, color);
-        ui.label(RichText::new(text).size(12.5).color(if color == t.faint {
-            t.muted
-        } else {
-            color
-        }));
+        let text = RichText::new(text).size(12.5).color(if color == t.faint { t.muted } else { color });
+        ui.add(egui::Label::new(text).truncate());
     });
 }
 

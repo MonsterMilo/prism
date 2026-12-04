@@ -2,8 +2,9 @@ package prism.api.source;
 
 /**
  * Web APIs that need the player's own key (Hypixel, blacklists, nick databases). The player pastes
- * each key once on Prism's Sources and keys page, and can turn a source off there. Plugins never
- * see a key: Prism adds it to requests for the source's own host.
+ * each key once on Prism's Sources and keys page, and can turn a source off there. Plugins aren't
+ * handed the key: Prism adds it to requests for the source's own host. (Plugins run inside the game,
+ * so this keeps keys out of plugin code and logs; it isn't a wall against a plugin that means harm.)
  *
  * <pre>{@code
  * Source urchin = ctx.sources().source("urchin", "Urchin", "Blacklist tags", "urchin.ws")

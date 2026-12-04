@@ -93,7 +93,12 @@ final class HypixelService implements Hypixel {
             return f;
         }
         synchronized (waiting) {
+            boolean asking = !waiting.isEmpty();
             waiting.add(f);
+            if (asking) {   // one question at a time (Hypixel limits it): this one gets the same answer
+                Tasks.schedule(() -> fail(f, "no answer"), 5, TimeUnit.SECONDS);
+                return f;
+            }
         }
         ByteBuf out = Unpooled.buffer();
         varInt(out, PARTY_VERSION);
@@ -162,9 +167,12 @@ final class HypixelService implements Hypixel {
                     if (!data.readBoolean() || varInt(data) != LOCATION_VERSION) return;
                     Location l = new Location(string(data), optional(data), optional(data), optional(data), optional(data));
                     connected = true;
-                    location = l;
                     log.info("location " + l);
-                    ClientThread.nextTick(() -> bus.post(new LocationEvent(l)));
+                    // through the game's own task queue, so it stays in order with the chat packets around it
+                    ClientThread.run(() -> {
+                        location = l;
+                        bus.post(new LocationEvent(l));
+                    });
                     break;
                 case PARTY:
                     Party p = data.readBoolean() && varInt(data) == PARTY_VERSION ? party(data) : null;

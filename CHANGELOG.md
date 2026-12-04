@@ -3,6 +3,26 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.36.0
+Fixes from a full review of Prism.
+- Your own name counts while you're nicked (teammates, party, Pregame, Anticheat)
+- Smoother frames: game data read once per tick, Pregame stops reading the tab list once the game starts
+- Less memory over long sessions (stats, guilds, nicks, tags and anticheat lists are trimmed)
+- Lines above names follow the server's hidden name tags
+- Anticheat only runs in Bed Wars games and replays
+- Helpers: right timers in Rush, Ultimate, Castle and other modes; no old timers after a game; the shop helper only in Bed Wars; Magic Milk starts when you drink it
+- Auto Dodge only dodges when you lead the party (or are alone)
+- Keys only go to each source's own site; sources marked "sent unencrypted" when they use http
+- A plugin's chat filters, faces and visuals go away when it's turned off, and a broken one can't break chat
+- Alert cards get short tags ("Teammate got a final kill"); party alerts fit the game's 100-character limit
+- Menu descriptions wrap instead of being cut off; the HUD editor's bar no longer covers your pieces
+- /prism settings shows sections, On/Off, and each key on hover
+- "Couldn't get stats" says why (key refused, rate limited)
+- App: the sidebar scrolls; Get plugins and Log always show
+- App: a game shows why Prism couldn't start, and 32-bit or admin games say what to do
+- App: Log page has a Game and an App tab; app.log no longer holds your Windows user name
+- App: a crash or a window that can't open is written to app.log; keys pasted before "Skip setup" are kept
+
 ## 0.35.0
 - One chat style for all of Prism: every line starts with [Prism], with "Prism" in a smooth aqua-blue-pink gradient
 - Grey sentences with colour only on names and values; player names always in their team colour

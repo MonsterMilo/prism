@@ -44,25 +44,25 @@ public final class HelpersPlugin implements Plugin {
     /** What the pieces show, rebuilt on the client thread each tick (drawing only reads these). */
     private volatile List<String[]> timerRows = new ArrayList<>();
     private volatile String strip;
-    private boolean inGame;
+    private boolean inGame, over;
     private long slowAt;
 
     @Override
     public void onEnable(PluginContext ctx) {
         this.ctx = ctx;
-        Section timers = ctx.settings().section("timers", "Timers").describe("The Game timers piece (move it in the HUD editor)");
+        Section timers = ctx.settings().section("timers", "Timers").describe("The Game timers piece (move it with Edit HUD)");
         gensOn = timers.toggle("gens", "Generator timers", true).describe("Next diamond and emerald, and their tier");
-        eventsOn = timers.toggle("events", "Event timers", true).describe("When beds go, Sudden Death and the game ends");
-        Section strip = ctx.settings().section("strip", "Status strip").describe("One line above your hotbar (move it in the HUD editor)");
+        eventsOn = timers.toggle("events", "Event timers", true).describe("When beds go, sudden death and the game ends");
+        Section strip = ctx.settings().section("strip", "Status strip").describe("One line above your hotbar (move it with Edit HUD)");
         trapsOn = strip.toggle("traps", "Trap status", true).describe("Your team's traps, in order");
         upgradesOn = strip.toggle("upgrades", "Team upgrades", true).describe("What your team has bought");
-        effectsOn = strip.toggle("effects", "Effect timers", true).describe("Speed, Jump Boost, Invisibility, fatigue and Magic Milk");
+        effectsOn = strip.toggle("effects", "Effect timers", true).describe("Speed, Jump Boost, Invisibility, Mining Fatigue and Magic Milk");
         teamOn = strip.toggle("team", "Team status", true).describe("Teammates respawning, out or disconnected");
         shop.settings(ctx.settings().section("shop", "Shop"));
 
-        teamBig = ctx.alerts().kind("teamplays", "Teammate finals and beds", 0xFF55FF55, Route.CARD);
-        teamKills = ctx.alerts().kind("teamkills", "Teammate kills", 0xFF55FF55);
-        effectEnds = ctx.alerts().kind("effectends", "Effect running out", 0xFFFFFF55, Route.SOUND).sound("note.pling", 1.5f);
+        teamBig = ctx.alerts().kind("teamplays", "Teammate finals and beds", 0xFF55FF55, Route.CARD).tag("Teammate");
+        teamKills = ctx.alerts().kind("teamkills", "Teammate kills", 0xFF55FF55).tag("Teammate");
+        effectEnds = ctx.alerts().kind("effectends", "Effect running out", 0xFFFFFF55, Route.SOUND).tag("Effect").sound("note.pling", 1.5f);
 
         ctx.hud().add("timers", "Game timers", Anchor.TOP_LEFT, 4, 40, new HudPiece() {
             @Override public float width(Canvas c, boolean example) { return timersWidth(c, example); }
@@ -77,14 +77,17 @@ public final class HelpersPlugin implements Plugin {
 
         ctx.events().on(ChatReceiveEvent.class, this::chat);
         ctx.events().on(TitleEvent.class, e -> {
-            if (inGame && e.kind() == TitleEvent.Kind.TITLE && Gens.plain(e.text()).equalsIgnoreCase("BED DESTROYED!")) team.bedGone();
+            if (!inGame || e.kind() != TitleEvent.Kind.TITLE) return;
+            String title = Gens.plain(e.text()).trim().toUpperCase(Locale.ROOT);
+            if (title.equals("BED DESTROYED!")) team.bedGone();
+            else if (title.startsWith("VICTORY") || title.startsWith("GAME OVER")) over = true;   // timers stop at the end
         });
         ctx.events().on(LocationEvent.class, e -> stop());
         ctx.events().on(MouseButtonEvent.class, e -> {
-            if (e.button() == 1 && e.pressed()) effects.used(System.currentTimeMillis());
+            if (e.button() == 1) effects.used(System.currentTimeMillis(), e.pressed());
         });
         ctx.events().on(TickEvent.class, e -> tick());
-        shop.enable(ctx);
+        shop.enable(ctx, this::bedwarsGame);
     }
 
     @Override
@@ -101,15 +104,28 @@ public final class HelpersPlugin implements Plugin {
         return side != null && Gens.plain(side.title()).toUpperCase(Locale.ROOT).contains("BED WARS");
     }
 
+    /**
+     * Whether the event times are known for this mode: Solo, Doubles, 3s and 4s. Rush, Ultimate, 4v4 and the
+     * other modes have their own schedules, so only the generators (read from their holograms) show there.
+     */
+    private boolean measured() {
+        Location loc = ctx.hypixel().location();
+        if (loc == null || loc.mode() == null) return true;   // no Mod API: the usual modes are the likely ones
+        String mode = loc.mode().toUpperCase(Locale.ROOT);
+        return mode.equals("BEDWARS_EIGHT_ONE") || mode.equals("BEDWARS_EIGHT_TWO") || mode.equals("BEDWARS_FOUR_THREE")
+                || mode.equals("BEDWARS_FOUR_FOUR");
+    }
+
     private boolean bigTeams() {
         Location loc = ctx.hypixel().location();
         String mode = loc == null || loc.mode() == null ? "" : loc.mode().toUpperCase(Locale.ROOT);
-        return mode.contains("FOUR_THREE") || mode.contains("FOUR_FOUR") || mode.contains("TWO_FOUR");
+        return mode.contains("FOUR_THREE") || mode.contains("FOUR_FOUR");
     }
 
     private void start() {
         long now = System.currentTimeMillis();
         inGame = true;
+        over = false;
         gens.start(now, bigTeams());
         clock.start(now);
         base.start();
@@ -119,6 +135,7 @@ public final class HelpersPlugin implements Plugin {
 
     private void stop() {
         inGame = false;
+        over = false;
         gens.stop();
         clock.stop();
         base.stop();
@@ -155,12 +172,14 @@ public final class HelpersPlugin implements Plugin {
     /** Each tick on the client thread: read the world, then what the pieces show. */
     private void tick() {
         boolean game = bedwarsGame();
-        if (!game) {
+        if (!game || over) {
             if (inGame) stop();
+            if (game) over = true;   // stays stopped until you leave this game
             return;
         }
         long now = System.currentTimeMillis();
-        if (!inGame) {   // joined a game already running (or Prism started mid-game)
+        if (!inGame) {   // joined a game already running (or Prism started mid-game), not the waiting lobby
+            if (!started(ctx.game().sidebar())) return;
             inGame = true;
             gens.resume(bigTeams());
             base.start();
@@ -174,14 +193,14 @@ public final class HelpersPlugin implements Plugin {
             gens.holograms(ctx.game().world() == null ? new ArrayList<>() : ctx.game().world().entities(), now);
             Sidebar side = ctx.game().sidebar();
             if (side != null) clock.sidebar(side.lines(), now);
-            if (me != null) team.tab(ctx.game().tabList(), me.name(), now);
+            if (me != null) team.tab(ctx.game().tabList(), me.shownName(), now);
         }
         List<String[]> rows = new ArrayList<>();
         if (gensOn.get()) {
             rows.add(new String[] {"§b◆ §fDiamond " + Gens.roman(gens.tier(Gens.DIAMOND)), time(gens.left(Gens.DIAMOND, now))});
             rows.add(new String[] {"§2◆ §fEmerald " + Gens.roman(gens.tier(Gens.EMERALD)), time(gens.left(Gens.EMERALD, now))});
         }
-        if (eventsOn.get()) for (String[] ev : clock.upcoming(now)) rows.add(new String[] {"§7" + ev[0], "§f" + ev[1]});
+        if (eventsOn.get() && measured()) for (String[] ev : clock.upcoming(now)) rows.add(new String[] {"§7" + ev[0], "§f" + ev[1]});
         timerRows = rows;
         List<String> parts = new ArrayList<>();
         if (trapsOn.get()) add(parts, "§aTraps", base.traps());
@@ -190,6 +209,16 @@ public final class HelpersPlugin implements Plugin {
                 + Effects.WARN_S + "s").send()));
         if (teamOn.get()) add(parts, null, team.line(now));
         strip = parts.isEmpty() ? null : String.join(" §8| ", parts);
+    }
+
+    /** The sidebar counts down to an event ("Diamond II in 4:59") only once the game is on. */
+    private static boolean started(Sidebar side) {
+        if (side == null) return false;
+        for (String raw : side.lines()) {
+            String line = Gens.plain(raw).trim();
+            if (!line.startsWith("Starting") && line.matches(".+ in \\d+:\\d\\d")) return true;
+        }
+        return false;
     }
 
     private static void add(List<String> parts, String label, String text) {
@@ -203,7 +232,7 @@ public final class HelpersPlugin implements Plugin {
     // ------------------------------------------------------------------ drawing
 
     private static final List<String[]> EXAMPLE_ROWS = new ArrayList<>();
-    private static final String EXAMPLE_STRIP = "§aTraps §fBlindness §8› §fReveal §8| §fSharp §8· §fProt II §8| §bSpeed §f0:23 §8· §fMilk 18s";
+    private static final String EXAMPLE_STRIP = "§aTraps §fBlindness §8› §fReveal §8| §fSharp §8· §fProt II §8| §bSpeed §f23s §8· §fMilk 18s";
 
     static {
         EXAMPLE_ROWS.add(new String[] {"§b◆ §fDiamond II", "§f0:14"});

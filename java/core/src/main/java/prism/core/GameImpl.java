@@ -32,11 +32,35 @@ final class GameImpl implements Game {
 
     // ------------------------------------------------------------------ game data
 
-    @Override public prism.api.game.LocalPlayer player() { return onClientThread().player(); }
+    // One snapshot per game tick, shared by every plugin: the game only changes these once a tick, and
+    // building them is a lot of reflection. A new world or player starts fresh at once.
+    private final Memo<prism.api.game.LocalPlayer> player = new Memo<>();
+    private final Memo<prism.api.game.World> world = new Memo<>();
+    private final Memo<java.util.List<prism.api.game.TabEntry>> tab = new Memo<>();
 
-    @Override public prism.api.game.World world() { return onClientThread().world(); }
+    @Override public prism.api.game.LocalPlayer player() { return player.get(onClientThread()::player); }
 
-    @Override public java.util.List<prism.api.game.TabEntry> tabList() { return onClientThread().tabList(); }
+    @Override public prism.api.game.World world() { return world.get(onClientThread()::world); }
+
+    @Override public java.util.List<prism.api.game.TabEntry> tabList() { return tab.get(onClientThread()::tabList); }
+
+    /** A value kept for the rest of this tick, in this world. Client thread only. */
+    private final class Memo<T> {
+        private long tick = -1;
+        private Object in;
+        private T value;
+
+        T get(java.util.function.Supplier<T> read) {
+            long now = ClientThread.ticks();
+            Object here = data.identity();
+            if (now != tick || here != in || !ClientThread.clientThreadKnown()) {
+                value = read.get();
+                tick = now;
+                in = here;
+            }
+            return value;
+        }
+    }
 
     @Override public prism.api.game.Sidebar sidebar() { return onClientThread().sidebar(); }
 
@@ -74,7 +98,7 @@ final class GameImpl implements Game {
         coloursAt = now;
         try {
             java.util.Map<String, Character> fresh = new java.util.HashMap<>();
-            for (prism.api.game.TabEntry e : data.tabList()) {
+            for (prism.api.game.TabEntry e : tabList()) {
                 if (e.name() == null) continue;
                 char c = e.team() == null ? 0 : e.team().color();
                 if (!colour(c)) c = colourBefore(e.displayName(), e.name());

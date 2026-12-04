@@ -130,9 +130,23 @@ pub fn list_games() -> Vec<GameProcess> {
                 return None;
             }
             let mods = modules(pid);
-            if !mods.iter().any(|m| m == "jvm.dll") || not_x64(pid) {
+            // a 1.8.9 game Prism can't go into is still listed, with the reason
+            let looks_189 = || GameProcess { pid, title: title.clone(), injected: false, build: None, exe: None, problem: None }.is_189();
+            let problem = if mods.is_empty() {
+                if !looks_189() {
+                    return None;
+                }
+                Some("Runs as administrator: run Prism as administrator too".to_string())
+            } else if !mods.iter().any(|m| m == "jvm.dll") {
                 return None;
-            }
+            } else if not_x64(pid) {
+                if !looks_189() {
+                    return None;
+                }
+                Some("32-bit Java: pick a 64-bit Java in your launcher".to_string())
+            } else {
+                None
+            };
             let injected = has_agent(&mods);
             let build = mods.iter().find_map(|m| crate::agent_build(m));
             Some(GameProcess {
@@ -141,6 +155,7 @@ pub fn list_games() -> Vec<GameProcess> {
                 injected,
                 build,
                 exe: Some(exe),
+                problem,
             })
         })
         .collect();
@@ -181,7 +196,7 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), String> {
             | PROCESS_VM_READ,
     )
     .ok_or_else(|| {
-        format!("can't open process {pid} (try running Prism as the same user as the game)")
+        format!("can't open the game (if it runs as administrator, run Prism as administrator too)")
     })?;
     unsafe {
         let mem = VirtualAllocEx(
@@ -226,6 +241,9 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), String> {
             }
             // the thread's exit code only holds half of the module address, so look for the module
             if !has_agent(&modules(pid)) {
+                if exe_path(pid).is_none() {
+                    return Err(Failed("the game closed".to_string()));
+                }
                 return Err(Failed(
                     "the game didn't load the DLL (antivirus or missing file?)".to_string(),
                 ));

@@ -29,7 +29,7 @@ final class Lookup {
         this.ctx = stats.ctx();
         ctx.commands().register(prism.api.command.Command.builder("player").description("A player's, your party's or a guild's stats")
                 .usage("<name> | party | guild [name]").executes(call -> {
-                    if (call.args().isEmpty()) throw new CommandException("Usage: §e/player <name>§c, §e/player party §cor §e/player guild [name]");
+                    if (call.args().isEmpty()) throw CommandException.usage();
                     if (!stats.hypixel().hasKey()) throw new CommandException("Add your Hypixel key in the Prism menu > Sources and keys first");
                     String first = call.arg(0);
                     if (first.equalsIgnoreCase("party")) party();
@@ -53,7 +53,7 @@ final class Lookup {
             return stats.fetch(id);
         }).whenComplete((l, t) -> {
             if (t != null || l == null || l.player == null) {
-                w.fail(t != null ? cause(t) : l != null && l.failed ? "Couldn't get stats from Hypixel" : name + " has never played on Hypixel");
+                w.fail(t != null ? cause(t) : l != null && l.failed ? "Couldn't get stats from Hypixel" + (l.why.isEmpty() ? "" : ": " + l.why) : name + " has never played on Hypixel");
                 return;
             }
             Object p = l.player;

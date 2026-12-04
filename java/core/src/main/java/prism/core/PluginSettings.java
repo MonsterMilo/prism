@@ -97,6 +97,13 @@ final class PluginSettings implements Settings {
     @Override
     public synchronized List<Section> sections() { return Collections.unmodifiableList(new ArrayList<Section>(sections.values())); }
 
+    /** Each section's label with its settings, in order. */
+    synchronized List<Map.Entry<String, List<SettingImpl<?>>>> bySection() {
+        List<Map.Entry<String, List<SettingImpl<?>>>> out = new ArrayList<>();
+        for (SectionImpl s : sections.values()) out.add(new java.util.AbstractMap.SimpleImmutableEntry<>(s.label, new ArrayList<>(s.items)));
+        return out;
+    }
+
     @Override
     public synchronized List<Setting<?>> all() { return Collections.unmodifiableList(new ArrayList<Setting<?>>(settings.values())); }
 

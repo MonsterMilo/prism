@@ -19,7 +19,7 @@ final class SessionWindow implements Panel {
         ctx.commands().register(prism.api.command.Command.builder("session").description("Your games this session, with graphs")
                 .usage("[reset]").executes(call -> {
                     if (!call.args().isEmpty()) {
-                        if (!call.arg(0).equalsIgnoreCase("reset")) throw new CommandException("Usage: §e/session §cor §e/session reset");
+                        if (!call.arg(0).equalsIgnoreCase("reset")) throw CommandException.usage();
                         session.reset();
                         call.reply("Session reset");
                         return;

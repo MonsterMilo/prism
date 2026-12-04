@@ -23,6 +23,8 @@ import prism.api.source.Source;
 final class Monthly {
     /** No key for either source. */
     static final Map<String, Object> NO_KEY = Collections.unmodifiableMap(new LinkedHashMap<>());
+    /** The last ask failed (shown as "?", not as "played nothing"); asked again in a while. */
+    static final Map<String, Object> UNKNOWN = Collections.unmodifiableMap(new LinkedHashMap<>());
     private static final Map<String, Object> PENDING = new LinkedHashMap<>(), FAILED = new LinkedHashMap<>();
     private static final int BATCH = 10, URCHIN_AT_ONCE = 2, URCHIN_BUDGET = 100, KEEP = 5000;
     private static final long RETRY_MS = 2 * 60_000, WINDOW_MS = 5 * 60_000;
@@ -33,6 +35,8 @@ final class Monthly {
                 @Override protected boolean removeEldestEntry(Map.Entry<UUID, Map<String, Object>> e) { return size() > KEEP; }
             });
     private final Map<UUID, Long> failedAt = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Bumped by {@link #clear}: answers to an older ask (another period or source) are dropped. */
+    private final AtomicInteger generation = new AtomicInteger();
     /** Players wanted this refresh and not asked yet. */
     private final List<UUID> wanted = new ArrayList<>();
     private final AtomicInteger asking = new AtomicInteger();
@@ -81,7 +85,7 @@ final class Monthly {
         if (m == PENDING) return null;
         if (m == FAILED) {
             Long at = failedAt.get(id);
-            if (at != null && System.currentTimeMillis() - at < RETRY_MS) return NO_KEY;
+            if (at != null && System.currentTimeMillis() - at < RETRY_MS) return UNKNOWN;
             m = null;
         }
         if (m != null) return m;
@@ -120,8 +124,10 @@ final class Monthly {
         body.append("],\"from\":").append(from(System.currentTimeMillis())).append('}');
         for (UUID id : ids) byPlayer.put(id, PENDING);
         asking.incrementAndGet();
+        int gen = generation.get();
         aurora.post("/v4/sessions/custom", body.toString()).whenComplete((r, t) -> {
             asking.decrementAndGet();
+            if (gen != generation.get()) return;
             Map<UUID, Map<String, Object>> got = new LinkedHashMap<>();
             boolean ok = t == null && r != null && (r.ok() || r.status() == 404);
             if (ok && r.ok()) {
@@ -147,8 +153,10 @@ final class Monthly {
     private void askUrchin(UUID id) {
         byPlayer.put(id, PENDING);
         asking.incrementAndGet();
+        int gen = generation.get();
         urchin.get("/v3/player/sessions/custom?duration=" + days(System.currentTimeMillis()) + "d&player=" + plain(id)).whenComplete((r, t) -> {
             asking.decrementAndGet();
+            if (gen != generation.get()) return;
             try {
                 if (t != null || r == null) throw new IllegalStateException();
                 if (r.status() == 404) {
@@ -205,6 +213,7 @@ final class Monthly {
     private static String plain(UUID id) { return id.toString().replace("-", ""); }
 
     void clear() {
+        generation.incrementAndGet();
         byPlayer.clear();
         failedAt.clear();
         wanted.clear();

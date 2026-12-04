@@ -2,6 +2,12 @@ package prism.api.game;
 
 /** You: the player this game is playing as. */
 public interface LocalPlayer extends Player {
+    /**
+     * Your name as the tab list and chat show it: your nick while you're nicked, else the same as
+     * {@link #name()} (your account's name). Use this to find yourself in chat lines and the tab list.
+     */
+    default String shownName() { return name(); }
+
     float maxHealth();
 
     /** Extra (golden) hearts, in half hearts. */

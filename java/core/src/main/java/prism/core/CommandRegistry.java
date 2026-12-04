@@ -91,10 +91,17 @@ final class CommandRegistry {
             for (Entry e : entries) if (e.ownerId.equals(owner) && e.answers(name)) return e;
             return null;
         }
+        if (SERVER.contains(label)) return null;   // the server's own: a plugin's goes by owner:name
         for (Entry e : entries) if (e.command.name().equals(label)) return e;
         for (Entry e : entries) if (e.command.aliases().contains(label)) return e;
         return null;
     }
+
+    /** Hypixel commands players type all the time; a plugin's command with one of these names needs its owner:name. */
+    private static final java.util.Set<String> SERVER = new java.util.HashSet<>(java.util.Arrays.asList(
+            "p", "party", "pc", "pl", "l", "lobby", "hub", "limbo", "play", "rejoin", "r", "reply", "msg", "w", "tell",
+            "f", "friend", "g", "guild", "gc", "oc", "ac", "ch", "chat", "block", "report", "wdr", "nick", "unnick", "who",
+            "locraw", "requeue", "rq", "warp", "home", "visit", "spawn"));
 
     private void run(Entry e, String label, String raw) {
         Call call = new Call(e, label, raw);
@@ -210,5 +217,14 @@ final class CommandRegistry {
 
         @Override
         public void error(String message) { game.say("§c" + message); }
+
+        /** A reply with text shown when the mouse is over it. */
+        void reply(String message, String hover) { game.say(message, hover); }
+    }
+
+    /** Replies with hover text when the call came from here, else plainly. */
+    static void reply(CommandCall call, String message, String hover) {
+        if (call instanceof Call) ((Call) call).reply(message, hover);
+        else call.reply(message);
     }
 }

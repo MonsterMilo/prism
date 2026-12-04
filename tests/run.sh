@@ -325,7 +325,7 @@ wait_for "$L" "setting general.speed = 2.0"
 touch "$C/actions/hooktest@general.ping"
 wait_for "$L" "button pressed on Client thread"
 say "/prism settings hooktest"
-wait_for "$O" "${TAG}§7§8┣ §7Speed §8- §7§f2.0 §8(general.speed)"
+wait_for "$O" "${TAG}§7§8├ §7Speed §8- §7§f2.0 HOVER{§7Change it with|§e/prism set hooktest general.speed <value>}"
 say "/prism off hooktest"
 wait_for "$O" "${TAG}§7Disabled §fHookTest"
 grep -q '"disabled": \["hooktest"\]' "$C/prism.json" || fail "off not saved"
@@ -372,6 +372,10 @@ for _ in $(seq 1 50); do hit "card:example" >/dev/null && break; sleep 0.1; done
 hit "card:example" >/dev/null || fail "Get plugins not shown in the drawer"
 click_on "drawer:catalog"   # Back
 click_on "page:prism"   # opens Prism's settings (and closes HookTest's)
+for _ in $(seq 1 50); do hit "prism/chat.pluginMessages" > /dev/null && break; sleep 0.1; done
+flag mouse "320 150"; sleep 0.3   # scroll the row above the footer
+for _ in $(seq 1 10); do FY=$(hit "prism/chat.pluginMessages" | awk '{print $2}' || true); [ -n "$FY" ] && [ "$FY" -le 190 ] && break; flag wheel -120; sleep 0.3; done
+flag mouse "200 120"
 click_on "prism/chat.pluginMessages"
 wait_for "$C/prism.settings.json" '"chat.pluginMessages": false'
 sed -i 's/"menu.layout": "Drawer"/"menu.layout": "Sidebar"/' "$C/prism.settings.json"   # the app switches it back
@@ -433,7 +437,7 @@ say "/alert"
 wait_for "$L" "card shown: Steve \[Probe first\]"
 wait_for "$O" "CHAT\[Client thread\]: ${TAG}§.Steve §7first"
 wait_for "$O" "GAME SOUND minecraft:note.pling 1.0 on Client thread"
-wait_for "$O" "SERVER GOT C01PacketChatMessage /pc steve Loud: party$"
+wait_for "$O" "SERVER GOT C01PacketChatMessage /pc \[Prism\] steve party$"
 wait_for "$L" "card shown: - \[Probe no player\]"
 wait_for "$O" "CHAT\[Client thread\]: §eown line"
 grep -q "card shown: steve" "$L" && fail "alerts about the same player didn't share a card"
@@ -909,7 +913,7 @@ flag effect "1 600 1"
 wait_for "$L" "hud Status strip: .* §8| §bSpeed II §f[23][0-9]s"
 S0=$(grep -c "GAME SOUND" "$O")
 flag effect "8 110 0"
-wait_for "$L" "hud Status strip: .*§aJump §e§l[1-5]s"
+wait_for "$L" "hud Status strip: .*§aJump §e[1-5]s"
 for _ in $(seq 1 50); do [ "$(grep -c "GAME SOUND" "$O")" -gt "$S0" ] && break; sleep 0.1; done
 [ "$(grep -c "GAME SOUND" "$O")" -gt "$S0" ] || fail "no sound as Jump Boost ran out"
 flag system "Bob was killed by Alice. FINAL KILL!"
@@ -1012,8 +1016,8 @@ sleep 0.3
 grep -q "Mate §7flagged" "$O" && fail "a teammate was flagged"
 say "/check Cheater"
 wait_for "$O" "${TAG}§7Cheat checks §8» §7§9Cheater"
-wait_for "$O" "§8┣ §7Auto Block-Hit §8- §7§cflagged §8(VL 2) HOVER{§dAuto Block-Hit|.*|§7Last time: §fblocked with their sword"
-wait_for "$O" "§8┣ §7AutoBlock §8- §7§eVL 1§8/2"
+wait_for "$O" "§8├ §7Auto Block-Hit §8- §7§cflagged §8(VL 2) HOVER{§dAuto Block-Hit|.*|§7Last time: §fblocked with their sword"
+wait_for "$O" "§8├ §7AutoBlock §8- §7§eVL 1§8/2"
 say "/check Nobody"
 wait_for "$O" "Nothing seen from §.Nobody"
 grep -q '"key": "checks.blockhit"' "$C/anticheat.schema.json" || fail "no check switches in the Anticheat schema"

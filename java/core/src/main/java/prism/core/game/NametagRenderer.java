@@ -79,10 +79,13 @@ public final class NametagRenderer {
                     vz = num(m.get("RenderManager#viewerPosZ", rm));
             Object scoreboard = m.call("World#getScoreboard", world);
             boolean score = scoreboard != null && m.call("Scoreboard#getObjectiveInDisplaySlot", scoreboard, 2) != null;
+            Object myTeam = teamOf(scoreboard, me);
             for (Object p : ((List<?>) m.get("World#playerEntities", world)).toArray()) {
                 if (p == me || p == viewer || labelled.contains(p)) continue;
                 // the game hides a sneaking player's name through walls and an invisible one's altogether
                 if ((Boolean) m.call("Entity#isSneaking", p) || (Boolean) m.call("Entity#isInvisibleToPlayer", p, me)) continue;
+                // nor a name the server hides (an enemy's, a whole team's): no line where there's no name
+                if (!nameShown(teamOf(scoreboard, p), myTeam)) continue;
                 List<String> lines = model.above((UUID) m.call("Entity#getUniqueID", p));
                 if (lines.isEmpty()) continue;
                 double x = lerp(p, "X", partialTicks) - vx, y = lerp(p, "Y", partialTicks) - vy, z = lerp(p, "Z", partialTicks) - vz;
@@ -99,6 +102,26 @@ public final class NametagRenderer {
         } finally {
             labelled.clear();
         }
+    }
+
+    /** A player's scoreboard team, or null. */
+    private Object teamOf(Object scoreboard, Object player) throws Exception {
+        if (scoreboard == null) return null;
+        Object profile = m.call("EntityPlayer#getGameProfile", player);
+        Object name = profile == null ? null : profile.getClass().getMethod("getName").invoke(profile);
+        return name == null ? null : m.call("Scoreboard#getPlayersTeam", scoreboard, name);
+    }
+
+    /** Whether the game shows a name on {@code team} to someone on {@code mine}, as it decides in 1.8.9. */
+    private boolean nameShown(Object team, Object mine) {
+        if (team == null) return true;
+        Object rule = m.call("ScorePlayerTeam#getNameTagVisibility", team);
+        // Team.EnumVisible, in order: ALWAYS, NEVER, HIDE_FOR_OTHER_TEAMS, HIDE_FOR_OWN_TEAM
+        int r = rule instanceof Enum ? ((Enum<?>) rule).ordinal() : 0;
+        if (r == 1) return false;
+        if (r == 2) return mine == null || mine == team;
+        if (r == 3) return mine == null || mine != team;
+        return true;
     }
 
     private void draw(Object render, Object entity, List<String> lines, double x, double y, double z, int max) throws Exception {

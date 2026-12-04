@@ -110,8 +110,10 @@ final class Snapshots {
         int food, xpLevel, hotbarSlot;
         GameMode gameMode;
         List<Item> inventory;
+        String shownName;
 
         @Override public List<Item> inventory() { return inventory; }
+        @Override public String shownName() { return shownName; }
         List<prism.api.game.Effect> effects = java.util.Collections.emptyList();
         @Override public List<prism.api.game.Effect> effects() { return effects; }
         @Override public float maxHealth() { return maxHealth; }
@@ -124,15 +126,19 @@ final class Snapshots {
     }
 
     static final class TabSnap implements TabEntry {
-        final String name, displayName, textures;
+        final String name, displayName;
         final UUID uuid;
         final int ping;
         final GameMode gameMode;
         final Team team;
+        /** Read only when asked for: almost nobody wants skins. */
+        private java.util.function.Supplier<String> skin;
+        private String textures;
 
-        TabSnap(String name, UUID uuid, String displayName, int ping, GameMode gameMode, Team team, String textures) {
+        TabSnap(String name, UUID uuid, String displayName, int ping, GameMode gameMode, Team team,
+                java.util.function.Supplier<String> textures) {
             this.name = name;
-            this.textures = textures;
+            this.skin = textures;
             this.uuid = uuid;
             this.displayName = displayName;
             this.ping = ping;
@@ -146,7 +152,14 @@ final class Snapshots {
         @Override public int ping() { return ping; }
         @Override public GameMode gameMode() { return gameMode; }
         @Override public Team team() { return team; }
-        @Override public String textures() { return textures; }
+        @Override
+        public synchronized String textures() {
+            if (skin != null) {
+                textures = skin.get();
+                skin = null;
+            }
+            return textures;
+        }
         @Override public String toString() { return Text.plain(displayName) + " " + ping + "ms"; }
     }
 

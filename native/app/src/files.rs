@@ -1,6 +1,7 @@
 //! The Prism folder (%APPDATA%\Prism): installing the agent + core, app settings, plugins,
 //! plugin settings (config\), log.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -14,8 +15,31 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".app-tmp");
     let tmp = PathBuf::from(tmp);
-    fs::write(&tmp, data).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
-    fs::rename(&tmp, path).map_err(|e| format!("can't replace {}: {e}", path.display()))
+    let written = (|| {
+        use std::io::Write;
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all() // on disk before the rename: a power cut can't leave an empty file
+    })();
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("can't write {}: {e}", tmp.display()));
+    }
+    // an antivirus or indexer may hold the file for a moment
+    let mut wait = std::time::Duration::from_millis(50);
+    let mut r = fs::rename(&tmp, path);
+    for _ in 0..5 {
+        if r.is_ok() {
+            break;
+        }
+        std::thread::sleep(wait);
+        wait *= 2;
+        r = fs::rename(&tmp, path);
+    }
+    r.map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("can't replace {}: {e}", path.display())
+    })
 }
 
 /// Plugin ids the core accepts (`[a-z0-9][a-z0-9_-]*`); anything else is never used in a path.
@@ -119,6 +143,11 @@ pub fn app_log(home: &Path, line: &str) {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let (h, m, s) = (secs / 3600 % 24, secs / 60 % 60, secs % 60);
+    // players paste this log publicly: no Windows user name in paths
+    let line = match std::env::var("USERPROFILE") {
+        Ok(p) if p.len() > 3 => line.replace(&p, "%USERPROFILE%"),
+        _ => line.to_string(),
+    };
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
         let _ = writeln!(f, "[{h:02}:{m:02}:{s:02} UTC] {line}");
     }
@@ -185,7 +214,13 @@ pub struct PluginFile {
 const BUILTINS: &[&str] = &["stats", "nicks", "tags", "lobby", "anticheat", "helpers", "visuals"];
 
 /// The built-in categories inside this build's core jar (builtin/<name>.plugin, each a plugin jar).
+/// The built-in plugins (read once: they ship inside this exe).
 pub fn builtins() -> Vec<PluginFile> {
+    static ONCE: std::sync::OnceLock<Vec<PluginFile>> = std::sync::OnceLock::new();
+    ONCE.get_or_init(read_builtins).clone()
+}
+
+fn read_builtins() -> Vec<PluginFile> {
     let mut out = Vec::new();
     let Ok(mut core) = zip::ZipArchive::new(std::io::Cursor::new(CORE)) else {
         return out;
@@ -311,6 +346,27 @@ pub fn log_tail(home: &Path, name: &str, n: usize) -> String {
         lines.remove(0); // probably cut in the middle
     }
     lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+/// The agent's status line for each running game; files of games that are gone are removed.
+pub fn agent_status(home: &Path, pids: &[u32]) -> HashMap<u32, String> {
+    let mut out = HashMap::new();
+    let Ok(dir) = std::fs::read_dir(home.join("bin")) else { return out };
+    for e in dir.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let Some(pid) = name.strip_prefix("status-").and_then(|p| p.parse::<u32>().ok()) else { continue };
+        if !pids.contains(&pid) {
+            let _ = std::fs::remove_file(e.path());
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(e.path()) {
+            let line: String = text.lines().next().unwrap_or("").chars().take(300).collect();
+            if !line.is_empty() {
+                out.insert(pid, line);
+            }
+        }
+    }
+    out
 }
 
 /// When a log in logs\ was last written, if it exists.
@@ -587,6 +643,8 @@ pub struct SourceState {
     pub id: String,
     pub label: String,
     pub what: String,
+    /// what each plugin uses it for (plugin name, what), when they say
+    pub whats: Vec<(String, String)>,
     pub host: String,
     pub needs_key: bool,
     pub has_key: bool,
@@ -623,6 +681,11 @@ pub fn sources(home: &Path) -> Option<Vec<SourceState>> {
                 id: s(v, "id"),
                 label: s(v, "label"),
                 what: s(v, "what"),
+                whats: v
+                    .get("whats")
+                    .and_then(Value::as_object)
+                    .map(|m| m.iter().filter_map(|(k, x)| Some((k.clone(), x.as_str()?.to_string()))).collect())
+                    .unwrap_or_default(),
                 host: s(v, "host"),
                 needs_key: b(v, "needsKey"),
                 has_key: b(v, "hasKey"),

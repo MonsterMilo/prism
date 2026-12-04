@@ -93,13 +93,13 @@ public class ExamplePlugin implements Plugin {
             LocalPlayer me = ctx.game().player();
             World world = ctx.game().world();
             if (me == null || world == null) {
-                call.reply("You're not in a world.");
+                call.reply("You're not in a world");
                 return;
             }
             List<Player> others = new ArrayList<>(world.players());
             others.removeIf(p -> p.uuid().equals(me.uuid()) || p.npc());   // not you, not the server's NPCs
             others.sort(Comparator.comparingDouble(p -> p.distanceTo(me)));
-            if (others.isEmpty()) call.reply("Nobody nearby.");
+            if (others.isEmpty()) call.reply("Nobody nearby");
             for (int i = 0; i < others.size(); i++) {
                 Player p = others.get(i);
                 // ctx.game().name() gives the name in its team colour

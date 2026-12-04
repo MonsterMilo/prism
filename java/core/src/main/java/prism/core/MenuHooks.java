@@ -25,9 +25,20 @@ final class MenuHooks {
         this.loader = loader;
     }
 
+    // The menu read once a tick, not every frame (it's every slot's item, by reflection)
+    private Object lastScreen;
+    private long lastTick = -1;
+    private MenuSnap lastMenu;
+
     void drawn(Object screen) {
         if (!bus.hasListeners(ContainerDrawEvent.class)) return;
-        MenuSnap menu = game.containerOf(screen);
+        long tick = ClientThread.ticks();
+        if (screen != lastScreen || tick != lastTick) {
+            lastMenu = game.containerOf(screen);
+            lastScreen = screen;
+            lastTick = tick;
+        }
+        MenuSnap menu = lastMenu;
         if (menu == null) return;
         ContainerDrawEvent e = bus.post(new ContainerDrawEvent(menu));
         boolean any = false;

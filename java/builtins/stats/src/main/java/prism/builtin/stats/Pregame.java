@@ -38,7 +38,7 @@ final class Pregame {
         String name = m.group(1);
         PluginContext ctx = stats.ctx();
         LocalPlayer me = ctx.game().player();
-        if (me != null && me.name().equalsIgnoreCase(name)) return;
+        if (me != null && (me.shownName().equalsIgnoreCase(name) || me.name().equalsIgnoreCase(name))) return;
         if (!inPregame(ctx) || !seen.add(name.toLowerCase(Locale.ROOT))) return;
         if (!stats.hypixel().hasKey()) {
             stats.noKey();
@@ -54,7 +54,7 @@ final class Pregame {
 
     private String text(String name, StatsPlugin.Looked l, boolean broke) {
         String shown = stats.ctx().game().name(name);
-        if (broke || (l != null && l.failed && l.player == null)) return shown + Style.DASH + "couldn't get stats";
+        if (broke || (l != null && l.failed && l.player == null)) return shown + Style.DASH + "couldn't get stats" + (l != null && !l.why.isEmpty() ? " (" + l.why + ")" : "");
         if (l.player == null) return shown + Style.DASH + "never played";
         boolean colour = stats.coloured();
         Bedwars b = Bedwars.from(l.player, stats.modePrefix());

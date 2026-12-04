@@ -9,7 +9,7 @@ import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.lwjgl.opengl.GL11;
@@ -32,7 +32,15 @@ final class Text {
     };
 
     private static Font medium, semibold;
-    private static final Map<Integer, Atlas> atlases = new HashMap<>();
+    /** Built atlases, least recently used first; old ones go (with their texture) so resizing HUD pieces doesn't pile them up. */
+    private static final Map<Integer, Atlas> atlases = new LinkedHashMap<Integer, Atlas>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Integer, Atlas> eldest) {
+            if (size() <= 40) return false;
+            GL11.glDeleteTextures(eldest.getValue().texture);   // atlas() runs on the render thread
+            return true;
+        }
+    };
 
     private static final class Atlas {
         int texture, size;
