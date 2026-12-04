@@ -22,7 +22,7 @@ one-click plugin installs and updates that install themselves.
 4. Drop plugin `.jar` files into the plugins folder (**Open folder** in the app).
    Plugins reload by themselves when a jar changes.
 5. Press **Right Ctrl** in game (or type `/prism`) to open the menu (a window, or a drawer on the right: Prism → Layout): switch plugins on or off and
-   change their settings. Pick the menu's colours under **Prism → Theme** (Frost, Classic, Neon,
+   change their settings. Pick the menu's colours under **Prism → Theme** (Classic by default, or Frost, Neon,
    Midnight, Cozy or Mono). The app can do the same, even while the game is closed, and uses the same theme. Commands work too:
    `/prism plugins`, `/prism off <plugin>`, `/prism settings <plugin>`, `/prism set <plugin> <setting> <value>`.
 

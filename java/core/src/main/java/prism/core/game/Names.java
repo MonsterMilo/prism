@@ -217,6 +217,7 @@ final class Names {
         {"GuiNewChat#getChatOpen", "()Z", "getChatOpen", "func_146241_e", "e", "()Z"},
         {"GuiNewChat#getLineCount", "()I", "getLineCount", "func_146232_i", "i", "()I"},
         {"GuiNewChat#getChatScale", "()F", "getChatScale", "func_146244_h", "h", "()F"},
+        {"GuiNewChat#getChatWidth", "()I", "getChatWidth", "func_146228_f", "f", "()I"},
         {"GuiNewChat#setChatLine", "(Lnet/minecraft/util/IChatComponent;IIZ)V", "setChatLine", "func_146237_a", "a", "(Leu;IIZ)V"},
         {"GuiNewChat#resetScroll", "()V", "resetScroll", "func_146240_d", "d", "()V"},
         {"ChatLine#getChatComponent", "()Lnet/minecraft/util/IChatComponent;", "getChatComponent", "func_151461_a", "a", "()Leu;"},

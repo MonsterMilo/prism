@@ -142,18 +142,18 @@ public final class LobbyPlugin implements Plugin {
 
         Section d = ctx.settings().section("dodge", "Auto dodge").describe("Leaves the lobby for you when one of these joins. Never in the last 2 seconds");
         dodgeOn = d.toggle("on", "Auto dodge", false).describe("Master switch for the dodges below");
-        partyOn = d.toggle("parties", "Parties", false).describe("Dodges when a party joins");
-        partyDodge = d.choice("partysize", "Party size", "3+", PARTY_SIZES).describe("How big a party it dodges");
-        nickOn = d.toggle("nicks", "Nicks", false).describe("Dodges when nicks are in the lobby");
-        nickDodge = d.choice("nickcount", "Nick count", "1+", COUNTS).describe("How many nicks it dodges");
-        openOn = d.toggle("open", "Lobby had players", false).describe("Dodges when players were in the lobby before you");
-        openDodge = d.choice("opencount", "Players there", "2+", COUNTS).describe("How many players it dodges");
-        split = d.toggle("split", "Party left behind", false).describe("Dodges when your party doesn't all make it in");
-        command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge");
+        partyOn = d.toggle("parties", "Parties", false).describe("Dodges when a party joins").needs(dodgeOn);
+        partyDodge = d.choice("partysize", "Party size", "3+", PARTY_SIZES).describe("How big a party it dodges").needs(partyOn);
+        nickOn = d.toggle("nicks", "Nicks", false).describe("Dodges when nicks are in the lobby").needs(dodgeOn);
+        nickDodge = d.choice("nickcount", "Nick count", "1+", COUNTS).describe("How many nicks it dodges").needs(nickOn);
+        openOn = d.toggle("open", "Lobby already had players", false).describe("Dodges when players were in the lobby before you").needs(dodgeOn);
+        openDodge = d.choice("opencount", "Players there", "2+", COUNTS).describe("How many players it dodges").needs(openOn);
+        split = d.toggle("split", "Party didn't all get in", false).describe("Dodges when your party doesn't all make it in").needs(dodgeOn);
+        command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge").needs(dodgeOn);
 
         Section pc = ctx.settings().section("partychat", "Party chat").describe("Only while you're in a party");
-        pcDodges = pc.toggle("dodges", "Dodge notices", false).describe("Says why you dodged in party chat");
-        pcCount = pc.toggle("count", "Dodge count", false).describe("Says how many dodges it took once a game starts");
+        pcDodges = pc.toggle("dodges", "Dodge notices", false).describe("Says why you dodged in party chat").needs(dodgeOn);
+        pcCount = pc.toggle("count", "Dodge count", false).describe("Says how many dodges it took once a game starts").needs(dodgeOn);
 
         ctx.events().on(ChatReceiveEvent.class, this::onChat);
         ctx.events().on(LocationEvent.class, e -> onLocation(e.location()));
@@ -746,6 +746,15 @@ public final class LobbyPlugin implements Plugin {
             return;
         }
         dodged = true;
+        long now = System.currentTimeMillis();
+        while (!recentDodges.isEmpty() && now - recentDodges.peekFirst() > CAP_WINDOW) recentDodges.pollFirst();
+        if (recentDodges.size() >= CAP_DODGES) {   // a long run of instant leaves looks automated: pause for a bit
+            if (!capSaid) say(what + " §8(stopped dodging for now: " + CAP_DODGES + " dodges in 15 minutes)");
+            capSaid = true;
+            return;
+        }
+        capSaid = false;
+        recentDodges.addLast(now);
         say("§cDodging" + Style.SEP + what);
         if (pcDodges.get() && partySize() > 1) {
             // After the dodge command (two at once can get Hypixel's slow down).
@@ -753,6 +762,12 @@ public final class LobbyPlugin implements Plugin {
         }
         sendDodge(1);
     }
+
+    /** At most this many dodges in {@link #CAP_WINDOW}; then it stops until the oldest is older. */
+    private static final int CAP_DODGES = 10;
+    private static final long CAP_WINDOW = 15 * 60_000L;
+    private final java.util.ArrayDeque<Long> recentDodges = new java.util.ArrayDeque<>();
+    private boolean capSaid;
 
     private String dodgeCommand() {
         return "/limbo".equals(command.get()) ? "/limbo" : "/l";

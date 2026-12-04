@@ -38,7 +38,9 @@ pub struct EditState {
 }
 
 /// Draws every section, each in its own card; returns what to save or press. `source` draws a
-/// source setting's row (its switch and key box, shared with Sources and keys) from its id.
+/// source setting's row (its switch and key box, shared with Sources and keys) from its id, and
+/// `source_on` says whether a source is turned on (settings that need it grey out while it's off).
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
     edit: &mut EditState,
@@ -47,9 +49,11 @@ pub fn show(
     values: &Map<String, Value>,
     game_running: bool,
     source: &mut dyn FnMut(&mut egui::Ui, &str),
+    source_on: &dyn Fn(&str) -> bool,
 ) -> Vec<Action> {
     let mut actions = Vec::new();
     let t = widgets::t(ui);
+    let live = |st: &SettingSchema| active(st, sections, values, source_on);
     for sec in sections {
         widgets::card(ui, |ui| {
             let fold_id = egui::Id::new(("fold", id, &sec.label));
@@ -76,14 +80,14 @@ pub fn show(
             }
             ui.spacing_mut().item_spacing.y = 2.0;
             if !sec.columns.is_empty() {
-                grid(ui, id, sec, values, &mut actions);
+                grid(ui, id, sec, values, &live, &mut actions);
                 return;
             }
             let compact = sec.layout == "compact" || sec.layout == "tiles";
             let mut rest: Vec<&SettingSchema> = sec.settings.iter().collect();
             if sec.layout == "tiles" {
                 let (on_off, others): (Vec<_>, Vec<_>) = rest.into_iter().partition(|s| s.kind == Kind::Toggle);
-                tiles(ui, id, &on_off, values, &mut actions);
+                tiles(ui, id, &on_off, values, &live, &mut actions);
                 rest = others;
             }
             for (i, st) in rest.into_iter().enumerate() {
@@ -102,17 +106,41 @@ pub fn show(
                         });
                     });
                     ui.add_space(4.0);
-                } else if st.kind == Kind::Picks {
-                    picks_row(ui, id, st, current, &mut actions);
-                } else if st.kind == Kind::Columns {
-                    columns_row(ui, id, st, current, &mut actions);
                 } else {
-                    row(ui, edit, id, st, current, game_running, compact, &mut actions);
+                    // greyed out while a switch it needs is off, like in the game
+                    ui.add_enabled_ui(live(st), |ui| match st.kind {
+                        Kind::Picks => picks_row(ui, id, st, current, &mut actions),
+                        Kind::Columns => columns_row(ui, id, st, current, &mut actions),
+                        _ => row(ui, edit, id, st, current, game_running, compact, &mut actions),
+                    });
                 }
             }
         });
     }
     actions
+}
+
+/// False while a toggle or source the setting needs (or one of theirs) is off. A toggle that
+/// isn't among `sections` (a search left it out) counts as on.
+fn active(st: &SettingSchema, sections: &[SectionSchema], values: &Map<String, Value>, source_on: &dyn Fn(&str) -> bool) -> bool {
+    let mut cur = st;
+    for _ in 0..8 {
+        if !cur.needs_source.is_empty() && !source_on(&cur.needs_source) {
+            return false;
+        }
+        if cur.needs.is_empty() {
+            return true;
+        }
+        let Some(parent) = sections.iter().flat_map(|s| &s.settings).find(|s| s.key == cur.needs) else {
+            return true;
+        };
+        let on = values.get(&parent.key).and_then(Value::as_bool).or(parent.default.as_bool()).unwrap_or(false);
+        if !on {
+            return false;
+        }
+        cur = parent;
+    }
+    true
 }
 
 /// True when every word of `query` is in one of `texts` (any case).
@@ -165,12 +193,12 @@ fn tiles(
     id: &str,
     tiles: &[&SettingSchema],
     values: &Map<String, Value>,
+    live: &dyn Fn(&SettingSchema) -> bool,
     actions: &mut Vec<Action>,
 ) {
     if tiles.is_empty() {
         return;
     }
-    let t = widgets::t(ui);
     let gap = 6.0;
     let full = ui.available_width();
     let cols = (((full + gap) / (TILE_MIN + gap)).floor() as usize).max(2);
@@ -180,47 +208,52 @@ fn tiles(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for st in chunk {
-                let current = values.get(&st.key).unwrap_or(&st.default);
-                let mut on = current.as_bool().or(st.default.as_bool()).unwrap_or(false);
-                let (rect, resp) = ui.allocate_exact_size(egui::vec2(tw, 38.0), egui::Sense::click());
-                let fill = if resp.hovered() { t.ctrl_hover } else { t.ctrl };
-                ui.painter().rect(rect, 10.0, fill, egui::Stroke::new(1.0_f32, t.ctrl_border));
-                let text = egui::WidgetText::from(RichText::new(&st.label).size(13.5)).into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Truncate),
-                    rect.width() - 66.0,
-                    egui::TextStyle::Body,
-                );
-                let at = egui::pos2(rect.left() + 12.0, rect.center().y - text.size().y / 2.0);
-                ui.painter().galley(at, text, if on { t.text } else { t.muted });
-                let sw = egui::Rect::from_min_size(
-                    egui::pos2(rect.right() - 50.0, rect.center().y - 11.5),
-                    egui::vec2(40.0, 23.0),
-                );
-                let flipped = ui
-                    .push_id(&st.key, |ui| ui.put(sw, |ui: &mut egui::Ui| widgets::switch(ui, &mut on)))
-                    .inner
-                    .changed();
-                let resp = if st.description.is_empty() {
-                    resp
-                } else {
-                    resp.on_hover_text(&st.description)
-                };
-                if resp.clicked() {
-                    on = !on;
-                }
-                if resp.clicked() || flipped {
-                    actions.push(Action::Save {
-                        id: id.to_string(),
-                        key: st.key.clone(),
-                        value: Value::Bool(on),
-                    });
-                }
+                ui.add_enabled_ui(live(st), |ui| tile(ui, id, st, tw, values, actions));
             }
         });
         ui.add_space(gap - ui.spacing().item_spacing.y);
     }
     ui.add_space(4.0);
+}
+
+fn tile(ui: &mut egui::Ui, id: &str, st: &SettingSchema, tw: f32, values: &Map<String, Value>, actions: &mut Vec<Action>) {
+    let t = widgets::t(ui);
+    let current = values.get(&st.key).unwrap_or(&st.default);
+    let mut on = current.as_bool().or(st.default.as_bool()).unwrap_or(false);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(tw, 38.0), egui::Sense::click());
+    let fill = if resp.hovered() { t.ctrl_hover } else { t.ctrl };
+    ui.painter().rect(rect, 10.0, fill, egui::Stroke::new(1.0_f32, t.ctrl_border));
+    let text = egui::WidgetText::from(RichText::new(&st.label).size(13.5)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        rect.width() - 66.0,
+        egui::TextStyle::Body,
+    );
+    let at = egui::pos2(rect.left() + 12.0, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, if on { t.text } else { t.muted });
+    let sw = egui::Rect::from_min_size(
+        egui::pos2(rect.right() - 50.0, rect.center().y - 11.5),
+        egui::vec2(40.0, 23.0),
+    );
+    let flipped = ui
+        .push_id(&st.key, |ui| ui.put(sw, |ui: &mut egui::Ui| widgets::switch(ui, &mut on)))
+        .inner
+        .changed();
+    let resp = if st.description.is_empty() {
+        resp
+    } else {
+        resp.on_hover_text(&st.description)
+    };
+    if resp.clicked() {
+        on = !on;
+    }
+    if resp.clicked() || flipped {
+        actions.push(Action::Save {
+            id: id.to_string(),
+            key: st.key.clone(),
+            value: Value::Bool(on),
+        });
+    }
 }
 
 /// A table of toggles (alert routes): column names on top, then a row per name with a switch per
@@ -230,6 +263,7 @@ fn grid(
     id: &str,
     sec: &SectionSchema,
     values: &Map<String, Value>,
+    live: &dyn Fn(&SettingSchema) -> bool,
     actions: &mut Vec<Action>,
 ) {
     let t = widgets::t(ui);
@@ -266,7 +300,7 @@ fn grid(
                         let current = values.get(&st.key).unwrap_or(&st.default);
                         let mut on = current.as_bool().or(st.default.as_bool()).unwrap_or(false);
                         ui.push_id(&st.key, |ui| {
-                            if widgets::switch(ui, &mut on).changed() {
+                            if ui.add_enabled_ui(live(st), |ui| widgets::switch(ui, &mut on)).inner.changed() {
                                 picked = Some(Action::Save {
                                     id: id.to_string(),
                                     key: st.key.clone(),
@@ -982,6 +1016,8 @@ mod search_tests {
             labels: Vec::new(),
             columns: Vec::new(),
             source: String::new(),
+            needs: String::new(),
+            needs_source: String::new(),
         }
     }
 

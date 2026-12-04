@@ -92,8 +92,8 @@ public final class StatsPlugin implements Plugin {
         Section tab = ctx.settings().section("tab", "Tab list").describe("Stat columns in the tab list");
         show = tab.toggle("show", "Stats in tab", true).describe("Adds stat columns to the tab list");
         picks = tab.columns("columns", "Bed Wars columns", COLUMNS, labels(Stat.STARS, Stat.FKDR, Stat.WLR, Stat.FINALS, Stat.WINS),
-                Columns.options(BEDWARS)).describe("Drag to reorder");
-        sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, Stat.labels()).describe("Stronger players first in each team");
+                Columns.options(BEDWARS)).describe("Drag to reorder").needs(show);
+        sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, Stat.labels()).describe("Stronger players first in each team").needs(show);
         aurora = ctx.sources().source("aurora", "Aurora", "Monthly stats, and stats without a Hypixel key", "api.bordic.xyz").key("?key")
                 .optionalKey();   // its saved Hypixel profiles need no key
         Source urchin = ctx.sources().source("urchin", "Urchin", "Monthly stats", "api.urchin.gg").key("X-API-Key");
@@ -101,7 +101,7 @@ public final class StatsPlugin implements Plugin {
         Section above = ctx.settings().section("nametags", "Name tags").describe("A line of stats above players' names");
         tags = above.toggle("show", "Stats above names", true);
         tagPicks = above.picks("stats", "Bed Wars stats", TAG_STATS, labels(Stat.STARS, Stat.FKDR), Stat.pickable())
-                .describe("Up to " + TAG_STATS + ", in the order you click them");
+                .describe("Up to " + TAG_STATS + ", in the order you click them").needs(tags);
         Section pre = ctx.settings().section("pregame", "Pregame").describe("Before the game starts, when names are hidden");
         talk = pre.toggle("talk", "Stats when players talk", false).describe("A line in chat with their stats, once each");
         Section du = ctx.settings().section("duels", "Duels").fold();

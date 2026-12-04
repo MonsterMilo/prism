@@ -15,7 +15,7 @@ import prism.api.json.Json;
  */
 final class Tag {
     final String source, type, icon, color, reason;
-    /** Toward the sniper score (light red from 50, dark red from 150). */
+    /** Toward the sniper score (orange from 50, dark orange from 150). */
     final int points;
     /** Checked by the blacklist's people (not automatic, confirmed, verified). */
     final boolean checked;

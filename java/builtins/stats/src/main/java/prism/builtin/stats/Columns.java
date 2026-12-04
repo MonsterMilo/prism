@@ -184,7 +184,7 @@ final class Columns {
 
     private static String num(double v, double[] steps, boolean colours, boolean ratio) {
         String text = ratio ? String.format(Locale.ROOT, "%.2f", v) : String.format(Locale.ROOT, "%,d", (long) v);
-        return "§" + (colours ? Stat.tier(v, steps) : '7') + text;
+        return Stat.code(v, steps, colours) + text;
     }
 
     // ------------------------------------------------------------------ the editor's example players

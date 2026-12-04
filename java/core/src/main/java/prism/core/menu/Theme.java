@@ -34,10 +34,10 @@ final class Theme {
     static final Theme FROST = frost(), CLASSIC = classic(), NEON = neon(), MIDNIGHT = midnight(), COZY = cozy(), MONO = mono();
     static final List<Theme> ALL = Collections.unmodifiableList(Arrays.asList(FROST, CLASSIC, NEON, MIDNIGHT, COZY, MONO));
 
-    /** The theme with this name (any case); Frost if there's none. */
+    /** The theme with this name (any case); Classic (the default) if there's none. */
     static Theme named(String name) {
         for (Theme t : ALL) if (t.name.equalsIgnoreCase(name)) return t;
-        return FROST;
+        return CLASSIC;
     }
 
     /** Names, for the Theme setting. */

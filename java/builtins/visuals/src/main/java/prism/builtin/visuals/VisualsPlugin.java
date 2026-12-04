@@ -41,7 +41,7 @@ public final class VisualsPlugin implements Plugin {
         this.ctx = ctx;
         chat = ctx.game().chatBox();
         Section c = ctx.settings().section("chat", "Chat");
-        tabsOn = c.toggle("tabs", "Chat tabs", true).describe("Tabs over the chat box: All, Party and Guild");
+        tabsOn = c.toggle("tabs", "Chat tabs", true).describe("Tabs on the line you type in: All, Party and Guild");
         searchOn = c.toggle("search", "Chat search", true).describe("A Search tab that finds recent messages as you type");
         // faces need the chat drawn the game's way (not on Lunar): no switch where they can't show
         if (chat != null && chat.headsAvailable()) headsOn = c.toggle("heads", "Chat heads", false).describe("Player faces before their messages");

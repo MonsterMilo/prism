@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import prism.api.Subscription;
+import prism.api.source.Source;
 
 /**
  * One saved setting. Values are saved to the Prism folder and survive restarts; the player can
@@ -41,6 +42,18 @@ public interface Setting<T> {
      * the desktop app). Runs on the client thread. Removed when the plugin is disabled.
      */
     Subscription onChange(Consumer<? super T> listener);
+
+    /**
+     * Greys this setting out while {@code parent} (a toggle of the same plugin) is off, in the menu
+     * and the app. The value is kept; check {@link #active()} where it matters. Returns this.
+     */
+    default Setting<T> needs(Setting<Boolean> parent) { return this; }
+
+    /** Greys this setting out while the player has {@code source} turned off. Returns this. */
+    default Setting<T> needs(Source source) { return this; }
+
+    /** False while a toggle or source it {@link #needs} (or one of theirs) is off. */
+    default boolean active() { return true; }
 
     /** Sliders: smallest value. */
     default double min() { return 0; }

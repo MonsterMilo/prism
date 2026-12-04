@@ -162,7 +162,7 @@ Prism patches a few game methods to raise its events:
   GlStateManager cache stays right. `Paint` draws anti-aliased (feathered) rounded shapes at the real
   pixel scale; `Text` rasterises Inter with Java2D into a texture per pixel size, so text stays sharp
   at every GUI scale.
-- Themes (`Theme`): six colour palettes (Frost is the default), picked by the core
+- Themes (`Theme`): six colour palettes (Classic is the default), picked by the core
   setting `menu.theme`. The window is frosted glass: `Paint.blurBehind` copies the screen into a
   mipmapped texture and draws it from a smaller mip level at nine offsets (GL 1.4, no shaders), then
   the theme's see-through colours go on top. If the driver can't, the menu just skips the blur.

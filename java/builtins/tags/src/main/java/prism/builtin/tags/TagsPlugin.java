@@ -39,10 +39,10 @@ import prism.api.source.Source;
  * are looked up (not nicks or NPCs), each once per session, and only in games.
  */
 public final class TagsPlugin implements Plugin {
-    /** Light red from here, dark red from {@link #DARK}. */
+    /** Orange from here, dark orange from {@link #DARK}. */
     static final int RED = 50, DARK = 150;
     /** The row shades in tab (see-through, so the text stays readable). */
-    static final int RED_ROW = 0x70FF5555, DARK_ROW = 0x90AA0000;
+    static final int RED_ROW = 0x70FF8A1F, DARK_ROW = 0x90B34700;   // orange, so it doesn't compete with red stat cells
     /** A lookup that failed is tried again after this long. */
     private static final long RETRY = 2 * 60_000L;
     private static final int BATCH = 100, TRICK_BATCH = 16;
@@ -62,6 +62,8 @@ public final class TagsPlugin implements Plugin {
     private final Map<String, Map<UUID, Long>> asked = new ConcurrentHashMap<>();
     /** The extra score from a player's Hypixel stats (new account, disconnects...), once known. */
     private final Map<UUID, Integer> statPoints = new ConcurrentHashMap<>();
+    /** Where a player's stat points came from, for /score. */
+    private final Map<UUID, Map<String, Integer>> statSigns = new ConcurrentHashMap<>();
     /** Players' {final deaths, disconnects} from Hypixel, once known. */
     private final Map<UUID, int[]> finals = new ConcurrentHashMap<>();
     /** When this game started, until risky players' disconnects are told (0: nothing to tell). */
@@ -95,7 +97,7 @@ public final class TagsPlugin implements Plugin {
         Section gen = ctx.settings().section("general", "General");
         icons = gen.toggle("icons", "Icons in tab", true).describe("A tag's icon after their name");
         above = gen.toggle("above", "Icons above names", false).describe("The same icons over their head");
-        score = gen.toggle("score", "Sniper score", true).describe("Tints risky players' rows in tab: light red from 50, dark from 150");
+        score = gen.toggle("score", "Sniper score", true).describe("Tints risky players' rows in tab: orange from 50, dark orange from 150");
         verified = gen.toggle("verified", "Checked tags only", false).describe("Leaves out automatic and unconfirmed tags");
         dcStart = gen.toggle("dcstart", "Disconnects at game start", false).describe("At game start, says which risky players often disconnect");
         Section src = ctx.settings().section("sources", "Blacklists").describe("Urchin, Tricklist and Xadia need your key");
@@ -129,12 +131,18 @@ public final class TagsPlugin implements Plugin {
                 found.clear();
                 asked.clear();
                 statPoints.clear();
+                statSigns.clear();
                 finals.clear();
             }
             askParty();
         });
         askParty();
         ctx.scheduler().every(1000, this::refresh);
+        ctx.commands().register(Command.builder("score")
+                .description("Shows where a player's sniper score comes from")
+                .usage("<player>")
+                .executes(this::scoreCommand)
+                .build());
         ctx.commands().register(Command.builder("tag")
                 .description("Tags a player as a sniper on Urchin")
                 .usage("<player> <reason>")
@@ -184,10 +192,14 @@ public final class TagsPlugin implements Plugin {
                         ctx.log().warn("bad reply from Hypixel: " + ex.getMessage());
                         return;
                     }
-                    int points = Score.fromStats(player, System.currentTimeMillis());
+                    Map<String, Integer> signs = Score.signs(player, System.currentTimeMillis());
+                    int points = 0;
+                    for (int v : signs.values()) points += v;
+                    int total = points;
                     int[] f = Score.finals(player instanceof Map ? Json.obj(player, "stats.Bedwars") : null);
                     ctx.scheduler().runOnClientThread(() -> {
-                        statPoints.put(id, points);
+                        statPoints.put(id, total);
+                        statSigns.put(id, signs);
                         if (f != null) finals.put(id, f);
                         put("hypixel", id, new ArrayList<>());
                     });
@@ -428,6 +440,30 @@ public final class TagsPlugin implements Plugin {
         Sidebar side = ctx.game().sidebar();
         String title = side == null ? "" : side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT);
         return title.contains("BED WARS") || title.contains("DUELS") || title.contains("SKYWARS");
+    }
+
+    // ------------------------------------------------------------------ /score
+
+    private void scoreCommand(CommandCall call) throws CommandException {
+        if (call.args().isEmpty()) throw CommandException.usage();
+        String name = call.arg(0);
+        UUID id = null;
+        for (UUID p : players()) if (name.equalsIgnoreCase(nameOf(p))) id = p;
+        if (id == null) throw new CommandException(name + " isn't in your game");
+        List<String> parts = new ArrayList<>();
+        int total = 0;
+        for (Tag t : tagsOf(id)) {
+            if (t.points == 0) continue;
+            parts.add(t.color + t.type + " §7" + t.points + Style.source(t.source));
+            total += t.points;
+        }
+        for (Map.Entry<String, Integer> e : statSigns.getOrDefault(id, java.util.Collections.<String, Integer>emptyMap()).entrySet()) {
+            parts.add("§f" + e.getKey() + " §7" + e.getValue());
+            total += e.getValue();
+        }
+        String colour = total >= DARK ? "§6" : total >= RED ? "§e" : "§a";
+        call.reply(ctx.game().name(nameOf(id)) + Style.SEP + colour + total + " §7points" + (parts.isEmpty() ? " §8(nothing found)" : ""));
+        for (String part : parts) call.reply("§8- " + part);
     }
 
     // ------------------------------------------------------------------ /tag

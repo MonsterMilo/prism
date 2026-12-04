@@ -76,6 +76,7 @@ impl App {
         }
         let mut clicks = Clicks::default();
         self.backdrop(ctx);
+        self.report_window(ctx);
         let setup = matches!(self.page, Page::Setup(_));
         if !setup {
             self.sidebar(ctx, &mut clicks);
@@ -121,7 +122,7 @@ impl App {
             .get(files::CORE_SETTINGS)
             .and_then(|v| v.get("menu.theme"))
             .and_then(|v| v.as_str())
-            .unwrap_or("Frost");
+            .unwrap_or("Classic");
         if !name.eq_ignore_ascii_case(self.theme.name) {
             self.theme = Theme::named(name);
             theme::apply(ctx, &self.theme);
@@ -305,6 +306,17 @@ impl App {
                     ui.add_space(4.0);
                 }
                 nav(ui, clicks, Page::Log, Lead::Icon(Icon::Log), "Log", None);
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(12.0);
+                    let r = ui
+                        .add(egui::Label::new(RichText::new("Report a bug").size(12.0).color(t.faint)).sense(Sense::click()))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("Sends a note and Prism's logs to its maker");
+                    if r.clicked() && self.report.is_none() {
+                        self.report = Some(crate::Report::default());
+                    }
+                });
                 let used = ui.min_rect().bottom() - top;
                 if (used - h).abs() > 0.5 {
                     ui.ctx().data_mut(|d| d.insert_temp(id, used));
@@ -745,6 +757,7 @@ impl App {
                     values,
                     game_running,
                     &mut |_: &mut Ui, _: &str| {},
+                    &|_: &str| true,
                 ));
                 saves_instantly(ui, &self.theme);
             }
@@ -839,7 +852,8 @@ impl App {
                         source_body(ui, &t, src, name.as_deref(), key_edits, game_running, clicks);
                     }
                 };
-                let acts = settings_ui::show(ui, &mut self.edit, id, secs, values, game_running, &mut source);
+                let source_on = |sid: &str| sources.iter().find(|s| s.id == sid).is_none_or(|s| s.enabled);
+                let acts = settings_ui::show(ui, &mut self.edit, id, secs, values, game_running, &mut source, &source_on);
                 clicks.settings.extend(acts);
             }
             if !groups.is_empty() {
@@ -971,7 +985,8 @@ impl App {
                             source_body(ui, &t, src, Some(name.as_str()), key_edits, game_running, clicks);
                         }
                     };
-                    let acts = settings_ui::show(ui, &mut self.edit, &id, sections, values, game_running, &mut source);
+                    let source_on = |sid: &str| sources.iter().find(|s| s.id == sid).is_none_or(|s| s.enabled);
+                    let acts = settings_ui::show(ui, &mut self.edit, &id, sections, values, game_running, &mut source, &source_on);
                     clicks.settings.extend(acts);
                 }
                 None if p.error.is_none() => widgets::card(ui, |ui| {
@@ -1346,6 +1361,50 @@ impl App {
                     });
                 });
             });
+        }
+    }
+
+    /// The Report a bug window: a note, then Send (the logs go with it, keys taken out).
+    fn report_window(&mut self, ctx: &egui::Context) {
+        let t = self.theme;
+        let Some(rep) = self.report.as_mut() else { return };
+        let (mut send, mut close) = (false, false);
+        egui::Window::new("Report a bug")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.set_width(360.0);
+                ui.add_enabled_ui(!rep.sending, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut rep.note)
+                            .hint_text(RichText::new("What went wrong, and what were you doing?").color(t.faint))
+                            .char_limit(crate::report::NOTE_MAX)
+                            .desired_rows(4)
+                            .desired_width(f32::INFINITY),
+                    );
+                });
+                ui.add_space(4.0);
+                ui.label(RichText::new("Prism's logs go with it, with your keys taken out.").size(12.0).color(t.muted));
+                if let Some(e) = &rep.error {
+                    ui.label(RichText::new(e).size(12.5).color(t.bad));
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let ready = !rep.sending && !rep.note.trim().is_empty();
+                    let label = if rep.sending { "Sending…" } else { "Send" };
+                    if ui.add_enabled_ui(ready, |ui| Btn::primary(label).small().show(ui)).inner.clicked() {
+                        send = true;
+                    }
+                    if Btn::secondary("Cancel").small().show(ui).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        if close {
+            self.report = None;
+        } else if send {
+            self.send_report(ctx);
         }
     }
 
@@ -1961,9 +2020,14 @@ fn source_body(
             widgets::status(ui, &word, color);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let mut on = src.enabled;
-            if widgets::switch(ui, &mut on).changed() {
-                clicks.source_toggles.push((src.id.clone(), on));
+            if plugin.is_none() {
+                let mut on = src.enabled;
+                if widgets::switch(ui, &mut on).changed() {
+                    clicks.source_toggles.push((src.id.clone(), on));
+                }
+            } else if !src.enabled && Btn::secondary("Turn on").small().show(ui).clicked() {
+                // a plugin's page has one switch per feature: the source's own is on Sources and keys
+                clicks.source_toggles.push((src.id.clone(), true));
             }
         });
     });

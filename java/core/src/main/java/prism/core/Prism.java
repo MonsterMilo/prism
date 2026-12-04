@@ -21,7 +21,7 @@ import prism.core.net.Connections;
  */
 public final class Prism {
 
-    public static final String VERSION = "0.39.1";
+    public static final String VERSION = "0.40.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -158,7 +158,7 @@ public final class Prism {
             prism.api.settings.Section menuSection = coreSettings.section("menu", "Menu");
             Setting<Integer> menuKey = menuSection.key("key", "Menu key", 157).describe("Opens this menu");
             String[] themes = prism.core.menu.Menus.themes();
-            Setting<String> theme = menuSection.choice("theme", "Theme", themes[0], themes).describe("The menu's colours");
+            Setting<String> theme = menuSection.choice("theme", "Theme", "Classic", themes).describe("The menu's colours");
             String[] layouts = prism.core.menu.MenuModel.LAYOUTS;
             Setting<String> layout = menuSection.choice("layout", "Layout", layouts[0], layouts)
                     .describe("A window in the middle, or a drawer on the right");

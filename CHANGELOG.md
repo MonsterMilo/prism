@@ -3,6 +3,20 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.40.0
+- Report a bug: a small link under Log in the app sends a note and Prism's logs (keys taken out) to Prism's maker
+- Settings that need a switch are greyed out while it's off (Auto Dodge, Nicks' sources, Stats in tab and above names)
+- A source on a plugin's page has no switch of its own: turn it on or off in Sources and keys
+- Chat tabs sit on the line you type in, so they never cover chat (Lunar too); they step aside while you type a long line
+- Chat heads: the line's background is wide enough for the face
+- `/score <player>` shows where a player's sniper score comes from
+- Sniper rows are orange (dark orange from 150), so they don't clash with red stat cells
+- Tab stats: the dark top colours (dark purple, dark red) are bold so they read on the dark background
+- Auto Dodge: renamed "Lobby already had players" and "Party didn't all get in"; it stops for a while after 10 dodges in 15 minutes
+- Classic is the default theme (menu, app and website)
+- Opening the app again brings up the one already running (only Prism's own window)
+- Plugins: `Setting.needs(toggle)`, `Setting.needs(source)`, `Setting.active()`
+
 ## 0.39.1
 - Menu icons are drawn smooth at every GUI scale
 - Sniper score: the first 15% of final deaths with no cause are free (was 5%); normal players sit around 10-15%, so far fewer red rows

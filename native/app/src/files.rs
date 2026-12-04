@@ -496,6 +496,10 @@ pub struct SettingSchema {
     pub columns: Vec<ColumnSchema>,
     /// source settings: the source's id
     pub source: String,
+    /// greyed out while this toggle (a key of the same plugin) is off; "" for none
+    pub needs: String,
+    /// greyed out while this source is turned off; "" for none
+    pub needs_source: String,
 }
 
 #[derive(Clone)]
@@ -566,6 +570,8 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
                     })
                     .unwrap_or_default(),
                 source: str_of(st, "source"),
+                needs: str_of(st, "needs"),
+                needs_source: str_of(st, "needsSource"),
             });
         }
         if settings.is_empty() {
