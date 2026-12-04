@@ -9,6 +9,9 @@ enum Kind {
 
     final String label;
 
+    /** The kinds that get a tab (everything else is only in All). */
+    static final Kind[] TABS = {PARTY, GUILD};
+
     Kind(String label) { this.label = label; }
 
     private static final Pattern DM = Pattern.compile("^(From|To) (\\[[^\\]]+\\] )?[A-Za-z0-9_]{1,16}: ");

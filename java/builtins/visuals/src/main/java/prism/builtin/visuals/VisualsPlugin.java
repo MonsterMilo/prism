@@ -41,7 +41,7 @@ public final class VisualsPlugin implements Plugin {
         this.ctx = ctx;
         chat = ctx.game().chatBox();
         Section c = ctx.settings().section("chat", "Chat");
-        tabsOn = c.toggle("tabs", "Chat tabs", true).describe("Tabs over the chat box: All, Game, Party, Guild and DMs");
+        tabsOn = c.toggle("tabs", "Chat tabs", true).describe("Tabs over the chat box: All, Party and Guild");
         searchOn = c.toggle("search", "Chat search", true).describe("A Search tab that finds recent messages as you type");
         headsOn = c.toggle("heads", "Chat heads", true).describe("Player faces before their messages");
         cleaner.settings(ctx.settings().section("cleaner", "Chat cleaner"));

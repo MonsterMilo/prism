@@ -11,8 +11,8 @@ import prism.api.event.ChatScreenDrawEvent;
 import prism.api.event.ChatScreenKeyEvent;
 
 /**
- * Chat tabs above the chat box while it's open: All, then Game, Party, Guild and DMs, any of which
- * can be picked together, and Search. A tab that's not shown gets a dot when a message for it comes.
+ * Chat tabs above the chat box while it's open: All, then Party and Guild (either or both), and
+ * Search. A tab that's not shown gets a dot when a message for it comes.
  * Search filters the chat by what's typed (Enter doesn't send while searching).
  */
 final class Tabs {
@@ -42,7 +42,7 @@ final class Tabs {
     void arrived(String text) {
         if (!tabs || shown.isEmpty() || text.startsWith(PRISM)) return;
         Kind k = Kind.of(text);
-        if (!shown.contains(k)) unread.add(k);
+        if (!shown.contains(k) && (k == Kind.PARTY || k == Kind.GUILD)) unread.add(k);
     }
 
     /** Back to All (the tabs were turned off). */
@@ -79,7 +79,7 @@ final class Tabs {
         }
         int y = top(e.height()), x = 2;
         x = tab(d, x, y, ALL, shown.isEmpty() && (tabs || !searching), false);
-        if (tabs) for (Kind k : Kind.values()) x = tab(d, x, y, k.label, shown.contains(k), unread.contains(k));
+        if (tabs) for (Kind k : Kind.TABS) x = tab(d, x, y, k.label, shown.contains(k), unread.contains(k));
         if (search) tab(d, x, y, searching ? SEARCH + ": " + (query.isEmpty() ? "type..." : query) : SEARCH, searching, false);
     }
 
@@ -102,7 +102,7 @@ final class Tabs {
         if (e.x() >= x && e.x() < x + w) hit = ALL;
         x += w + GAP;
         if (tabs) {
-            for (Kind k : Kind.values()) {
+            for (Kind k : Kind.TABS) {
                 w = d.textWidth(k.label) + PAD * 2;
                 if (hit == null && e.x() >= x && e.x() < x + w) kind = k;
                 x += w + GAP;
@@ -124,7 +124,6 @@ final class Tabs {
         } else if (!shown.remove(kind)) {
             shown.add(kind);
             unread.remove(kind);
-            if (shown.size() == Kind.values().length) shown.clear();   // every kind: All
         }
         chat.refresh();
     }

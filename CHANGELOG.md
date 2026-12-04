@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.37.2
+- Chat tabs are just All, Party and Guild (Game and DMs are gone; everything is in All)
+
 ## 0.37.1
 - Chat tabs: All brings every message back after picking a tab (it didn't on Lunar)
 - Party tab only shows party chat and party notices, not every line that says "party"; "Party »" chat from other servers counts too
