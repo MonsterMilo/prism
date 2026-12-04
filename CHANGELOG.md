@@ -5,6 +5,8 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+
+## 0.41.0
 - Chat tabs: switching back to All no longer freezes for a moment on a long chat (it puts back the newest 300 messages)
 - Blacklist Tags: hover the "is tagged" line to see each tag's reason
 - Blacklist Tags: the party chat line lists every tag and all its sources
