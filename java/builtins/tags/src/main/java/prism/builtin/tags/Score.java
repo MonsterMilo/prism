@@ -8,8 +8,8 @@ import prism.api.json.Json;
 /**
  * The sniper score: the points of a player's tags, plus a few signs in their Hypixel stats (a new
  * account, just logged in, status hidden, leaving games). Light red from 50, dark red from 150, so a
- * Sniper or cheater tag is dark red on its own. The account signs add up to 30 at most, so they never
- * make anyone red alone (most new players look like that), only on top of a tag or disconnects.
+ * Sniper or cheater tag is dark red on its own. The account signs add up to 45 at most (low level), so
+ * they never make anyone red alone (most new players look like that), only on top of a tag or disconnects.
  */
 final class Score {
     private Score() {}
@@ -39,6 +39,8 @@ final class Score {
             long in = ((Number) last).longValue(), out = Json.num(player, "lastLogout", 0).longValue();
             if (in > out && now - in < 15 * 60_000) signs += JUST_ON;
         }
+        int stars = Json.num(player, "achievements.bedwars_level", 0).intValue();
+        if (stars < 100) signs = signs * 3 / 2;   // a low level with those signs is how alts look
         return signs + disconnects(Json.obj(player, "stats.Bedwars"));
     }
 
