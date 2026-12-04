@@ -16,7 +16,7 @@ final class Score {
 
     static final int NEW_ACCOUNT = 15, JUST_ON = 15, HIDDEN = 10;
     /** The share of final deaths that are disconnects before any point is given. */
-    private static final double FREE_DC = 0.05;
+    private static final double FREE_DC = 0.15;
     /** Final deaths with a cause; the rest of a player's final deaths are disconnects. */
     private static final String[] CAUSES = {"void", "entity_attack", "fall", "magic", "entity_explosion", "fire_tick", "fire",
             "projectile", "suffocation", "lava", "drowning", "block_explosion"};
@@ -45,9 +45,9 @@ final class Score {
     }
 
     /**
-     * From 20 final deaths: only disconnects above 5% of final deaths count (normal players sit around
-     * 1-2%, from lag; some more on bad connections). 5 points per % over that (at most 100), plus 1 per
-     * 25 of those disconnects (at most 25): 15% alone is light red (50).
+     * From 20 final deaths: only disconnects above 15% of final deaths count (normal players sit around
+     * 10-15%: leaving after losing their bed has no cause either). 5 points per % over that (at most
+     * 100), plus 1 per 25 of those disconnects (at most 25): 25% alone is light red (50).
      */
     static int disconnects(Map<String, Object> bw) {
         return disconnects(finals(bw));

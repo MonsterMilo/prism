@@ -1,107 +1,236 @@
 package prism.core.menu;
 
-/** Small line icons for the menu's sidebar, about 10 px across, drawn with {@link Paint}. */
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.lwjgl.opengl.GL11;
+
+/**
+ * Small line icons for the menu's sidebar, about 10 GUI units across. Each is drawn smooth with Java2D
+ * at the screen's real pixel size into a white texture (like {@link Text}'s glyphs), then tinted.
+ */
 final class Icons {
     private Icons() {}
 
-    private static final float T = 1.1f;
+    /** Half the drawn area in GUI units (shapes reach about 4.8 from the centre, plus the stroke). */
+    private static final float HALF = 5.6f;
+    private static final BasicStroke LINE = new BasicStroke(1.15f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+
+    private static final class Tex {
+        int id, size;
+    }
+
+    /** Built icons by page and pixel size, least recently used first (old ones go with their texture). */
+    private static final Map<String, Tex> built = new LinkedHashMap<String, Tex>(32, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Tex> eldest) {
+            if (size() <= 48) return false;
+            GL11.glDeleteTextures(eldest.getValue().id);   // draw() runs on the render thread
+            return true;
+        }
+    };
 
     /** The icon for a page, centred on (cx, cy). */
-    static void draw(String page, float cx, float cy, int c) {
+    static void draw(String page, float cx, float cy, int argb) {
+        float sc = Paint.scale;
+        String kind = kind(page);
+        int size = Math.max(8, (int) Math.ceil(HALF * 2 * sc / 2) * 2);   // even, so the centre lands on a pixel edge
+        String key = kind + "@" + size;
+        Tex t = built.get(key);
+        if (t == null) {
+            t = build(kind, size, sc);
+            built.put(key, t);
+        }
+        float x = (Math.round(cx * sc) - size / 2) / sc, y = (Math.round(cy * sc) - size / 2) / sc, s = size / sc;
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, t.id);
+        GL11.glColor4f(((argb >> 16) & 255) / 255f, ((argb >> 8) & 255) / 255f, (argb & 255) / 255f,
+                ((argb >>> 24) & 255) / 255f * Paint.fade);
+        GL11.glBegin(GL11.GL_QUADS);
+        GL11.glTexCoord2f(0, 0);
+        GL11.glVertex2f(x, y);
+        GL11.glTexCoord2f(0, 1);
+        GL11.glVertex2f(x, y + s);
+        GL11.glTexCoord2f(1, 1);
+        GL11.glVertex2f(x + s, y + s);
+        GL11.glTexCoord2f(1, 0);
+        GL11.glVertex2f(x + s, y);
+        GL11.glEnd();
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+    }
+
+    /** Frees the textures (client thread, when Prism unloads). */
+    static void dispose() {
+        for (Tex t : built.values()) GL11.glDeleteTextures(t.id);
+        built.clear();
+    }
+
+    private static String kind(String page) {
         switch (page) {
-            case "prism": gear(cx, cy, c); break;
-            case MenuModel.SOURCES: key(cx, cy, c); break;
-            case MenuModel.CATALOG: plus(cx, cy, c); break;
-            case "stats": bars(cx, cy, c); break;
-            case "nicks": person(cx, cy, c); break;
-            case "tags": tag(cx, cy, c); break;
-            case "lobby": hourglass(cx, cy, c); break;
-            case "anticheat": shield(cx, cy, c); break;
-            case "helpers": clock(cx, cy, c); break;
-            case "visuals": eye(cx, cy, c); break;
-            default: block(cx, cy, c); break;
+            case "prism": return "gear";
+            case MenuModel.SOURCES: return "key";
+            case MenuModel.CATALOG: return "plus";
+            case "stats": return "bars";
+            case "nicks": return "person";
+            case "tags": return "tag";
+            case "lobby": return "hourglass";
+            case "anticheat": return "shield";
+            case "helpers": return "clock";
+            case "visuals": return "eye";
+            default: return "block";
         }
     }
 
-    private static void ring(float cx, float cy, float r, int c) {
-        int n = 20;
-        float[] xs = new float[n + 1], ys = new float[n + 1];
-        for (int i = 0; i <= n; i++) {
-            double a = Math.PI * 2 * i / n;
-            xs[i] = cx + (float) Math.cos(a) * r;
-            ys[i] = cy + (float) Math.sin(a) * r;
+    private static Tex build(String kind, int size, float sc) {
+        BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g.translate(size / 2.0, size / 2.0);
+        g.scale(sc, sc);
+        g.setColor(Color.WHITE);
+        g.setStroke(LINE);
+        shape(kind, g);
+        g.dispose();
+        int[] argb = img.getRGB(0, 0, size, size, null, 0, size);
+        ByteBuffer buf = ByteBuffer.allocateDirect(size * size * 4).order(ByteOrder.nativeOrder());
+        for (int p : argb) buf.put((byte) 255).put((byte) 255).put((byte) 255).put((byte) (p >>> 24));
+        buf.flip();
+        Tex t = new Tex();
+        t.size = size;
+        t.id = GL11.glGenTextures();
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, t.id);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_CLAMP);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_CLAMP);
+        GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
+        GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 4);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, size, size, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
+        GL11.glPopClientAttrib();
+        return t;
+    }
+
+    /** Draws one icon in GUI units around (0, 0). */
+    static void shape(String kind, Graphics2D g) {
+        switch (kind) {
+            case "gear": {
+                Path2D p = new Path2D.Float();
+                int teeth = 8;
+                for (int i = 0; i < teeth; i++) {
+                    double a = Math.PI * 2 * i / teeth, w = Math.PI / teeth;
+                    point(p, i == 0, 3.3, a - w * 0.62);
+                    point(p, false, 4.6, a - w * 0.34);
+                    point(p, false, 4.6, a + w * 0.34);
+                    point(p, false, 3.3, a + w * 0.62);
+                }
+                p.closePath();
+                g.draw(p);
+                g.draw(circle(0, 0, 1.4));
+                break;
+            }
+            case "key":
+                g.draw(circle(-2.5, 0, 2.1));
+                g.draw(new Line2D.Float(-0.4f, 0, 4.6f, 0));
+                g.draw(new Line2D.Float(3.5f, 0, 3.5f, 2.1f));
+                g.draw(new Line2D.Float(1.9f, 0, 1.9f, 1.5f));
+                break;
+            case "plus":
+                g.draw(new RoundRectangle2D.Float(-4.5f, -4.5f, 9, 9, 4.6f, 4.6f));
+                g.draw(new Line2D.Float(-2.1f, 0, 2.1f, 0));
+                g.draw(new Line2D.Float(0, -2.1f, 0, 2.1f));
+                break;
+            case "bars":
+                g.fill(new RoundRectangle2D.Float(-4.4f, 0.4f, 2.3f, 4.2f, 1.2f, 1.2f));
+                g.fill(new RoundRectangle2D.Float(-1.15f, -2.1f, 2.3f, 6.7f, 1.2f, 1.2f));
+                g.fill(new RoundRectangle2D.Float(2.1f, -4.6f, 2.3f, 9.2f, 1.2f, 1.2f));
+                break;
+            case "person": {
+                g.draw(circle(0, -2.5, 2));
+                Path2D p = new Path2D.Float();
+                p.moveTo(-3.9, 4.6);
+                p.curveTo(-3.9, 1.8, -2.2, 0.9, 0, 0.9);
+                p.curveTo(2.2, 0.9, 3.9, 1.8, 3.9, 4.6);
+                g.draw(p);
+                break;
+            }
+            case "tag": {
+                g.draw(poly(-4.3, -4.3, 0.5, -4.3, 4.5, -0.3, -0.3, 4.5, -4.3, 0.5));
+                g.fill(circle(-2, -2, 0.9));
+                break;
+            }
+            case "hourglass":
+                g.draw(new Line2D.Float(-3.4f, -4.5f, 3.4f, -4.5f));
+                g.draw(new Line2D.Float(-3.4f, 4.5f, 3.4f, 4.5f));
+                g.draw(poly(-2.6, -4.5, 2.6, -4.5, 0.5, 0, 2.6, 4.5, -2.6, 4.5, -0.5, 0));
+                break;
+            case "shield": {
+                Path2D p = new Path2D.Float();
+                p.moveTo(0, -4.8);
+                p.lineTo(3.8, -3.4);
+                p.lineTo(3.8, -0.4);
+                p.quadTo(3.5, 3.2, 0, 4.8);
+                p.quadTo(-3.5, 3.2, -3.8, -0.4);
+                p.lineTo(-3.8, -3.4);
+                p.closePath();
+                g.draw(p);
+                break;
+            }
+            case "clock": {
+                g.draw(circle(0, 0, 4.3));
+                Path2D p = new Path2D.Float();
+                p.moveTo(0, -2.5);
+                p.lineTo(0, 0);
+                p.lineTo(1.9, 1.2);
+                g.draw(p);
+                break;
+            }
+            case "eye": {
+                Path2D p = new Path2D.Float();
+                p.moveTo(-4.8, 0);
+                p.quadTo(0, -5.4, 4.8, 0);
+                p.quadTo(0, 5.4, -4.8, 0);
+                p.closePath();
+                g.draw(p);
+                g.fill(circle(0, 0, 1.5));
+                break;
+            }
+            default:
+                g.draw(new RoundRectangle2D.Float(-4, -4, 8, 8, 4, 4));
+                g.fill(circle(0, 0, 1.2));
+                break;
         }
-        Paint.line(xs, ys, n + 1, T, c);
     }
 
-    /** A path of points relative to the centre: x0, y0, x1, y1, ... */
-    private static void path(float cx, float cy, int c, float... p) {
-        float[] xs = new float[p.length / 2], ys = new float[p.length / 2];
-        for (int i = 0; i < xs.length; i++) {
-            xs[i] = cx + p[i * 2];
-            ys[i] = cy + p[i * 2 + 1];
-        }
-        Paint.line(xs, ys, xs.length, T, c);
+    private static void point(Path2D p, boolean first, double r, double a) {
+        double x = Math.cos(a) * r, y = Math.sin(a) * r;
+        if (first) p.moveTo(x, y);
+        else p.lineTo(x, y);
     }
 
-    private static void gear(float cx, float cy, int c) {
-        ring(cx, cy, 2.6f, c);
-        for (int i = 0; i < 6; i++) {
-            double a = Math.PI / 3 * i;
-            float dx = (float) Math.cos(a), dy = (float) Math.sin(a);
-            path(cx, cy, c, dx * 3.4f, dy * 3.4f, dx * 4.6f, dy * 4.6f);
-        }
+    private static Shape circle(double cx, double cy, double r) {
+        return new Ellipse2D.Double(cx - r, cy - r, r * 2, r * 2);
     }
 
-    private static void key(float cx, float cy, int c) {
-        ring(cx - 2.2f, cy, 2.1f, c);
-        path(cx, cy, c, -0.1f, 0, 4.6f, 0);
-        path(cx, cy, c, 3.4f, 0, 3.4f, 2.1f);
-        path(cx, cy, c, 1.8f, 0, 1.8f, 1.6f);
-    }
-
-    private static void plus(float cx, float cy, int c) {
-        Paint.ring(cx - 4.5f, cy - 4.5f, 9, 9, 2.4f, T, c);
-        path(cx, cy, c, -2.2f, 0, 2.2f, 0);
-        path(cx, cy, c, 0, -2.2f, 0, 2.2f);
-    }
-
-    private static void bars(float cx, float cy, int c) {
-        Paint.round(cx - 4.4f, cy + 0.5f, 2.2f, 4, 0.6f, c);
-        Paint.round(cx - 1.1f, cy - 2, 2.2f, 6.5f, 0.6f, c);
-        Paint.round(cx + 2.2f, cy - 4.5f, 2.2f, 9, 0.6f, c);
-    }
-
-    private static void person(float cx, float cy, int c) {
-        ring(cx, cy - 2.2f, 1.9f, c);
-        path(cx, cy, c, -3.8f, 4.5f, -3.4f, 2.4f, -2, 1.2f, 0, 0.8f, 2, 1.2f, 3.4f, 2.4f, 3.8f, 4.5f);
-    }
-
-    private static void tag(float cx, float cy, int c) {
-        path(cx, cy, c, -4.3f, -4.3f, 0.6f, -4.3f, 4.5f, -0.4f, -0.4f, 4.5f, -4.3f, 0.6f, -4.3f, -4.3f);
-        Paint.dot(cx - 2, cy - 2, 0.9f, c);
-    }
-
-    private static void hourglass(float cx, float cy, int c) {
-        path(cx, cy, c, -3.2f, -4.5f, 3.2f, -4.5f, -3.2f, 4.5f, 3.2f, 4.5f, -3.2f, -4.5f);
-    }
-
-    private static void shield(float cx, float cy, int c) {
-        path(cx, cy, c, 0, -4.8f, 3.8f, -3.4f, 3.6f, 0.4f, 0, 4.8f, -3.6f, 0.4f, -3.8f, -3.4f, 0, -4.8f);
-    }
-
-    private static void clock(float cx, float cy, int c) {
-        ring(cx, cy, 4.2f, c);
-        path(cx, cy, c, 0, -2.6f, 0, 0, 2, 1.2f);
-    }
-
-    private static void eye(float cx, float cy, int c) {
-        path(cx, cy, c, -4.8f, 0, -3, -2.3f, 0, -3.2f, 3, -2.3f, 4.8f, 0, 3, 2.3f, 0, 3.2f, -3, 2.3f, -4.8f, 0);
-        Paint.dot(cx, cy, 1.5f, c);
-    }
-
-    private static void block(float cx, float cy, int c) {
-        Paint.ring(cx - 4, cy - 4, 8, 8, 2, T, c);
-        Paint.dot(cx, cy, 1.2f, c);
+    /** A closed polygon from x0, y0, x1, y1, ... */
+    private static Shape poly(double... xy) {
+        Path2D p = new Path2D.Double();
+        p.moveTo(xy[0], xy[1]);
+        for (int i = 2; i < xy.length; i += 2) p.lineTo(xy[i], xy[i + 1]);
+        p.closePath();
+        return p;
     }
 }
