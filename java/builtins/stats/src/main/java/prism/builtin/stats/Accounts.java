@@ -18,7 +18,28 @@ final class Accounts {
     private final Map<String, UUID> known = new ConcurrentHashMap<>();
     private Source mojang;
 
+    /** When each name not yet known was last asked for (a failed one is asked again after a minute). */
+    private final Map<String, Long> asked = new ConcurrentHashMap<>();
+
     Accounts(PluginContext ctx) { this.ctx = ctx; }
+
+    /** The account with this name if it's known, else null (and Mojang is asked, once a minute at most). Call on the client thread. */
+    UUID peek(String name) {
+        String key = name.toLowerCase(Locale.ROOT);
+        UUID k = known.get(key);
+        if (k != null) return k == NOBODY ? null : k;
+        long now = System.currentTimeMillis();
+        Long at = asked.get(key);
+        if (at != null && now - at < 60_000) return null;
+        asked.put(key, now);
+        CompletableFuture<UUID> f = find(name);
+        if (f.isDone() && !f.isCompletedExceptionally()) {
+            asked.remove(key);
+            return f.join();
+        }
+        f.thenRun(() -> asked.remove(key));   // known now; a failure waits its minute
+        return null;
+    }
 
     /** The account with this name, or null when there's none (a nick, most likely). Call on the client thread. */
     CompletableFuture<UUID> find(String name) {

@@ -6,6 +6,9 @@ next release go under "Unreleased" (main only releases when the version changes)
 
 ## Unreleased
 - Chat tabs: switching back to All no longer freezes for a moment on a long chat (it puts back the newest 300 messages)
+- Blacklist Tags: hover the "is tagged" line to see each tag's reason
+- Stats: "In replays" (off by default) shows stat columns in the tab list while watching a Hypixel replay
+- Team hitboxes are on by default (they show when hitboxes are on with F3+B)
 
 ## 0.40.0
 - Report a bug: a small link under Log in the app sends a note and Prism's logs (keys taken out) to Prism's maker
