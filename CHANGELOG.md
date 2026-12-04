@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes, and the app shows them under "What's new".
 Keep each line short and about what changes for players or plugin authors.
 
+## 0.38.1
+- Sniper score: a new or low-level account no longer turns red on its own; those signs only add to a tag or disconnects
+
 ## 0.38.0
 - Helpers: timers sit under the tab list's footer and the status line is in the action bar, instead of boxes on screen
 - Helpers: no effect timers while you're spectating or waiting to respawn
