@@ -25,7 +25,9 @@ import prism.api.json.Json;
  * shows their real name once they drop the nick. Kept up to date from "Blocked X." / "Unblocked X."
  * lines and a hidden /block list (when you join, and every 10 minutes while a blocked nick is
  * still unnamed); a name that changed between two lists is that nick's real name. Each account
- * has its own list. Everything here runs on the client thread.
+ * has its own list. With auto block on, unnamed nicks in your games are blocked for you (one
+ * command every few seconds, Hypixel's /block has a cooldown) and nicks on the list come off it
+ * once they're named. Everything here runs on the client thread.
  */
 final class Blocks {
     static final Pattern HEADER = Pattern.compile("^[-=\\s<\\u00AB]*Blocked Players\\s*\\(Page (\\d+) of (\\d+)\\)", Pattern.CASE_INSENSITIVE);
@@ -33,6 +35,7 @@ final class Blocks {
     static final Pattern ADDED = Pattern.compile("^Blocked ([A-Za-z0-9_]{1,16})\\.?$");
     static final Pattern REMOVED = Pattern.compile("^Unblocked ([A-Za-z0-9_]{1,16})\\.?$");
     static final Pattern EMPTY = Pattern.compile("^You (have|haven't) (no )?block", Pattern.CASE_INSENSITIVE);
+    static final Pattern COOLDOWN = Pattern.compile("^Command Failed: This command is on cooldown", Pattern.CASE_INSENSITIVE);
     /** Lines of the list's reply other than the header and names: dividers, page arrows. */
     private static final Pattern FILLER = Pattern.compile("^[-=\\s]*$|^(<<|\\u00AB)|(>>|\\u00BB)$|^Page \\d+", Pattern.CASE_INSENSITIVE);
 
@@ -42,6 +45,10 @@ final class Blocks {
     private static final long KEEP_LOOKING = 7L * 24 * 60 * 60_000;
     /** Hypixel's cooldown on /block list is under a second. */
     private static final long PAGE_GAP = 850, JOIN_WAIT = 3000, HIDE = 5000;
+    /** Between two /block add or remove commands of ours (a system property for the tests). */
+    static final long GAP = Long.getLong("prism.nicks.blockGap", 3000L);
+    /** Someone you unblocked yourself isn't auto-blocked again for this long. */
+    private static final long LEAVE_ALONE = 24 * 60 * 60_000L;
 
     interface Listener {
         /** One blocked name changed: old is new. */
@@ -56,6 +63,8 @@ final class Blocks {
         String name;
         /** Blocked while that name was a nick, and not named yet: looked for. */
         boolean nick;
+        /** Blocked by auto block. */
+        boolean auto;
         long since;
 
         Entry(String name, boolean nick, long since) {
@@ -99,6 +108,14 @@ final class Blocks {
     private Reading reading;
     private long askedAt, hideUntil, changedAt;
     private boolean joined;
+    /** Auto block: on, our commands waiting their turn, and the names whose "Blocked X." / "Unblocked X." are ours. */
+    boolean auto;
+    private final java.util.ArrayDeque<String> commands = new java.util.ArrayDeque<>();
+    private final Map<String, Long> ours = new HashMap<>(), leaveAlone = new HashMap<>();
+    private final Set<String> autoAdding = new HashSet<>();
+    private String lastCommand;
+    private long lastCommandAt, nextCommandAt;
+    private boolean retried, sending;
 
     Blocks(PluginContext ctx, Listener listener) {
         this.ctx = ctx;
@@ -110,6 +127,80 @@ final class Blocks {
     void seen(String nick) { nicks.add(nick.toLowerCase(Locale.ROOT)); }
 
     void named(String nick, String real) { named.put(nick.toLowerCase(Locale.ROOT), real); }
+
+    /** True if on this account's block list, false if not (a whole list was read), null if not known yet. */
+    Boolean blocked(String name) {
+        String account = account();
+        if (account == null || !read.contains(account)) return null;
+        for (Entry e : list()) if (e.name.equalsIgnoreCase(name)) return true;
+        return false;
+    }
+
+    /** Auto block: blocks a nick nobody could name, unless it's known blocked or you unblocked it lately. */
+    boolean autoBlock(String nick) {
+        String key = nick.toLowerCase(Locale.ROOT);
+        Long left = leaveAlone.get(key);
+        if (!auto || !Boolean.FALSE.equals(blocked(nick)) || autoAdding.contains(key) || (left != null && left > System.currentTimeMillis())) return false;
+        autoAdding.add(key);
+        command("/block add " + nick, key);
+        return true;
+    }
+
+    /** A nick was named: if it's on the list as a nick (blocked by hand or auto), it comes off. */
+    void unblockNamed(String nick, String real) {
+        if (!auto) return;
+        String key = nick.toLowerCase(Locale.ROOT);
+        if (commands.remove("/block add " + nick)) {   // not sent yet: not needed now
+            autoAdding.remove(key);
+            ours.remove(key);
+            return;
+        }
+        for (Entry e : list()) {
+            if (!e.name.equalsIgnoreCase(nick) || !(e.nick || e.auto)) continue;
+            command("/block remove " + e.name, e.name.toLowerCase(Locale.ROOT));
+            return;
+        }
+    }
+
+    /** One command of ours at a time, GAP apart. */
+    private void command(String cmd, String name) {
+        if (commands.contains(cmd)) return;
+        commands.add(cmd);
+        ours.put(name, Long.MAX_VALUE);   // until it's sent
+        sendNext();
+    }
+
+    private void sendNext() {
+        if (sending || commands.isEmpty()) return;
+        sending = true;
+        long wait = Math.max(0, nextCommandAt - System.currentTimeMillis());
+        ctx.scheduler().later(Math.max(wait, 50), () -> {
+            sending = false;
+            String cmd = commands.poll();
+            if (cmd == null) return;
+            if (ctx.game().player() == null) {   // left the server: try again later
+                commands.addFirst(cmd);
+                nextCommandAt = System.currentTimeMillis() + GAP;
+                sendNext();
+                return;
+            }
+            String name = cmd.substring(cmd.lastIndexOf(' ') + 1).toLowerCase(Locale.ROOT);
+            ours.put(name, System.currentTimeMillis() + HIDE);
+            lastCommand = cmd;
+            lastCommandAt = System.currentTimeMillis();
+            nextCommandAt = lastCommandAt + GAP;
+            ctx.game().sendChat(cmd);
+            sendNext();
+        });
+    }
+
+    /** True for a "Blocked X." / "Unblocked X." answering one of ours (not shown). */
+    private boolean ours(String name) {
+        Long until = ours.get(name.toLowerCase(Locale.ROOT));
+        if (until == null) return false;
+        ours.remove(name.toLowerCase(Locale.ROOT));
+        return until >= System.currentTimeMillis();
+    }
 
     /** A new connection: the next Hypixel server you land on gets a hidden list. */
     void connected() {
@@ -151,11 +242,27 @@ final class Blocks {
             String l = raw.trim();
             Matcher m;
             if ((m = ADDED.matcher(l)).matches()) {
-                added(m.group(1), now);
+                boolean mine = ours(m.group(1));
+                added(m.group(1), now, autoAdding.remove(m.group(1).toLowerCase(Locale.ROOT)));
+                if (mine && lines.length == 1) return true;
                 allOurs = false;
             } else if ((m = REMOVED.matcher(l)).matches()) {
+                boolean mine = ours(m.group(1));
+                if (!mine) leaveAlone.put(m.group(1).toLowerCase(Locale.ROOT), now + LEAVE_ALONE);   // you unblocked them yourself
                 removed(m.group(1), now);
+                if (mine && lines.length == 1) return true;
                 allOurs = false;
+            } else if (COOLDOWN.matcher(l).find() && lastCommand != null && now - lastCommandAt < 3000 && lines.length == 1) {
+                if (retried) {   // twice: it's dropped
+                    retried = false;
+                    return false;
+                }
+                retried = true;   // once more, a turn later
+                commands.addFirst(lastCommand);
+                ours.put(lastCommand.substring(lastCommand.lastIndexOf(' ') + 1).toLowerCase(Locale.ROOT), Long.MAX_VALUE);
+                nextCommandAt = now + GAP;
+                sendNext();
+                return true;
             } else if ((m = HEADER.matcher(l)).find()) {
                 header = true;
                 page(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), now);
@@ -211,17 +318,22 @@ final class Blocks {
         });
     }
 
-    private void added(String name, long now) {
+    private void added(String name, long now, boolean auto) {
         changedAt = now;
+        retried = false;
         List<Entry> list = list();
         for (Entry e : list) if (e.name.equalsIgnoreCase(name)) return;
         String key = name.toLowerCase(Locale.ROOT);
-        list.add(new Entry(name, nicks.contains(key) && !named.containsKey(key), now));
+        Entry e = new Entry(name, auto || (nicks.contains(key) && !named.containsKey(key)), now);
+        e.auto = auto;
+        list.add(e);
         save();
+        if (auto && named.containsKey(key)) unblockNamed(name, named.get(key));   // named while the block was on its way
     }
 
     private void removed(String name, long now) {
         changedAt = now;
+        retried = false;
         if (list().removeIf(e -> e.name.equalsIgnoreCase(name))) save();
     }
 
@@ -259,11 +371,13 @@ final class Blocks {
         for (Map.Entry<Entry, String> p : pairs.entrySet()) {
             Entry e = p.getKey();
             String old = e.name;
+            boolean wasNick = e.nick || e.auto;
             e.name = p.getValue();
             e.nick = false;
             gone.remove(e);
             fresh.remove(p.getValue());
             listener.renamed(old, e.name);
+            if (auto && wasNick) command("/block remove " + e.name, e.name.toLowerCase(Locale.ROOT));   // named: the block isn't needed
         }
         if (!gone.isEmpty() && !fresh.isEmpty()) {
             List<String> old = new ArrayList<>();
@@ -300,7 +414,9 @@ final class Blocks {
                 if (entries instanceof List) for (Object o : (List<?>) entries) {
                     String name = Json.str(o, "name");
                     if (name == null) continue;
-                    list.add(new Entry(name, Boolean.TRUE.equals(Json.at(o, "nick")), Json.num(o, "since", 0).longValue()));
+                    Entry e = new Entry(name, Boolean.TRUE.equals(Json.at(o, "nick")), Json.num(o, "since", 0).longValue());
+                    e.auto = Boolean.TRUE.equals(Json.at(o, "auto"));
+                    list.add(e);
                 }
                 lists.put(a.getKey(), list);
                 if (Boolean.TRUE.equals(Json.at(a.getValue(), "read"))) read.add(a.getKey());
@@ -318,6 +434,7 @@ final class Blocks {
                 Map<String, Object> m = new LinkedHashMap<>();
                 m.put("name", e.name);
                 if (e.nick) m.put("nick", true);
+                if (e.auto) m.put("auto", true);
                 m.put("since", e.since);
                 list.add(m);
             }

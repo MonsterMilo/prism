@@ -6,6 +6,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 
 ## Unreleased
 - Stats: up to 10 tab columns (was 6)
+- Nicks: Auto block nicks blocks unnamed nicks on other teams, so the block list can name them, and unblocks them once named
 
 ## 0.42.1
 - App: client logos are built in, so Lunar, Badlion and Minecraft show theirs right away

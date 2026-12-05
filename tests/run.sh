@@ -171,7 +171,7 @@ PY
 API=$!
 trap 's=$?; kill $SITE $API 2>/dev/null || true; (exit $s); cleanup' EXIT
 
-mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,api.bordic.xyz=127.0.0.1:$APIPORT,api.urchin.gg=127.0.0.1:$APIPORT,trickapi.duckdns.org=127.0.0.1:$APIPORT,xadia.club=127.0.0.1:$APIPORT,zed.fusion.ac=127.0.0.1:$APIPORT,crash.rip=127.0.0.1:$APIPORT,api.winstreak.ws=127.0.0.1:$APIPORT,foo.aurevelle.men=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Dprism.nicks.blockList=1500 -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,api.bordic.xyz=127.0.0.1:$APIPORT,api.urchin.gg=127.0.0.1:$APIPORT,trickapi.duckdns.org=127.0.0.1:$APIPORT,xadia.club=127.0.0.1:$APIPORT,zed.fusion.ac=127.0.0.1:$APIPORT,crash.rip=127.0.0.1:$APIPORT,api.winstreak.ws=127.0.0.1:$APIPORT,foo.aurevelle.men=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Dprism.nicks.blockList=1500 -Dprism.nicks.blockAfter=1000 -Dprism.nicks.blockGap=500 -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -863,9 +863,31 @@ wait_sent "/block list" "lobby11 BEDWARS lobby11 LOBBY -"
 flag system "$(printf '%s\n' "Blocked Players (Page 1 of 1)" "1. Friend" "2. RealBlock" "3. Pal" "4. Ann" "5. Bob")"
 wait_for "$O" "${TAG}§.SevOne§7, §.SevTwo §7are §fAnn§7, §fBob §8(block list, can't tell which)"
 grep "GAME CHAT" "$O" | grep -q "Blocked Players" && fail "the hidden block list showed in chat"
+# auto block: in a game, an unnamed nick on another team is blocked (never a teammate); named, it's unblocked
+say "/prism set nicks general.autoBlock true"
+flag team "$(printf '%s\n' "AutoNick Blue §9§lB §9" "MateNick Red §c§lR §c")"
+flag location "mini20 BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"
+flag tabadd "$(printf '%s\n' "00000000-0000-1000-8000-0000000000a7 AutoNick -" "00000000-0000-1000-8000-0000000000a8 MateNick -")"
+for _ in $(seq 1 100); do [ "$(sent "/block add AutoNick")" -gt 0 ] && break; sleep 0.1; done
+[ "$(sent "/block add AutoNick")" -gt 0 ] || fail "an unnamed nick on another team wasn't auto-blocked"
+flag system "Blocked AutoNick."
+sleep 1.5
+[ "$(sent "/block add MateNick")" -gt 0 ] && fail "a teammate was auto-blocked"
+grep "GAME CHAT" "$O" | grep -q "Blocked AutoNick\." && fail "the auto block's Blocked line showed in chat"
+wait_sent "/block list" "mini21 BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"
+flag system "$(printf '%s\n' "Blocked Players (Page 1 of 1)" "1. Friend" "2. RealBlock" "3. Pal" "4. Ann" "5. Bob" "6. RealAuto")"
+wait_for "$O" "${TAG}§.AutoNick §7is §fRealAuto §8(block list)"
+for _ in $(seq 1 50); do [ "$(sent "/block remove RealAuto")" -gt 0 ] && break; sleep 0.1; done
+[ "$(sent "/block remove RealAuto")" -gt 0 ] || fail "a named auto-blocked nick wasn't unblocked"
+flag system "Unblocked RealAuto."
+sleep 1
+grep "GAME CHAT" "$O" | grep -q "Unblocked RealAuto\." && fail "the auto unblock's line showed in chat"
+grep -q '"key": "general.autoBlock"' "$C/nicks.schema.json" || fail "no Auto block setting in the schema"
+say "/prism set nicks general.autoBlock false"
+flag location "lobby12 BEDWARS lobby12 LOBBY -"
 grep -q "denkey\|aurkey" "$L" && fail "a key reached the log"
 grep -q '"key": "general.skins"' "$C/nicks.schema.json" || fail "no Nicks settings in the schema"
-echo "ok  nicks: [NICK] and real names in tab and above names, from skins, the Denicker API, kill/bed numbers and the block list"
+echo "ok  nicks: [NICK] and real names in tab and above names, from skins, the Denicker API, kill/bed numbers, the block list and auto block"
 
 # built-in Blacklist Tags: real players in a game looked up on each blacklist (Urchin, Aurora, Tricklist, Xadia); icons, red names, alerts, /tag
 grep -q "enabled Blacklist Tags " "$L" || fail "built-in Blacklist Tags not enabled"

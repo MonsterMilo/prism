@@ -43,7 +43,7 @@ public final class NicksPlugin implements Plugin {
     private static final String[] RANGES = {"100", "200", "500", "1000"};
 
     private PluginContext ctx;
-    private Setting<Boolean> skins, blocks, labels, tags, numbers, denicker, submit;
+    private Setting<Boolean> skins, blocks, autoBlock, labels, tags, numbers, denicker, submit;
     private Setting<String> range;
     private Source aurora, denickerApi, mojang;
     private AlertKind spotted, named;
@@ -66,6 +66,9 @@ public final class NicksPlugin implements Plugin {
         /** Waiting on the Denicker database. */
         volatile boolean asking;
         volatile boolean told;
+        /** When it showed up in tab, and whether auto block has looked at it. */
+        final long spottedAt = System.currentTimeMillis();
+        boolean blockLooked;
         final Numbers.Hunt hunt = new Numbers.Hunt();
 
         Nick(UUID id, String name) {
@@ -80,6 +83,7 @@ public final class NicksPlugin implements Plugin {
         Section gen = ctx.settings().section("general", "General");
         skins = gen.toggle("skins", "Skin check", true).describe("Finds who a nick is from their skin");
         blocks = gen.toggle("blocks", "Block list", false).describe("Reads your /block list now and then to name nicks you blocked");
+        autoBlock = gen.toggle("autoBlock", "Auto block nicks", false).describe("Blocks nicks on other teams nobody could name, and unblocks them once named").needs(blocks);
         labels = gen.toggle("labels", "Labels in tab", true).describe("[NICK], or their real name once found");
         tags = gen.toggle("tags", "Labels above names", false).describe("The same label over their head");
         aurora = ctx.sources().source("aurora", "Aurora", "Number denicker", "bordic.xyz")
@@ -108,6 +112,9 @@ public final class NicksPlugin implements Plugin {
                         .party("Blocked nicks " + String.join(", ", old) + " are " + String.join(", ", now)).send();
             }
         });
+        blockList.auto = blocks.get() && autoBlock.get();
+        blocks.onChange(v -> blockList.auto = v && autoBlock.get());
+        autoBlock.onChange(v -> blockList.auto = v && blocks.get());
         labels.onChange(v -> relabel());
         tags.onChange(v -> relabel());
         ctx.events().on(LocationEvent.class, e -> {
@@ -166,6 +173,27 @@ public final class NicksPlugin implements Plugin {
         // nicks who left tab stay known until you change server: Hypixel takes players out of tab
         // while they're dead and puts them back on respawn, which isn't a new nick
         relabel();
+        if (blockList.auto) autoBlock(tab, me);
+    }
+
+    /** Sources get this long to name a nick before auto block blocks it. */
+    private static final long BLOCK_AFTER = Long.getLong("prism.nicks.blockAfter", 5000L);
+
+    /** In a game: nicks on other teams that nothing named in BLOCK_AFTER are blocked. */
+    private void autoBlock(List<TabEntry> tab, LocalPlayer me) {
+        Location loc = ctx.hypixel().location();
+        if (me == null || loc == null || !loc.inGame()) return;
+        String myTeam = null;
+        for (TabEntry e : tab) if (me.uuid() != null && me.uuid().equals(e.uuid()) && e.team() != null) myTeam = e.team().name();
+        if (myTeam == null) return;   // teams not known yet (pregame): nobody can be told apart from a teammate
+        long now = System.currentTimeMillis();
+        for (TabEntry e : tab) {
+            Nick n = e.uuid() == null ? null : nicks.get(e.uuid());
+            if (n == null || n.blockLooked || n.real != null || n.asking || now - n.spottedAt < BLOCK_AFTER) continue;
+            if (e.team() == null || myTeam.equals(e.team().name())) continue;   // never your teammates
+            n.blockLooked = true;
+            if (blockList.autoBlock(n.name)) ctx.log().info("Auto block: " + n.name);
+        }
     }
 
     private void relabel() {
@@ -256,6 +284,7 @@ public final class NicksPlugin implements Plugin {
         n.source = source;
         known.put(n.name.toLowerCase(Locale.ROOT), new Object[] {real, source, System.currentTimeMillis()});
         blockList.named(n.name, real);
+        blockList.unblockNamed(n.name, real);
         n.told = true;
         relabel();
         named.alert().player(n.name).text("is §f" + real + Style.source(source)).party(n.name + " is " + real).send();
