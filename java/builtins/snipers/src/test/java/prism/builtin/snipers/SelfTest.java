@@ -1,0 +1,74 @@
+package prism.builtin.snipers;
+
+import java.util.Collections;
+import java.util.UUID;
+
+/** Checks the sniper list's scheduling, hidden-status rule and pregame matching. Run by `gradle check`. */
+public final class SelfTest {
+    private static int failed;
+
+    public static void main(String[] args) {
+        long t = 1_000_000_000L;
+        Finder f = new Finder();
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID(), c = UUID.randomUUID();
+
+        // new players are checked first; one seen in your game who shows offline hides their status
+        check(f.add(a, "Alpha", "Sniper", t, true), "new player");
+        check(!f.add(a, "Alpha", null, t, true), "same player again isn't new");
+        check(f.next(t, Collections.<UUID>emptySet()) == f.get(a), "new player due at once");
+        f.status(f.get(a), false, null, null, null, t + 10_000);
+        check(f.get(a).state == Finder.State.HIDDEN, "offline right after your game = hidden");
+        check(Finder.due(f.get(a)) == Long.MAX_VALUE, "hidden never checked");
+
+        // an offline player added by hand is just offline, and comes back after 20 minutes
+        f.add(b, "Bravo", "Added", t, false);
+        f.status(f.get(b), false, null, null, null, t);
+        check(f.get(b).state == Finder.State.OFFLINE, "offline");
+        check(f.next(t + 60_000, Collections.<UUID>emptySet()) == null, "offline not due yet");
+        check(f.next(t + Finder.OFFLINE_EVERY, Collections.<UUID>emptySet()) == f.get(b), "offline due after 20 min");
+
+        // Bed Wars players come before offline ones, and are pregame candidates
+        f.add(c, "Charlie", "Cheater", t, false);
+        f.status(f.get(c), true, "BEDWARS", "BEDWARS_EIGHT_TWO", "Lighthouse", t);
+        check(f.get(c).state == Finder.State.BEDWARS, "in Bed Wars");
+        long later = t + Finder.OFFLINE_EVERY + Finder.BEDWARS_EVERY;
+        check(f.next(later, Collections.<UUID>emptySet()) == f.get(c), "Bed Wars before offline");
+        check(f.candidates(t + 1000).size() == 1, "one candidate");
+        check(f.next(t + 1000, Collections.singleton(c)) == f.get(c), "urgent first");
+
+        // matching: same mode and map, and not there long before you joined
+        long you = t + 30_000;
+        check(Finder.inYourGame(f.get(c), "BEDWARS_EIGHT_TWO", "lighthouse", you), "same mode + map");
+        check(!Finder.inYourGame(f.get(c), "BEDWARS_FOUR_FOUR", "Lighthouse", you), "other mode");
+        check(!Finder.inYourGame(f.get(c), "BEDWARS_EIGHT_TWO", "Aquarium", you), "other map");
+        check(!Finder.inYourGame(f.get(c), "BEDWARS_EIGHT_TWO", "Lighthouse", t + Finder.BEFORE_YOU + 60_000), "there long before you");
+        f.status(f.get(c), true, "BEDWARS", "BEDWARS_EIGHT_TWO", "Lighthouse", t + 600_000);
+        check(f.get(c).whereSince == t, "staying put keeps the time they got there");
+        f.status(f.get(c), true, "BEDWARS", "BEDWARS_EIGHT_TWO", "Aquarium", t + 700_000);
+        check(f.get(c).whereSince == t + 700_000, "a new map resets it");
+
+        // failures wait; saving and loading keeps everything
+        f.failed(f.get(b), later, 30_000);
+        check(Finder.due(f.get(b)) >= later + 30_000, "failed check waits");
+        Finder g = new Finder();
+        g.load(prism.api.json.Json.parse(prism.api.json.Json.write(f.save())));
+        check(g.size() == 3 && g.get(c).map.equals("Aquarium") && g.get(a).state == Finder.State.HIDDEN, "save + load");
+
+        // forgotten after 30 days without being seen online
+        check(g.prune(t + Finder.FORGET + 650_000) == 2, "prune offline ones");
+        check(Finder.mode("BEDWARS_FOUR_THREE").equals("Threes"), "mode name");
+
+        if (failed > 0) {
+            System.out.println(failed + " sniper finder checks failed");
+            System.exit(1);
+        }
+        System.out.println("sniper finder: all checks passed");
+    }
+
+    private static void check(boolean ok, String what) {
+        if (!ok) {
+            failed++;
+            System.out.println("FAILED: " + what);
+        }
+    }
+}

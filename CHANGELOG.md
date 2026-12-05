@@ -4,6 +4,10 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- Snipers (new page, off by default): keeps a list of snipers from your games and warns when one may be in your Bed Wars pregame (same mode and map), after Auto Dodge has had its say; /sniper add, remove, list
+- Plugins: PlayerTaggedEvent (Blacklist Tags marked a player) and PregameEvent (Pregame kept or dodged your lobby)
+
 ## 0.44.0
 - Cheat checks: a row of blocks spammed in front of someone no longer flags Auto Block-In
 - Bug reports: the client report no longer counts hooks a client doesn't need as missing

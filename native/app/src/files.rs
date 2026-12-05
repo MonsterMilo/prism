@@ -214,7 +214,7 @@ pub struct PluginFile {
 
 /// Menu order of Prism's built-in categories (the core's PluginManager.BUILTINS). Any other
 /// builtin/<name>.plugin in the core jar is still listed, after these.
-const BUILTINS: &[&str] = &["stats", "nicks", "tags", "lobby", "anticheat", "helpers", "visuals"];
+const BUILTINS: &[&str] = &["stats", "nicks", "tags", "lobby", "anticheat", "helpers", "visuals", "snipers"];
 
 /// Whether `id` is a built-in plugin's (the website can't offer one in its place).
 pub fn is_builtin_id(id: &str) -> bool {

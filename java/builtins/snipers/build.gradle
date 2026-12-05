@@ -1,0 +1,17 @@
+// Sniper finder: warns when a known sniper may be in your Bed Wars pregame, built into Prism (only the public API, like any plugin).
+base { archivesName = 'builtin-snipers' }
+jar { archiveVersion = '' }
+dependencies { compileOnly project(':api') }
+// a built-in's version is Prism's
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('plugin.properties') { expand(version: project.version) }
+}
+// SelfTest (src/test) checks the list's scheduling and pregame matching; it runs on every build
+dependencies { testImplementation project(':api') }
+tasks.named('test') { enabled = false }
+tasks.register('selfTest', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'prism.builtin.snipers.SelfTest'
+}
+tasks.named('check') { dependsOn 'selfTest' }
