@@ -23,6 +23,8 @@ final class Finder {
         long added, checked, onlineAt, inGameAt, whereSince, retryAt;
         State state = State.NEW;
         String mode, map;
+        /** Added with /sniper add: stays when Urchin takes a tag back. */
+        boolean manual;
 
         Entry(UUID id, String name) {
             this.id = id;
@@ -82,6 +84,31 @@ final class Finder {
     }
 
     Entry remove(UUID id) { return entries.remove(id); }
+
+    /** Why a player is on the list when the shared Urchin list put them there. */
+    static final String URCHIN = "Urchin: ";
+
+    /**
+     * A change from the shared list of Urchin sniper tags: {@code active} puts them on the list, and
+     * not active (Urchin took the tag back) takes them off unless you added them yourself. A removal
+     * for someone who isn't listed does nothing. Returns true when the list changed.
+     */
+    boolean urchin(UUID id, String name, List<String> tags, boolean active, long now) {
+        Entry e = entries.get(id);
+        if (!active) {
+            if (e == null || e.manual) return false;
+            entries.remove(id);
+            return true;
+        }
+        String why = URCHIN + (tags == null || tags.isEmpty() ? "Sniper" : String.join(", ", tags));
+        if (e != null) {
+            if (name != null) e.name = name;
+            if (e.why == null) e.why = why;
+            return name != null;
+        }
+        add(id, name, why, now, false);
+        return true;
+    }
 
     void clear() { entries.clear(); }
 
@@ -172,6 +199,17 @@ final class Finder {
         return n;
     }
 
+    /** A blacklist's tag type as Blacklist Tags names it: "possible_sniper" or "POSSIBLE SNIPER" as "Possible Sniper". */
+    static String tagName(String type) {
+        StringBuilder out = new StringBuilder();
+        for (String w : type.trim().replace('_', ' ').replace('-', ' ').toLowerCase(Locale.ROOT).split(" +")) {
+            if (w.isEmpty()) continue;
+            if (out.length() > 0) out.append(' ');
+            out.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+        }
+        return out.toString();
+    }
+
     private static boolean same(String a, String b) { return a == null ? b == null : a.equalsIgnoreCase(b); }
 
     /** "BEDWARS_EIGHT_TWO" as "Doubles". */
@@ -207,6 +245,7 @@ final class Finder {
             if (e.mode != null) m.put("mode", e.mode);
             if (e.map != null) m.put("map", e.map);
             m.put("since", e.whereSince);
+            if (e.manual) m.put("manual", true);
             out.add(m);
         }
         return out;
@@ -227,6 +266,7 @@ final class Finder {
                 e.mode = str(m.get("mode"));
                 e.map = str(m.get("map"));
                 e.whereSince = num(m.get("since"));
+                e.manual = Boolean.TRUE.equals(m.get("manual"));
                 entries.put(e.id, e);
             } catch (RuntimeException bad) {
                 // a broken row: skipped
