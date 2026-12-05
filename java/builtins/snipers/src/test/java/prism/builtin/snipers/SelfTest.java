@@ -57,6 +57,21 @@ public final class SelfTest {
         // forgotten after 30 days without being seen online
         check(g.prune(t + Finder.FORGET + 650_000) == 2, "prune offline ones");
         check(Finder.mode("BEDWARS_FOUR_THREE").equals("Threes"), "mode name");
+        // the shared Urchin list: new snipers on, taken-back tags off (not ones you added), unknown removals ignored
+        Finder u = new Finder();
+        UUID x = UUID.randomUUID(), y = UUID.randomUUID(), z = UUID.randomUUID();
+        check(u.urchin(x, "Xray", java.util.Arrays.asList("Sniper"), true, t), "urchin adds");
+        check(u.get(x).why.equals("Urchin: Sniper") && u.get(x).state == Finder.State.NEW, "urchin reason, checked first");
+        check(!u.urchin(z, null, Collections.<String>emptyList(), false, t), "removal for someone unlisted: nothing");
+        check(u.urchin(x, null, Collections.<String>emptyList(), false, t) && u.get(x) == null, "removal takes them off");
+        u.add(y, "Yank", "Added", t, false);
+        u.get(y).manual = true;
+        check(!u.urchin(y, null, Collections.<String>emptyList(), false, t) && u.get(y) != null, "added by hand stays");
+        Finder u2 = new Finder();
+        u2.load(u.save());
+        check(u2.get(y).manual, "manual saved");
+        check(Finder.tagName("possible_sniper").equals("Possible Sniper"), "tag name");
+        check(Finder.tagName("LEGIT SNIPER").equals("Legit Sniper"), "tag name caps");
 
         if (failed > 0) {
             System.out.println(failed + " sniper finder checks failed");

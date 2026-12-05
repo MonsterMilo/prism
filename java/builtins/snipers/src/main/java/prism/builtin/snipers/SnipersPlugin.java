@@ -60,16 +60,18 @@ public final class SnipersPlugin implements Plugin {
     /** "No snipers found" waits this long for the first round's answers. */
     private static final long NONE_WAIT = 20_000;
     private static final String START_LINE = "Protect your bed and destroy the enemy beds.";
-    /** A score this high from Hypixel stats alone (not tags) puts a player on the list (Tags shades the row from 50). */
-    private static final int SCORE_MIN = 50;
-    /** Tag types that put a player on the list (cheater tags don't: a cheater isn't a sniper). */
-    private static final Set<String> KEEP = new HashSet<>(Arrays.asList(
-            "Sniper", "Possible Sniper", "Legit Sniper", "Risky", "Caution", "Annoying"));
+    /** How often the shared Urchin list is asked for changes, and again after a failure. */
+    private static final long SYNC_EVERY = 5 * 60_000, SYNC_RETRY = 60_000;
+    /** Tag types seen in your games that put a player on the list. */
+    private static final Set<String> KEEP = new HashSet<>(Arrays.asList("Sniper", "Possible Sniper", "Legit Sniper"));
 
     private PluginContext ctx;
     private final Finder finder = new Finder();
-    private Setting<Boolean> on, addTagged, sayNone;
-    private Source shmeado, mojang;
+    private Setting<Boolean> on, addTagged, addUrchin, sayNone;
+    private Source shmeado, mojang, shared;
+    /** The shared Urchin list: changes up to this time (its clock) are in. */
+    private long syncedTo, syncAt;
+    private boolean syncing;
     private AlertKind sniperAlert;
     private Scheduler.Task timer;
     private Path file;
@@ -104,12 +106,14 @@ public final class SnipersPlugin implements Plugin {
         this.ctx = ctx;
         Section s = ctx.settings().section("finder", "Sniper finder").describe("Known snipers on your mode and map");
         on = s.toggle("on", "Sniper finder", false).describe("Warns when a known sniper may be in your pregame");
-        addTagged = s.toggle("tagged", "Add tagged players", true).describe("Adds players with sniper, risky, caution or annoying tags, or a high stats score").needs(on);
+        addTagged = s.toggle("tagged", "Add tagged players", true).describe("Adds players with sniper tags in your games").needs(on);
+        addUrchin = s.toggle("urchin", "Add new Urchin snipers", true).describe("Adds every player Urchin tags as a sniper").needs(on);
         sayNone = s.toggle("none", "Say when none", true).describe("Says when no sniper was found").needs(on);
         s.button("clear", "Clear list", () -> ctx.scheduler().runOnClientThread(this::clearList));
 
         shmeado = ctx.sources().source("shmeado", "Shmeado", "Snipers' online status", "www.shmeado.club").optionalKey();
         mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
+        shared = ctx.sources().source("prism", "Prism", "New Urchin sniper tags", "bedwars-backend.onrender.com");
         sniperAlert = ctx.alerts().kind("sniper", "Sniper", 0xFFFF5555, Route.CARD, Route.CHAT, Route.SOUND).priority(6);
 
         file = ctx.dataFolder().resolve("snipers.json");
@@ -144,11 +148,64 @@ public final class SnipersPlugin implements Plugin {
         if (!on.get() || !addTagged.get()) return;
         Set<String> kept = new LinkedHashSet<>();
         for (String t : e.tags()) if (KEEP.contains(t)) kept.add(t);
-        if (kept.isEmpty() && e.statPoints() < SCORE_MIN) return;
-        String why = !kept.isEmpty() ? String.join(", ", kept) : "Score " + e.statPoints();
-        boolean fresh = finder.add(e.account(), e.name(), why, System.currentTimeMillis(), true);
+        if (kept.isEmpty()) return;
+        boolean fresh = finder.add(e.account(), e.name(), String.join(", ", kept), System.currentTimeMillis(), true);
         if (fresh) urgent.add(e.account());   // in your game right now: one check tells if they hide their status
         dirty = true;
+    }
+
+    /**
+     * Asks Prism's shared list of Urchin sniper tags (kept by Prism's server from TrickAPI's live feed)
+     * what changed since last time: new snipers go on the list, ones Urchin took back come off.
+     */
+    private void sync(long now) {
+        if (syncing || now < syncAt || !on.get() || !addUrchin.get() || !shared.usable()) return;
+        syncing = true;
+        syncAt = now + SYNC_EVERY;
+        shared.get("/prism/snipers?since=" + syncedTo).whenComplete((r, err) -> ctx.scheduler().runOnClientThread(() -> {
+            syncing = false;
+            Object body = r != null && r.ok() ? Json.parse(r.body()) : null;
+            Object players = Json.at(body, "players");
+            if (!(players instanceof List)) {
+                syncAt = System.currentTimeMillis() + SYNC_RETRY;
+                return;
+            }
+            long t = System.currentTimeMillis();
+            int added = 0;
+            for (Object p : (List<?>) players) {
+                UUID id = uuid(Json.str(p, "uuid"));
+                if (id == null) continue;
+                List<String> tags = new ArrayList<>();
+                Object list = Json.at(p, "tags");
+                if (list instanceof List) for (Object tag : (List<?>) list) if (tag instanceof String) tags.add((String) tag);
+                boolean active = Boolean.TRUE.equals(Json.at(p, "active"));
+                boolean had = finder.get(id) != null;
+                if (finder.urchin(id, Json.str(p, "name"), tags, active, t)) {
+                    dirty = true;
+                    if (!active) urgent.remove(id);
+                    else if (!had) added++;
+                }
+            }
+            long next = Json.num(body, "now", syncedTo).longValue();
+            if (next > syncedTo) {
+                syncedTo = next;
+                dirty = true;
+            }
+            if (Boolean.TRUE.equals(Json.at(body, "more"))) syncAt = 0;   // more waiting: ask again next tick
+            if (added > 0) ctx.log().info("snipers: " + added + " new from Urchin");
+        }));
+    }
+
+    /** A UUID with or without dashes, or null. */
+    private static UUID uuid(String s) {
+        if (s == null) return null;
+        String t = s.trim();
+        if (t.length() == 32) t = t.replaceFirst("(\\w{8})(\\w{4})(\\w{4})(\\w{4})(\\w{12})", "$1-$2-$3-$4-$5");
+        try {
+            return UUID.fromString(t);
+        } catch (IllegalArgumentException bad) {
+            return null;
+        }
     }
 
     private void command(CommandCall call) throws CommandException {
@@ -184,6 +241,7 @@ public final class SnipersPlugin implements Plugin {
             Finder.Entry had = finder.get(uuid);
             if (had != null && had.state == Finder.State.HIDDEN) had.state = Finder.State.NEW;   // asked for again: check once more
             finder.add(uuid, real, had != null && had.why != null ? had.why : "Added", System.currentTimeMillis(), false);
+            finder.get(uuid).manual = true;
             urgent.add(uuid);
             dirty = true;
             ctx.game().say("Added " + ctx.game().name(real) + " to your snipers" + (on.get() ? "" : Style.DIM + " (Sniper finder is off)"));
@@ -335,6 +393,7 @@ public final class SnipersPlugin implements Plugin {
         long now = System.currentTimeMillis();
         pregameRound(now);
         maybeSayNone(now);
+        sync(now);
         boolean onHypixel = ctx.hypixel().location() != null;   // checks only run while you play
         if (onHypixel && !shmeadoBusy && now - shmeadoAt >= SHMEADO_GAP && now >= shmeadoPausedUntil && shmeado.usable()) {
             Finder.Entry e = finder.next(now, urgent);
@@ -378,7 +437,14 @@ public final class SnipersPlugin implements Plugin {
 
     private void load() {
         try {
-            if (Files.exists(file)) finder.load(Json.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8)));
+            if (!Files.exists(file)) return;
+            Object saved = Json.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+            if (saved instanceof List) {   // before 0.46: just the list
+                finder.load(saved);
+                return;
+            }
+            finder.load(Json.at(saved, "players"));
+            syncedTo = Json.num(saved, "urchinTo", 0).longValue();
         } catch (IOException | RuntimeException e) {
             ctx.log().warn("couldn't read the sniper list: " + e.getMessage());
         }
@@ -391,7 +457,10 @@ public final class SnipersPlugin implements Plugin {
         try {
             Files.createDirectories(file.getParent());
             Path tmp = file.resolveSibling("snipers.json.tmp");
-            Files.write(tmp, Json.write(finder.save()).getBytes(StandardCharsets.UTF_8));
+            java.util.Map<String, Object> all = new java.util.LinkedHashMap<>();
+            all.put("urchinTo", syncedTo);
+            all.put("players", finder.save());
+            Files.write(tmp, Json.write(all).getBytes(StandardCharsets.UTF_8));
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException | RuntimeException e) {
             ctx.log().warn("couldn't save the sniper list: " + e.getMessage());
