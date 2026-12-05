@@ -124,6 +124,7 @@ public final class NicksPlugin implements Plugin {
         labels.onChange(v -> relabel());
         tags.onChange(v -> relabel());
         ctx.events().on(LocationEvent.class, e -> {
+            askParty();
             blockList.dropPendingAdds();
             forget();
             dropOld();
@@ -306,9 +307,47 @@ public final class NicksPlugin implements Plugin {
         blockList.unblockNamed(n.name, real);
         n.told = true;
         relabel();
-        named.alert().player(n.name).text("is §f" + real + Style.source(source)).party(n.name + " is " + real).send();
+        tellNamed(n.name, real, source);
         announce(n);
         if (source.equals("skin") || source.equals("numbers")) submit(n.name, real, source);
+    }
+
+    /** Your party's accounts (you too), from Hypixel's Mod API at each world change. */
+    private volatile java.util.Set<UUID> partyIds = java.util.Collections.emptySet();
+
+    private void askParty() {
+        ctx.hypixel().party().whenComplete((p, err) -> {
+            if (p != null) partyIds = new java.util.HashSet<>(p.members().keySet());
+        });
+    }
+
+    /** The "Nick named" alert, except for someone in your party (a nicked teammate). */
+    private void tellNamed(String nick, String real, String source) {
+        String lower = real.toLowerCase(Locale.ROOT);
+        Runnable send = () -> named.alert().player(nick).text("is §f" + real + Style.source(source)).party(nick + " is " + real).send();
+        UUID id = accounts.get(lower);
+        if (id != null || partyIds.size() < 2 || !mojang.enabled()) {
+            if (id == null || !partyIds.contains(id)) send.run();
+            return;
+        }
+        // in a party: who the name is first, so a teammate isn't told
+        mojang.get("/users/profiles/minecraft/" + enc(real)).thenAccept(r -> ctx.scheduler().runOnClientThread(() -> {
+            UUID u = account(r);
+            if (u != null) accounts.put(lower, u);
+            if (!stopped && (u == null || !partyIds.contains(u))) send.run();
+        }));
+    }
+
+    /** The account in Mojang's answer, or null. */
+    private static UUID account(Reply r) {
+        if (!r.ok()) return null;
+        try {
+            String hex = Json.str(Json.parse(r.body()), "id");
+            if (hex == null || hex.length() != 32) return null;
+            return new UUID(Long.parseUnsignedLong(hex.substring(0, 16), 16), Long.parseUnsignedLong(hex.substring(16), 16));
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** Real names -> accounts (Mojang), so each is asked once. */
@@ -324,15 +363,8 @@ public final class NicksPlugin implements Plugin {
             return;
         }
         mojang.get("/users/profiles/minecraft/" + enc(real)).thenAccept(r -> ctx.scheduler().runOnClientThread(() -> {
-            if (stopped || !r.ok()) return;
-            UUID id;
-            try {
-                String hex = Json.str(Json.parse(r.body()), "id");
-                if (hex == null || hex.length() != 32) return;
-                id = new UUID(Long.parseUnsignedLong(hex.substring(0, 16), 16), Long.parseUnsignedLong(hex.substring(16), 16));
-            } catch (RuntimeException e) {
-                return;
-            }
+            UUID id = account(r);
+            if (stopped || id == null) return;
             accounts.put(lower, id);
             if (nicks.get(n.id) == n) ctx.events().post(new NickNamedEvent(n.id, n.name, id, real));
         }));
@@ -376,7 +408,7 @@ public final class NicksPlugin implements Plugin {
     private void fromBlocks(String old, String real) {
         Nick n = byName(old);
         if (n != null) name(n, real, "block list", false);
-        else named.alert().player(old).text("is §f" + real + Style.source("block list")).party(old + " is " + real).send();
+        else tellNamed(old, real, "block list");
     }
 
     // ------------------------------------------------------------------ numbers

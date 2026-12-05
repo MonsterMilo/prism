@@ -549,24 +549,29 @@ for _ in $(seq 1 30); do tabkey; tabframe | grep -q "GAME TEXT §7Lvl at" && bre
 tabframe | grep -q "GAME TEXT §7Lvl at" || fail "stats didn't come back once the sidebar was a game's again"
 echo "ok  no stats in a lobby before the Mod API says where you are"
 
-# name tags: the Stats line just above a player's name; nobody without stats gets one
-flag labels 1
-wait_for "$O" "GAME LABELS end"
-grep -q "GAME LABEL §f\[§f1§f0§f5§f✫§f\] §7FKDR §a3.00 at y=64.28" "$O" || fail "no stats line above k3j9x0q2m1's name"
-grep -q "GAME LABEL k3j9x0q2m1 at y=64.00" "$O" || fail "the name tag itself moved"
-[ "$(grep -c 'GAME LABEL .*FKDR' "$O")" = 1 ] || fail "a stats line above someone without stats"
-grep -q "drawn with the game's name labels" "$L" || fail "no log line for name labels"
-# a client that draws names its own way (Lunar): the line goes where the name is, after the world
+# name tags: a client that draws names its own way (Lunar): the Stats line goes where the name is, after the world
 flag ownlabels 1
 wait_for "$O" "GAME OWN NAME"
-for _ in $(seq 1 25); do [ "$(grep -c 'GAME LABELS end' "$O")" -ge 2 ] && break; sleep 0.2; done
+wait_for "$O" "GAME LABELS end"
 grep -q "GAME LABEL §f\[§f1§f0§f5§f✫§f\] §7FKDR §a3.00 at y=0.28" "$O" || fail "no stats line where Lunar draws the name"
-[ "$(grep -c 'GAME LABEL .*FKDR' "$O")" = 2 ] || fail "stats lines drawn twice, or above someone without stats"
+[ "$(grep -c 'GAME LABEL .*FKDR' "$O")" = 1 ] || fail "stats lines drawn twice, or above someone without stats"
 grep -q "drawn after the world" "$L" || fail "no log line for lines drawn after the world"
 grep -q "GAME TEXTURE unbound" "$O" || fail "after drawing lines outside the game's own pass, the game's texture state wasn't set again"
 grep -q "GAME LABEL .*(bright through walls)" "$O" && fail "a line above a name was drawn after the depth was cleared (bright through walls)"
+# with the game's labels: just above the player's name; nobody without stats gets one
+flag labels 1
+for _ in $(seq 1 25); do [ "$(grep -c 'GAME LABELS end' "$O")" -ge 2 ] && break; sleep 0.2; done
+grep -q "GAME LABEL §f\[§f1§f0§f5§f✫§f\] §7FKDR §a3.00 at y=64.28" "$O" || fail "no stats line above k3j9x0q2m1's name"
+grep -q "GAME LABEL k3j9x0q2m1 at y=64.00" "$O" || fail "the name tag itself moved"
+[ "$(grep -c 'GAME LABEL .*FKDR' "$O")" = 2 ] || fail "a stats line above someone without stats"
+grep -q "drawn with the game's name labels" "$L" || fail "no log line for name labels"
+# that client in a Hypixel game, where every name is hidden: no lines either
+flag hiddenlabels 1
+for _ in $(seq 1 25); do [ "$(grep -c 'GAME LABELS end' "$O")" -ge 3 ] && break; sleep 0.2; done
+[ "$(grep -c 'GAME LABELS end' "$O")" -ge 3 ] || fail "no frame with hidden names"
+[ "$(grep -c 'GAME LABEL .*FKDR' "$O")" = 2 ] || fail "a stats line above a player whose name the game hid"
 grep -q "name tags on this client" "$L" && fail "name tag errors in the log"
-echo "ok  name tags: stats line above the name (with the game's labels, and after the world)"
+echo "ok  name tags: stats line above the name (with the game's labels, and after the world), none where the game hid names"
 
 # pregame (the sidebar is waiting): the first time someone talks, their stats go in chat, once each
 flag sidebar "§fWaiting..."
@@ -1015,8 +1020,27 @@ flag system "Tester has joined (9/16)!"
 wait_for "$O" "§cDodging §8» §7§e[0-9]*+* §7already in the lobby §8(9/16)"
 flag location "mini7E BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"
 wait_for "$L" "location .*mini7E"
+# nicks: someone who shows up under a name no join line had is a nick; never your party, whose join lines aren't scrambled (a nicked teammate)
+say "/prism set lobby dodge.open false" "/prism set lobby dodge.parties false" "/prism set lobby dodge.nicks true" "/prism set lobby dodge.nickcount 1+"
+sleep 0.3
+flag location "mini7F BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
+wait_for "$L" "location .*mini7F"
+flag system "Tester has joined (1/12)!"
+sleep 2.5
+flag tabadd "00000000-0000-1000-8000-0000000000d1 MateNicked -"   # your nicked teammate shows up; their join line has a name of its own, unscrambled
+sleep 0.05
+flag system "Mn4 has joined (2/12)!"
+sleep 1
+grep -q "A §enick §7joined" "$O" && fail "your own nicked teammate was called a nick (or dodged)"
+flag tabadd "00000000-0000-2000-8000-0000000000d2 §kWw1 -"
+sleep 0.05
+flag system "§kYy2§r§e has joined (3/12)!"
+wait_for "$O" "§cDodging §8» .*A §enick §7joined"
+flag location "mini7G BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
+wait_for "$L" "location .*mini7G"
+flag tabremove "$(printf '%s\n' 00000000-0000-1000-8000-0000000000d1 00000000-0000-2000-8000-0000000000d2)"
 grep -q '"key": "dodge.parties"' "$C/lobby.schema.json" || fail "no Auto Dodge settings in the Pregame schema"
-echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change, §k names aren't nicks, open queue"
+echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change, §k names aren't nicks, open queue, nicks (never your nicked teammates)"
 
 # built-in Helpers: generator and event timers, traps, upgrades, effects, teammates; the shop helper
 grep -q "enabled Helpers " "$L" || fail "built-in Helpers not enabled"

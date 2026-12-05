@@ -8,6 +8,7 @@ public class Gui {
         }
         rects++;
         // in the tab list, shades other than the game's own (rows and box) are logged
+        if (color == 0x40000000) return;   // a name label's background, in the world
         if (FontRenderer.logAll && color != 553648127 && color != Integer.MIN_VALUE)
             System.out.println("GAME RECT " + Integer.toHexString(color) + " at " + l + "," + t);
     }

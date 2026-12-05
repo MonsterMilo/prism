@@ -199,6 +199,7 @@ M net/minecraft/client/gui/GuiNewChat refreshChat
 M net/minecraft/client/gui/GuiNewChat getChatOpen
 M net/minecraft/client/gui/GuiNewChat getLineCount
 M net/minecraft/client/gui/GuiNewChat getChatScale
+M net/minecraft/client/gui/GuiNewChat getChatWidth
 M net/minecraft/client/gui/GuiNewChat setChatLine
 M net/minecraft/client/gui/GuiNewChat resetScroll
 C net/minecraft/client/gui/ChatLine
@@ -223,3 +224,13 @@ M net/minecraft/client/gui/FontRenderer getUnicodeFlag
 M net/minecraft/client/renderer/GlStateManager enableTexture2D
 M net/minecraft/client/renderer/GlStateManager disableTexture2D
 M net/minecraft/client/renderer/GlStateManager bindTexture
+M net/minecraft/client/renderer/GlStateManager rotate (FFFF)V
+M net/minecraft/client/renderer/GlStateManager disableLighting
+M net/minecraft/client/renderer/GlStateManager enableLighting
+M net/minecraft/client/renderer/GlStateManager depthMask
+M net/minecraft/client/renderer/GlStateManager disableDepth
+M net/minecraft/client/renderer/GlStateManager enableDepth
+M net/minecraft/client/renderer/GlStateManager disableBlend
+F net/minecraft/client/renderer/entity/RenderManager playerViewX
+F net/minecraft/client/renderer/entity/RenderManager playerViewY
+M net/minecraft/client/gui/FontRenderer drawString (Ljava/lang/String;III)I

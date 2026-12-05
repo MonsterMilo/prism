@@ -121,6 +121,7 @@ public final class LobbyPlugin implements Plugin {
     private final Set<Integer> spawnIds = new HashSet<>();
     private final Set<String> nickJoins = new HashSet<>(), partyNicks = new HashSet<>();
     private final Set<String> realTab = new HashSet<>();           // your party's real names in tab
+    private final Set<String> plainJoins = new HashSet<>();        // lower names whose join line wasn't scrambled: your party
 
     static final class Join { final String name; final long at; Join(String n, long a) { name = n; at = a; } }
     static final class Seen { final String name; final long at; Seen(String n, long a) { name = n; at = a; } }
@@ -220,6 +221,7 @@ public final class LobbyPlugin implements Plugin {
         nickJoins.clear();
         partyNicks.clear();
         realTab.clear();
+        plainJoins.clear();
         pregame = started = dodged = openDodged = false;
         startAt = 0;
         count = max = before = 0;
@@ -304,6 +306,10 @@ public final class LobbyPlugin implements Plugin {
             long now = System.currentTimeMillis();
             if (!asked) askParty();
             joinLines.add(new Join(m.group(1), now));
+            // strangers' join lines are scrambled ("§k"); your party's (a nicked teammate's nick too) aren't
+            String f = e.formatted() == null ? "" : e.formatted();
+            int at = f.indexOf(" has joined");
+            if (at > 0 && !f.substring(0, at).contains("\u00A7k")) plainJoins.add(m.group(1).toLowerCase(Locale.ROOT));
             joinBurst.add(m.group(1));
             if (m.group(1).equalsIgnoreCase(myName())) openQueueEarly();
             cancel(joinTimer);
@@ -465,7 +471,7 @@ public final class LobbyPlugin implements Plugin {
             if (n.equalsIgnoreCase(me)) mine0 = n;
             else others.add(n);
         }
-        for (String n : others) (party.contains(n.toLowerCase(Locale.ROOT)) ? named : rest).add(n);
+        for (String n : others) (mate(n) ? named : rest).add(n);
         // Party members already in the lobby got no join line, but show in tab with real names.
         int here = 0;
         for (String n : realTab) {
@@ -506,7 +512,7 @@ public final class LobbyPlugin implements Plugin {
         PartyWait wait = partyWait;
         if (wait == null || wait.missing < 1 || System.currentTimeMillis() > wait.until) return names;
         List<String> named = new ArrayList<>(), unnamed = new ArrayList<>();
-        for (String n : names) (party.contains(n.toLowerCase(Locale.ROOT)) ? named : unnamed).add(n);
+        for (String n : names) (mate(n) ? named : unnamed).add(n);
         List<String> take = new ArrayList<>(named.subList(0, Math.min(wait.missing, named.size())));
         int room = wait.missing - take.size();
         if (room > 0 && !unnamed.isEmpty() && unnamed.size() <= room && (!named.isEmpty() || unnamed.size() == 1)) take.addAll(unnamed);
@@ -547,18 +553,21 @@ public final class LobbyPlugin implements Plugin {
     private Nicks spotNicks(List<String> names, String me, boolean yours) {
         Set<String> joined = new HashSet<>();
         for (Join j : joinLines) joined.add(j.name.toLowerCase(Locale.ROOT));
-        List<String> nicks = new ArrayList<>();
+        List<String> nicks = new ArrayList<>(), mates = new ArrayList<>();
         for (String n : names) {
             String lower = n.toLowerCase(Locale.ROOT);
-            if (lower.equals(me) || tabSeen.contains(lower) || entities.containsKey(lower) || party.contains(lower)) continue;
+            if (lower.equals(me) || tabSeen.contains(lower) || entities.containsKey(lower) || mate(n)) continue;
             long at = joinedAt(n);
             for (Spawn s : spawns) {
                 if (!joined.contains(s.name) && s.at >= at - 400 && s.at <= at + 100) {
-                    nicks.add(lower);
+                    // the player who showed up is one of yours (by real name): a nicked teammate
+                    (s.name.equals(me) || mate(s.name) ? mates : nicks).add(lower);
                     break;
                 }
             }
         }
+        nickJoins.addAll(mates);
+        partyNicks.addAll(mates);
         if (nicks.isEmpty()) return null;
         nickJoins.addAll(nicks);
         if (yours) {
@@ -580,6 +589,12 @@ public final class LobbyPlugin implements Plugin {
         if (names.size() > 1 && teamSize() > 1) return new Nicks(nicks.size(), false, late, what);
         if (nickAlerts.get()) say(what + (late ? " §8(too close to the start to dodge)" : ""));
         return null;
+    }
+
+    /** Someone in your party: named by the Mod API or party messages, or their join line wasn't scrambled. */
+    private boolean mate(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return party.contains(lower) || plainJoins.contains(lower);
     }
 
     private static final class Nicks {

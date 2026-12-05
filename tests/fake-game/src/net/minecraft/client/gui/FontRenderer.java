@@ -11,6 +11,13 @@ public class FontRenderer {
         if (logAll) System.out.println("GAME TEXT " + text + " at " + (int) x + "," + (int) y);
         return text.length() * 6;
     }
+    /** A label in the world (as renderLivingLabel draws it): printed once, on its bright pass, at the y the game's own label would be given. */
+    public int drawString(String text, int x, int y, int color) {
+        if (color == -1 && net.minecraft.client.Minecraft.watching())
+            System.out.println("GAME LABEL " + text + " at y=" + String.format(java.util.Locale.ROOT, "%.2f", net.minecraft.client.renderer.GlStateManager.ty - 1.8 - 0.5)
+                    + (net.minecraft.client.renderer.EntityRenderer.depthCleared ? " (bright through walls)" : ""));
+        return getStringWidth(text);
+    }
     public int getStringWidth(String text) { return text.replaceAll("\u00a7.", "").length() * 6; }
     public int getCharWidth(char c) { return 6; }
     public boolean getUnicodeFlag() { return false; }

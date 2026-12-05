@@ -118,6 +118,8 @@ final class Names {
         {"GameSettings#chatOpacity", "chatOpacity", "field_74357_r", "q"},
         {"GuiChat#inputField", "inputField", "field_146415_a", "a"},
         {"FontRenderer#locationFontTexture", "locationFontTexture", "field_111273_g", "g"},
+        {"RenderManager#playerViewX", "playerViewX", "field_78732_j", "f"},
+        {"RenderManager#playerViewY", "playerViewY", "field_78735_i", "e"},
     };
 
     /** key, descriptor (MCP and Forge), MCP, SRG, vanilla, vanilla descriptor */
@@ -235,5 +237,13 @@ final class Names {
         {"GlStateManager#enableTexture2D", "()V", "enableTexture2D", "func_179098_w", "w", "()V"},
         {"GlStateManager#disableTexture2D", "()V", "disableTexture2D", "func_179090_x", "x", "()V"},
         {"GlStateManager#bindTexture", "(I)V", "bindTexture", "func_179144_i", "i", "(I)V"},
+        {"GlStateManager#rotate(FFFF)V", "(FFFF)V", "rotate", "func_179114_b", "b", "(FFFF)V"},
+        {"GlStateManager#disableLighting", "()V", "disableLighting", "func_179140_f", "f", "()V"},
+        {"GlStateManager#enableLighting", "()V", "enableLighting", "func_179145_e", "e", "()V"},
+        {"GlStateManager#depthMask", "(Z)V", "depthMask", "func_179132_a", "a", "(Z)V"},
+        {"GlStateManager#disableDepth", "()V", "disableDepth", "func_179097_i", "i", "()V"},
+        {"GlStateManager#enableDepth", "()V", "enableDepth", "func_179126_j", "j", "()V"},
+        {"GlStateManager#disableBlend", "()V", "disableBlend", "func_179084_k", "k", "()V"},
+        {"FontRenderer#drawString(Ljava/lang/String;III)I", "(Ljava/lang/String;III)I", "drawString", "func_78276_b", "a", "(Ljava/lang/String;III)I"},
     };
 }

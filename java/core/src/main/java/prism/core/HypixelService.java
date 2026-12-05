@@ -42,6 +42,10 @@ final class HypixelService implements Hypixel {
     private volatile boolean connected;
     private volatile Location location;
     private final List<CompletableFuture<Party>> waiting = new ArrayList<>();
+    /** The last answer: plugins asking within a few seconds of it share it (Hypixel limits how often it's asked). */
+    private volatile Party lastParty;
+    private volatile long lastPartyAt;
+    private static final long PARTY_FRESH = 3000;
     private Class<?> s3f, c17, buffer;
     private Field s3fChannel, s3fData;
     private Constructor<?> c17New, bufferNew;
@@ -91,6 +95,11 @@ final class HypixelService implements Hypixel {
         CompletableFuture<Party> f = new CompletableFuture<>();
         if (!network.connected() || !onHypixel(network.serverAddress())) {
             f.completeExceptionally(new IllegalStateException("not on Hypixel"));
+            return f;
+        }
+        Party last = lastParty;
+        if (last != null && System.currentTimeMillis() - lastPartyAt < PARTY_FRESH) {
+            f.complete(last);
             return f;
         }
         synchronized (waiting) {
@@ -177,6 +186,10 @@ final class HypixelService implements Hypixel {
                     break;
                 case PARTY:
                     Party p = data.readBoolean() && varInt(data) == PARTY_VERSION ? party(data) : null;
+                    if (p != null) {
+                        lastParty = p;
+                        lastPartyAt = System.currentTimeMillis();
+                    }
                     List<CompletableFuture<Party>> all;
                     synchronized (waiting) {
                         all = new ArrayList<>(waiting);
