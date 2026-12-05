@@ -4,7 +4,7 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
+## 0.46.0
 - Snipers: adds every player Urchin tags as a sniper (from Prism's shared list, no key needed) and drops them when Urchin removes the tag
 - Snipers: only sniper tags (Sniper, Possible Sniper, Legit Sniper) seen in your games add players now; players you add with /sniper add always stay
 
