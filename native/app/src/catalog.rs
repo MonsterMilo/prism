@@ -201,11 +201,35 @@ pub fn install(entry: &Entry, plugins_dir: &Path, existing: Option<&str>) -> Res
         .map(str::to_string)
         .unwrap_or_else(|| format!("{}.jar", entry.id));
     std::fs::create_dir_all(plugins_dir).map_err(|e| format!("can't create the plugins folder: {e}"))?;
+    trust(plugins_dir, &bytes); // before the core sees the jar, so it starts on
     files::write_atomic(&plugins_dir.join(name), &bytes)?;
     sources.retain(|(id, _)| *id != entry.id);
     sources.push((entry.id.clone(), entry.repo.clone()));
     write_sources(&sources_file, &sources);
     Ok(())
+}
+
+/// config\plugin-trust.txt: the SHA-256 of each jar installed from the catalog, one per line. The
+/// core starts a jar in the plugins folder only if it's listed here or the player turned it on.
+fn trust(plugins_dir: &Path, jar: &[u8]) {
+    let file = plugins_dir.parent().unwrap_or(plugins_dir).join("config").join("plugin-trust.txt");
+    let sha = hex(&Sha256::digest(jar));
+    let mut lines: Vec<String> = std::fs::read_to_string(&file)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    if lines.iter().any(|l| l.eq_ignore_ascii_case(&sha)) {
+        return;
+    }
+    lines.push(sha);
+    let skip = lines.len().saturating_sub(500);
+    let text: String = lines[skip..].iter().map(|l| format!("{l}\n")).collect();
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = files::write_atomic(&file, text.as_bytes());
 }
 
 /// Where each plugin installed from the website came from: config\plugin-sources.txt, "id=owner/repo"
@@ -352,6 +376,9 @@ mod tests {
         install(&list[0], &dir, None).unwrap();
         assert_eq!(std::fs::read_to_string(home.join("config/plugin-sources.txt")).unwrap(), "bed-timer=someone/bed-timer\n");
         assert_eq!(std::fs::read(dir.join("bed-timer.jar")).unwrap(), good);
+        // and the core will start it: its hash is on the trust list
+        let sha = hex(&Sha256::digest(&good));
+        assert_eq!(std::fs::read_to_string(home.join("config/plugin-trust.txt")).unwrap(), format!("{sha}\n"));
         // an update goes over the file that holds the plugin now
         std::fs::write(dir.join("my-timer.jar"), b"old").unwrap();
         install(&list[0], &dir, Some("my-timer.jar")).unwrap();

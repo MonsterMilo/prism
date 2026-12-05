@@ -4,9 +4,16 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
+## 0.44.0
 - Cheat checks: a row of blocks spammed in front of someone no longer flags Auto Block-In
 - Bug reports: the client report no longer counts hooks a client doesn't need as missing
+- Plugins: a jar you drop in yourself (not from the catalog) starts off until you turn it on
+- Nicks: your Denicker key is sent in a header, so it no longer shows in web addresses
+- Anticheat: the checks run on their own thread, so they never hold up the game's connection
+- Name tags: drawn with less work per frame
+- Plugin API: packet events cost nothing when no plugin listens
+- App: updates only install when signed by Prism's own publisher, once it has one
+- Anticheat: every check has tests for a cheat and a legit player, run on every build
 
 ## 0.43.0
 - Nicks: looks nicks up in Bedlify and TrickAPI too, each with your own key; the newest record wins

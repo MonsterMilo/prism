@@ -426,8 +426,18 @@ fn write_json(path: &Path, map: &Map<String, Value>) -> Result<(), String> {
 
 /// Ids of plugins the player switched off.
 pub fn disabled(home: &Path) -> Vec<String> {
+    id_list(home, "disabled")
+}
+
+/// Ids of plugins kept off because they aren't from the Prism catalog and the player hasn't
+/// turned them on yet (the core keeps this list).
+pub fn untrusted(home: &Path) -> Vec<String> {
+    id_list(home, "untrusted")
+}
+
+fn id_list(home: &Path, key: &str) -> Vec<String> {
     read_json(&config_dir(home).join("prism.json"))
-        .get("disabled")
+        .get(key)
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
         .unwrap_or_default()

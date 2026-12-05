@@ -380,8 +380,9 @@ Look the names up in the 1.8.9 mappings (MCP `stable_22`, and the SRG/notch name
 
 ## 14. Testing
 
-Drop the jar into the plugins folder (**Open folder** in the app). Prism loads it within a second
-and reloads it every time you rebuild. If it fails to load, chat says so and `logs/prism.log` has
+Drop the jar into the plugins folder (**Open folder** in the app). A jar that didn't come from the
+catalog starts off: turn it on once (in the app or the menu) and Prism remembers its id. After that it
+loads within a second and reloads every time you rebuild. If it fails to load, chat says so and `logs/prism.log` has
 the reason. [`java/example-plugin`](../java/example-plugin) shows most of the above in one file.
 
 ## 15. Publishing

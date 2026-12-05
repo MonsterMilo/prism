@@ -50,7 +50,7 @@ final class PacketHandler extends ChannelDuplexHandler {
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
-        if (removed || msg instanceof ByteBuf || !inGame(ctx)) {
+        if (removed || msg instanceof ByteBuf || !inGame(ctx) || !owner.listens(PacketReceiveEvent.class)) {
             ctx.fireChannelRead(msg);
             return;
         }
@@ -60,7 +60,7 @@ final class PacketHandler extends ChannelDuplexHandler {
 
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-        if (removed || msg instanceof ByteBuf || !inGame(ctx)) {
+        if (removed || msg instanceof ByteBuf || !inGame(ctx) || !owner.listens(PacketSendEvent.class)) {
             ctx.write(msg, promise);
             return;
         }

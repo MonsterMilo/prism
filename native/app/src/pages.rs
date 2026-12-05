@@ -1012,6 +1012,15 @@ impl App {
             ui.add_space(12.0);
             if let Some(e) = &p.error {
                 notice(ui, &t, Icon::Close, t.bad, "This plugin can't load", e);
+            } else if !p.builtin && self.untrusted.contains(&id) {
+                notice(
+                    ui,
+                    &t,
+                    Icon::Plugin,
+                    t.bad,
+                    "Not from the Prism catalog",
+                    "Plugins can do anything a program on your PC can. Turn it on only if you trust where it came from.",
+                );
             }
             match self.schemas.get(&id).filter(|_| p.id.is_some()) {
                 Some(sections) => {

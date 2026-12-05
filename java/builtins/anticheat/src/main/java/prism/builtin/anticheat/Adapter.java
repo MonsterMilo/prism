@@ -171,7 +171,7 @@ final class Adapter {
                 feed("chunk", d, t);
                 break;
             case "map_chunk_bulk":
-                d.xs = p.xs; d.zs = p.zs; d.bitMaps = p.bitMaps; d.data = p.data; d.sky = p.sky;
+                d.xs = p.xs; d.zs = p.zs; d.bitMaps = p.bitMaps; d.data = p.data; d.columns = p.columns; d.sky = p.sky;
                 feed("bulk", d, t);
                 break;
             case "block_change":

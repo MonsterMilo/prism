@@ -197,6 +197,7 @@ final class Catalog {
                 id = null;
             }
             if (!e.id.equals(id)) throw new IOException("the download isn't the plugin it says");
+            trust(pluginsDir.resolveSibling("config").resolve(TRUST_FILE), jar);   // before the loader sees the jar
             Files.move(tmp, pluginsDir.resolve(name), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException x) {
             Files.deleteIfExists(tmp);
@@ -204,6 +205,41 @@ final class Catalog {
         }
         sources.put(e.id, e.repo);
         writeSources(sourcesFile, sources);
+    }
+
+    /** In config: the SHA-256 of each plugin jar installed from the catalog, one per line (shared with the app). */
+    static final String TRUST_FILE = "plugin-trust.txt";
+
+    /** Whether this jar is one the catalog installed (by the app or in game). */
+    static boolean trusted(Path file, byte[] jar) {
+        try {
+            String sha = sha256(jar);
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) if (line.trim().equalsIgnoreCase(sha)) return true;
+        } catch (IOException ignored) {
+            // no file yet: nothing installed from the catalog
+        }
+        return false;
+    }
+
+    /** Adds a jar's SHA-256 to the list (null: just makes the file). */
+    static synchronized void trust(Path file, byte[] jar) {
+        try {
+            Files.createDirectories(file.getParent());
+            List<String> lines = Files.exists(file) ? new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8)) : new ArrayList<>();
+            if (jar != null) {
+                String sha = sha256(jar);
+                if (lines.contains(sha)) return;
+                lines.add(sha);
+            } else if (Files.exists(file)) {
+                return;
+            }
+            while (lines.size() > 500) lines.remove(0);
+            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.write(tmp, lines, StandardCharsets.UTF_8);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            CoreLog.forSource("plugins").warn("can't save " + file.getFileName() + ": " + e.getMessage());
+        }
     }
 
     /** config/plugin-sources.txt: "id=owner/repo" for each plugin installed from the website (shared with the app). */
