@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -59,8 +60,11 @@ public final class SnipersPlugin implements Plugin {
     /** "No snipers found" waits this long for the first round's answers. */
     private static final long NONE_WAIT = 20_000;
     private static final String START_LINE = "Protect your bed and destroy the enemy beds.";
-    /** A Blacklist Tags score this high puts a player on the list (Tags shades the row from here). */
+    /** A score this high from Hypixel stats alone (not tags) puts a player on the list (Tags shades the row from 50). */
     private static final int SCORE_MIN = 50;
+    /** Tag types that put a player on the list (cheater tags don't: a cheater isn't a sniper). */
+    private static final Set<String> KEEP = new HashSet<>(Arrays.asList(
+            "Sniper", "Possible Sniper", "Legit Sniper", "Risky", "Caution", "Annoying"));
 
     private PluginContext ctx;
     private final Finder finder = new Finder();
@@ -100,7 +104,7 @@ public final class SnipersPlugin implements Plugin {
         this.ctx = ctx;
         Section s = ctx.settings().section("finder", "Sniper finder").describe("Known snipers on your mode and map");
         on = s.toggle("on", "Sniper finder", false).describe("Warns when a known sniper may be in your pregame");
-        addTagged = s.toggle("tagged", "Add tagged players", true).describe("Adds players Blacklist Tags marks in your games").needs(on);
+        addTagged = s.toggle("tagged", "Add tagged players", true).describe("Adds players with sniper, risky, caution or annoying tags, or a high stats score").needs(on);
         sayNone = s.toggle("none", "Say when none", true).describe("Says when no sniper was found").needs(on);
         s.button("clear", "Clear list", () -> ctx.scheduler().runOnClientThread(this::clearList));
 
@@ -138,9 +142,10 @@ public final class SnipersPlugin implements Plugin {
 
     private void onTagged(PlayerTaggedEvent e) {
         if (!on.get() || !addTagged.get()) return;
-        boolean bad = !e.tags().isEmpty() && e.points() > 0;
-        if (!bad && e.points() < SCORE_MIN) return;
-        String why = !e.tags().isEmpty() ? String.join(", ", new LinkedHashSet<>(e.tags())) : "Score " + e.points();
+        Set<String> kept = new LinkedHashSet<>();
+        for (String t : e.tags()) if (KEEP.contains(t)) kept.add(t);
+        if (kept.isEmpty() && e.statPoints() < SCORE_MIN) return;
+        String why = !kept.isEmpty() ? String.join(", ", kept) : "Score " + e.statPoints();
         boolean fresh = finder.add(e.account(), e.name(), why, System.currentTimeMillis(), true);
         if (fresh) urgent.add(e.account());   // in your game right now: one check tells if they hide their status
         dirty = true;

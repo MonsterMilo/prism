@@ -12,13 +12,14 @@ import java.util.UUID;
 public final class PlayerTaggedEvent {
     private final UUID account;
     private final String name;
-    private final int points;
+    private final int points, statPoints;
     private final List<String> tags;
 
-    public PlayerTaggedEvent(UUID account, String name, int points, List<String> tags) {
+    public PlayerTaggedEvent(UUID account, String name, int points, int statPoints, List<String> tags) {
         this.account = account;
         this.name = name;
         this.points = points;
+        this.statPoints = statPoints;
         this.tags = tags == null ? Collections.<String>emptyList() : Collections.unmodifiableList(tags);
     }
 
@@ -29,6 +30,9 @@ public final class PlayerTaggedEvent {
 
     /** Their sniper score (Blacklist Tags shades a row from 50, darker from 150). */
     public int points() { return points; }
+
+    /** The part of their score from their Hypixel stats alone (not from tags). */
+    public int statPoints() { return statPoints; }
 
     /** Their tag types, like "Sniper" or "Cheater", one per source that tagged them; empty for a score alone. */
     public List<String> tags() { return tags; }

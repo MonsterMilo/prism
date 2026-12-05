@@ -633,7 +633,7 @@ public final class TagsPlugin implements Plugin {
         shared.put(account, points);
         List<String> types = new ArrayList<>();
         for (Tag t : tags) types.add(t.type);
-        ctx.events().post(new PlayerTaggedEvent(account, name, points, types));
+        ctx.events().post(new PlayerTaggedEvent(account, name, points, statPoints.getOrDefault(account, 0), types));
     }
 
     private void alert(UUID id, List<Tag> tags) {

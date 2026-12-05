@@ -112,7 +112,7 @@ ctx.game().say(ctx.game().name("Kalamari_42") + " is a " + Style.BAD + "Sniper" 
 | `ChatScreenClickEvent` | a click on the open chat screen (cancellable) | `x()`, `y()`, `button()` |
 | `ChatScreenKeyEvent` | a key typed on the open chat screen (cancellable) | `character()`, `key()` |
 | `prism.api.nicks.NickNamedEvent` | the built-in Nicks plugin finds who a nick is | `nick()` (their tab UUID), `account()`, `nickName()`, `realName()` |
-| `prism.api.tags.PlayerTaggedEvent` | the built-in Blacklist Tags plugin marks a player in your game (a tag, or a score of 50 or more) | `account()`, `name()`, `points()`, `tags()`; once per player per game, again if their score rises |
+| `prism.api.tags.PlayerTaggedEvent` | the built-in Blacklist Tags plugin marks a player in your game (a tag, or a score of 50 or more) | `account()`, `name()`, `points()`, `statPoints()` (the part from Hypixel stats, not tags), `tags()`; once per player per game, again if their score rises |
 | `prism.api.lobby.PregameEvent` | the built-in Pregame plugin handled your Bed Wars pregame join (`READY`: the lobby stays) or Auto Dodge leaves it (`DODGED`) | `kind()`, `reason()` |
 | `PluginEnableEvent`, `PluginDisableEvent` | another plugin loads or unloads | |
 | `ShutdownEvent` | Prism is stopping | |
