@@ -269,9 +269,9 @@ final class Engine {
 
     static final class RingE {
         final double t, px, pz;
-        final String spot, dir;
+        final String spot, dir, face;
 
-        RingE(double t, String spot, String dir, double px, double pz) { this.t = t; this.spot = spot; this.dir = dir; this.px = px; this.pz = pz; }
+        RingE(double t, String spot, String dir, String face, double px, double pz) { this.t = t; this.spot = spot; this.dir = dir; this.face = face; this.px = px; this.pz = pz; }
     }
 
     static final class ToolNext {
@@ -1375,7 +1375,7 @@ final class Engine {
 
     // A burst of blocks right round the body, counting every cell their hitbox touches, at feet
     // and head height plus the top: 5+ in 0.3 s on 3+ sides, while staying put.
-    private boolean checkBlockInRing(Player p, Place pl, Pos pos, int fy) {
+    boolean checkBlockInRing(Player p, Place pl, Pos pos, int fy) {
         Cfg c = cfg;
         double t = pl.t;
         int[] xs = {fl(pos.x - 0.3), fl(pos.x + 0.3)}, zs = {fl(pos.z - 0.3), fl(pos.z + 0.3)};
@@ -1387,15 +1387,22 @@ final class Engine {
         if (!body && !top) return false;
         String spot = pl.x + "," + pl.y + "," + pl.z;
         String dir = top ? "top" : Integer.signum(pl.x - fl(pos.x)) + "," + Integer.signum(pl.z - fl(pos.z));
+        // The side of the hitbox it walls off (a block off a corner: both, e.g. "EN").
+        String face = top ? "top" : (pl.x < xs[0] ? "W" : "") + (pl.x > xs[1] ? "E" : "") + (pl.z < zs[0] ? "N" : "") + (pl.z > zs[1] ? "S" : "");
         List<RingE> R = new ArrayList<>();
         if (p.ring != null) for (RingE e : p.ring) if (t - e.t <= c.blockInRingMs && !e.spot.equals(spot)) R.add(e);
         p.ring = R;
-        R.add(new RingE(t, spot, dir, pos.x, pos.z));
+        R.add(new RingE(t, spot, dir, face, pos.x, pos.z));
         if (p.blockInAt != 0 && t - p.blockInAt < 3000) return false;
         Set<String> dirs = new HashSet<>();
         for (RingE e : R) dirs.add(e.dir);
         int sides = dirs.size();
         if (R.size() < c.blockInRing || sides < c.blockInRingSides || stalled(R.get(0).t - 300, t)) return false;
+        // At least two real sides (or a side and the top): a row of blocks spammed in front of them,
+        // across the cells they stand over plus its corners, is one side, however many cells.
+        Set<String> faces = new HashSet<>();
+        for (RingE e : R) if (e.face.length() == 1 || e.face.equals("top")) faces.add(e.face);
+        if (faces.size() < 2) return false;
         // They have to stay put: walking away while walling off behind them puts each block next
         // to the body as they pass. A block-in is round one spot.
         for (RingE e : R) if (hypot(e.px - pos.x, e.pz - pos.z) > c.blockInRingMove) return false;
