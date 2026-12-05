@@ -159,8 +159,6 @@ public final class TabRenderer {
         boolean faces = (Boolean) m.call("Minecraft#isIntegratedServerRunning", mc)
                 || (Boolean) m.call("NetworkManager#getIsencrypted", m.call("NetHandlerPlayClient#getNetworkManager", m.call("Minecraft#getNetHandler", mc)));
         int scoreSpace = objective == null ? 0 : heartsShown ? 90 : scoreW;
-        // too wide for the screen (many columns, big GUI scale): the last columns are left out
-        while (cols > 0 && (faces ? 9 : 0) + nameW + extra + scoreSpace + 13 > (width - 50) / gridCols) extra -= colW[--cols] + GAP;
         int cellW = Math.min(gridCols * ((faces ? 9 : 0) + nameW + extra + scoreSpace + 13), width - 50) / gridCols;
         int left = width / 2 - (cellW * gridCols + (gridCols - 1) * 5) / 2;
         int y = 10;

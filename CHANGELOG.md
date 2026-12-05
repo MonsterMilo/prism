@@ -5,7 +5,7 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
-- Stats: up to 10 tab columns (was 6); columns that don't fit the screen are left out from the right
+- Stats: up to 10 tab columns (was 6)
 
 ## 0.42.1
 - App: client logos are built in, so Lunar, Badlion and Minecraft show theirs right away
