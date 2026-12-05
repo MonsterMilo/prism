@@ -1,10 +1,10 @@
-package prism.builtin.snipers;
+package prism.builtin.lobby;
 
 import java.util.Collections;
 import java.util.UUID;
 
 /** Checks the sniper list's scheduling, hidden-status rule and pregame matching. Run by `gradle check`. */
-public final class SelfTest {
+public final class SnipersSelfTest {
     private static int failed;
 
     public static void main(String[] args) {
@@ -67,6 +67,11 @@ public final class SelfTest {
         u.add(y, "Yank", "Added", t, false);
         u.get(y).manual = true;
         check(!u.urchin(y, null, Collections.<String>emptyList(), false, t) && u.get(y) != null, "added by hand stays");
+        u.urchin(x, "Xray", java.util.Arrays.asList("Sniper"), true, t);
+        u.add(z, "Zulu", "Sniper", t, true);
+        check(u.clearOwn() == 2 && u.get(x) != null && u.get(y) == null && u.get(z) == null, "clear keeps Urchin's, takes yours");
+        u.add(y, "Yank", "Added", t, false);
+        u.get(y).manual = true;
         Finder u2 = new Finder();
         u2.load(u.save());
         check(u2.get(y).manual, "manual saved");

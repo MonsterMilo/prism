@@ -1,4 +1,4 @@
-package prism.builtin.snipers;
+package prism.builtin.lobby;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,7 +15,6 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
-import prism.api.Plugin;
 import prism.api.PluginContext;
 import prism.api.Scheduler;
 import prism.api.alert.AlertKind;
@@ -36,14 +35,14 @@ import prism.api.source.Source;
 import prism.api.tags.PlayerTaggedEvent;
 
 /**
- * Sniper finder: keeps a list of snipers (players Blacklist Tags marked in your games, and anyone
- * added with /sniper add), checks where they are in the background, and when you join a Bed Wars
- * pregame warns if one of them is on your mode and map. Status comes from shmeado.club (no key,
+ * Sniper finder, a section of Pregame: keeps a list of snipers (new Urchin sniper tags from Prism's
+ * shared list, sniper tags in your games, and anyone added with /sniper add), checks where they are
+ * in the background, and when you join a Bed Wars pregame warns if one of them is on your mode and map. Status comes from shmeado.club (no key,
  * a check every few seconds; pregame snipers go first). Never from the player's Hypixel key:
  * Hypixel's API policy forbids session tracking and tracking specific players, so a key used this
  * way could be terminated. Players who hide their online status can't be found and are skipped.
  */
-public final class SnipersPlugin implements Plugin {
+final class Snipers {
     /** Shmeado answers about 20 checks a minute before it starts refusing. */
     private static final long SHMEADO_GAP = 3_500;
     /** After shmeado says "too many requests". */
@@ -67,11 +66,14 @@ public final class SnipersPlugin implements Plugin {
 
     private PluginContext ctx;
     private final Finder finder = new Finder();
-    private Setting<Boolean> on, addTagged, addUrchin, sayNone;
+    private Setting<Boolean> on, sayNone;
     private Source shmeado, mojang, shared;
     /** The shared Urchin list: changes up to this time (its clock) are in. */
     private long syncedTo, syncAt;
     private boolean syncing;
+    /** When /sniper clear last asked to be confirmed. */
+    private long clearAskedAt;
+    private static final long CLEAR_CONFIRM = 15_000;
     private AlertKind sniperAlert;
     private Scheduler.Task timer;
     private Path file;
@@ -101,15 +103,11 @@ public final class SnipersPlugin implements Plugin {
         }
     }
 
-    @Override
-    public void onEnable(PluginContext ctx) {
+    /** Called from Pregame's onEnable, which made {@code s} (its "Sniper finder" section). */
+    void start(PluginContext ctx, Section s) {
         this.ctx = ctx;
-        Section s = ctx.settings().section("finder", "Sniper finder").describe("Known snipers on your mode and map");
         on = s.toggle("on", "Sniper finder", false).describe("Warns when a known sniper may be in your pregame");
-        addTagged = s.toggle("tagged", "Add tagged players", true).describe("Adds players with sniper tags in your games").needs(on);
-        addUrchin = s.toggle("urchin", "Add new Urchin snipers", true).describe("Adds every player Urchin tags as a sniper").needs(on);
         sayNone = s.toggle("none", "Say when none", true).describe("Says when no sniper was found").needs(on);
-        s.button("clear", "Clear list", () -> ctx.scheduler().runOnClientThread(this::clearList));
 
         shmeado = ctx.sources().source("shmeado", "Shmeado", "Snipers' online status", "www.shmeado.club").optionalKey();
         mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
@@ -117,6 +115,7 @@ public final class SnipersPlugin implements Plugin {
         sniperAlert = ctx.alerts().kind("sniper", "Sniper", 0xFFFF5555, Route.CARD, Route.CHAT, Route.SOUND).priority(6);
 
         file = ctx.dataFolder().resolve("snipers.json");
+        moveOldList();
         load();
 
         ctx.events().on(PlayerTaggedEvent.class, this::onTagged);
@@ -136,8 +135,7 @@ public final class SnipersPlugin implements Plugin {
         if (here != null) ctx.scheduler().runOnClientThread(() -> onLocation(here));
     }
 
-    @Override
-    public void onDisable() {
+    void stop() {
         if (timer != null) timer.cancel();
         save();
     }
@@ -145,7 +143,7 @@ public final class SnipersPlugin implements Plugin {
     // ------------------------------------------------------------------ the list
 
     private void onTagged(PlayerTaggedEvent e) {
-        if (!on.get() || !addTagged.get()) return;
+        if (!on.get()) return;
         Set<String> kept = new LinkedHashSet<>();
         for (String t : e.tags()) if (KEEP.contains(t)) kept.add(t);
         if (kept.isEmpty()) return;
@@ -159,7 +157,7 @@ public final class SnipersPlugin implements Plugin {
      * what changed since last time: new snipers go on the list, ones Urchin took back come off.
      */
     private void sync(long now) {
-        if (syncing || now < syncAt || !on.get() || !addUrchin.get() || !shared.usable()) return;
+        if (syncing || now < syncAt || !on.get() || !shared.usable()) return;
         syncing = true;
         syncAt = now + SYNC_EVERY;
         shared.get("/prism/snipers?since=" + syncedTo).whenComplete((r, err) -> ctx.scheduler().runOnClientThread(() -> {
@@ -260,10 +258,24 @@ public final class SnipersPlugin implements Plugin {
         ctx.game().say("Removed " + ctx.game().name(e.name));
     }
 
+    /** /sniper clear asks first; the same command again within {@link #CLEAR_CONFIRM} clears. */
     private void clearList() {
-        int n = finder.size();
-        finder.clear();
-        urgent.clear();
+        long now = System.currentTimeMillis();
+        int own = 0;
+        for (Finder.Entry e : finder.all()) if (e.why == null || !e.why.startsWith(Finder.URCHIN) || e.manual) own++;
+        if (own == 0) {
+            ctx.game().say("Nothing to clear" + Style.DIM + " (Urchin's snipers stay)");
+            return;
+        }
+        if (now - clearAskedAt > CLEAR_CONFIRM) {
+            clearAskedAt = now;
+            ctx.game().say("Clear " + Style.NUMBER + own + Style.TEXT + " snipers from your games and /sniper add? Type "
+                    + Style.VALUE + "/sniper clear" + Style.TEXT + " again to confirm" + Style.DIM + " (Urchin's stay)");
+            return;
+        }
+        clearAskedAt = 0;
+        int n = finder.clearOwn();
+        urgent.removeIf(id -> finder.get(id) == null);
         dirty = true;
         ctx.game().say("Cleared your snipers" + Style.DASH + Style.NUMBER + n);
     }
@@ -434,6 +446,18 @@ public final class SnipersPlugin implements Plugin {
     private static String plain(UUID id) { return id.toString().replace("-", ""); }
 
     // ------------------------------------------------------------------ saving
+
+    /** Before 0.47 Snipers was its own page, with its list in data/snipers: brought over once. */
+    private void moveOldList() {
+        try {
+            Path old = ctx.dataFolder().resolveSibling("snipers").resolve("snipers.json");
+            if (Files.exists(file) || !Files.exists(old)) return;
+            Files.createDirectories(file.getParent());
+            Files.move(old, file);
+        } catch (IOException | RuntimeException e) {
+            ctx.log().warn("couldn't bring over the old sniper list: " + e.getMessage());
+        }
+    }
 
     private void load() {
         try {
