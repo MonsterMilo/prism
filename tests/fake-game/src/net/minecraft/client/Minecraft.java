@@ -489,10 +489,20 @@ public class Minecraft {
             if (side != null && theMinecraft.theWorld != null) theMinecraft.theWorld.getScoreboard().scores.put(side.trim(), 2);
             String unside = readFlag("sidebarremove");   // a sidebar line taken away
             if (unside != null && theMinecraft.theWorld != null) theMinecraft.theWorld.getScoreboard().scores.remove(unside.trim());
+            String health = readFlag("tabhealth");   // the tab list's values: "name value" per line; empty takes it away
+            if (health != null && theMinecraft.theWorld != null) {
+                net.minecraft.scoreboard.Scoreboard sb = theMinecraft.theWorld.getScoreboard();
+                sb.tabScores.clear();
+                for (String line : health.split("\n")) {
+                    String[] f = line.trim().split(" ");
+                    if (f.length == 2) sb.tabScores.put(f[0], Integer.parseInt(f[1]));
+                }
+                sb.tab = sb.tabScores.isEmpty() ? null : new net.minecraft.scoreboard.ScoreObjective("health");
+            }
             if (flag("tab") && theMinecraft.theWorld != null) {   // the tab key held for one frame
                 net.minecraft.client.gui.FontRenderer.logAll = true;
                 System.out.println("GAME TAB start");
-                theMinecraft.tabList.renderPlayerlist(427, theMinecraft.theWorld.getScoreboard(), null);
+                theMinecraft.tabList.renderPlayerlist(427, theMinecraft.theWorld.getScoreboard(), theMinecraft.theWorld.getScoreboard().tab);
                 System.out.println("GAME TAB end");
                 net.minecraft.client.gui.FontRenderer.logAll = false;
             }

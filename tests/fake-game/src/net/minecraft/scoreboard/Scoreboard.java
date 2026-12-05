@@ -4,6 +4,9 @@ public class Scoreboard {
     public ScoreObjective sidebar;
     public final Map<String, Integer> scores = new HashMap<>();
     public final Map<String, ScorePlayerTeam> teams = new HashMap<>();
+    /** The tab list's objective (Hypixel shows health there), and its values. */
+    public ScoreObjective tab;
+    public final Map<String, Integer> tabScores = new HashMap<>();
     public ScoreObjective getObjectiveInDisplaySlot(int slot) { return slot == 1 ? sidebar : null; }
     /** Lowest score first, like the game. */
     public Collection<Score> getSortedScores(ScoreObjective o) {
@@ -13,5 +16,7 @@ public class Scoreboard {
         return out;
     }
     public ScorePlayerTeam getPlayersTeam(String name) { return teams.get(name); }
-    public Score getValueFromObjective(String name, ScoreObjective o) { return new Score(name, scores.getOrDefault(name, 0)); }
+    public Score getValueFromObjective(String name, ScoreObjective o) {
+        return new Score(name, (o != null && o == tab ? tabScores : scores).getOrDefault(name, 0));
+    }
 }

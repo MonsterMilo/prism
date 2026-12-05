@@ -4,19 +4,19 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
-- Stats: up to 10 tab columns (was 6)
-- Nicks: Auto block nicks blocks unnamed nicks on other teams, so the block list can name them, and unblocks them once named
-- Name tags: no lines above players whose name the game hides (everyone in a Hypixel game) on Badlion and vanilla
-- Pregame: a nicked teammate no longer counts as a nick, so Auto Dodge won't dodge your own party
-- Name tags: lines above names are drawn by Prism itself, so Badlion's badge no longer lands on top of them
-- Nicks: no Nick named alert for someone in your party
+## 0.43.0
 - Nicks: looks nicks up in Bedlify and TrickAPI too, each with your own key; the newest record wins
-- Stats: no bold numbers in tab
 - Nicks and Blacklist Tags: add your own sources by pasting a URL under the built-in ones
+- Nicks: Auto block nicks blocks unnamed nicks on other teams, so the block list can name them, and unblocks them once named
+- Nicks: no Nick named alert for someone in your party
+- Pregame: a nicked teammate no longer counts as a nick, so Auto Dodge won't dodge your own party
+- Name tags: no lines above players whose name the game hides (everyone in a Hypixel game) on Badlion and vanilla
+- Name tags: lines above names are drawn by Prism itself, so Badlion's badge no longer lands on top of them
+- Stats: up to 10 tab columns (was 6), and no bold numbers
+- Tab: health is green, then yellow from 12 and red from 5
+- Anticheat: never flags spectators, and in replays only flags at 1.0x while playing
+- Anticheat: falling through a cobweb no longer flags Stasis or Timer
 - Menu: long source lists fold away under Show
-- Anticheat: never flags spectators, and in replays only flags at 1.0x while playing (not paused or sped up or slowed down)
-- Cheat checks: falling through a cobweb no longer flags Stasis or Timer
 - Bug reports: `/prism clientreport` saves how your client changed the game code Prism hooks, and Report a bug sends it
 
 ## 0.42.1

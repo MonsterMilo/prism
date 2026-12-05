@@ -63,11 +63,13 @@ final class HypixelService implements Hypixel {
         own.on(ConnectEvent.class, e -> {
             location = null;
             connected = false;
+            lastParty = null;   // another account may connect next
             if (onHypixel(e.address())) announce();
         });
         own.on(DisconnectEvent.class, e -> {
             location = null;
             connected = false;
+            lastParty = null;   // another account may connect next
             failWaiting("disconnected");
         });
         // loaded mid-game: Hypixel already sent its hello
