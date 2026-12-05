@@ -58,7 +58,7 @@ final class Engine {
     /** Pickaxes, axes, shears. */
     static final Set<Integer> TOOLS = set(270, 274, 257, 278, 285, 271, 275, 258, 279, 286, 359);
     static final Set<Integer> PICKS = set(270, 274, 257, 278, 285), AXES = set(271, 275, 258, 279, 286);
-    static final int LADDER = 65;
+    static final int LADDER = 65, WEB = 30;
     /** Fences, gates, walls: 1.5 high. */
     static final Set<Integer> TALL = set(85, 113, 107, 139, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192);
     /** How far the game makes you fall from standing still in the air, after n ticks. */
@@ -442,6 +442,8 @@ final class Engine {
     List<Egg> eggs = new ArrayList<>();
     final Map<Long, Double> placedAt = new HashMap<>();
     final Map<Long, Double> slowAt = new HashMap<>();
+    /** Where a cobweb was broken, and when. */
+    final Map<Long, Double> webGoneAt = new HashMap<>();
     final Map<Long, Double> clearedAt = new HashMap<>();
     Set<Player> eagleWaiting = new LinkedHashSet<>();
     double prunedAt, lastMoveAt;
@@ -458,7 +460,7 @@ final class Engine {
     void reset() {
         world.clear(); players.clear(); byUuid.clear(); objects.clear();
         explosions = new ArrayList<>(); pending = new ArrayList<>(); eggs = new ArrayList<>(); stalls = new ArrayList<>(); choppy = new ArrayList<>();
-        placedAt.clear(); slowAt.clear(); clearedAt.clear(); selfTrack = new ArrayList<>(); eagleWaiting = new LinkedHashSet<>();
+        placedAt.clear(); slowAt.clear(); webGoneAt.clear(); clearedAt.clear(); selfTrack = new ArrayList<>(); eagleWaiting = new LinkedHashSet<>();
     }
 
     /** A new game: everyone starts clean (what they did in the waiting lobby doesn't count). */
@@ -609,6 +611,7 @@ final class Engine {
         placedAt.values().removeIf(v -> t - v > 5000);
         clearedAt.values().removeIf(v -> t - v > 10000);
         slowAt.values().removeIf(v -> t - v > 60000);
+        webGoneAt.values().removeIf(v -> t - v > 60000);
     }
 
     private void spawn(Ev d, double t) {
@@ -904,16 +907,24 @@ final class Engine {
         return false;
     }
 
-    private static final double[] WEB_DY = {0, 1, -1}, WEB_O = {-0.6, 0, 0.6}, CLIMB_O = {-0.31, 0.31};
+    private static final double[] WEB_DY = {0, 1, -1}, WEB_BODY = {-1, 0, 1, 1.8}, WEB_O = {-0.6, 0, 0.6}, CLIMB_O = {-0.31, 0.31};
 
-    /** A cobweb right next to them: in a web you sink slowly and look like you hang still. */
-    private boolean webNear(double x, double y, double z) {
-        for (double dy : WEB_DY) for (double ox : WEB_O) for (double oz : WEB_O) {
-            int s = world.get(fl(x + ox), fl(y + dy), fl(z + oz));
-            if (s > 0 && (s >> 4) == 30) return true;
+    /**
+     * A cobweb anywhere along their body: in a web you sink about 0.08 block a second and look like
+     * you hang still, until even your head is out of it (2.8 blocks per web). A web broken at or
+     * after {@code since} counts too (NaN: only ones there now).
+     */
+    private boolean webNear(double x, double y, double z, double since) {
+        for (double dy : WEB_BODY) for (double ox : WEB_O) for (double oz : WEB_O) {
+            int bx = fl(x + ox), by = fl(y + dy), bz = fl(z + oz);
+            int s = world.get(bx, by, bz);
+            if (s > 0 && (s >> 4) == WEB) return true;
+            if (!Double.isNaN(since)) { Double at = webGoneAt.get(bkey(bx, by, bz)); if (at != null && at >= since) return true; }
         }
         return false;
     }
+
+    private boolean webNear(double x, double y, double z) { return webNear(x, y, z, Double.NaN); }
 
     /** Water, lava, a web, a ladder, a vine or soul sand at them (NaN before: any; else only ones there by then). */
     private boolean climbOrSlow(double x, double y, double z, double before) {
@@ -1013,6 +1024,7 @@ final class Engine {
         }
         if (was && !now) blockGone(x, y, z, before, t);
         if (state == 0 || (was && !now)) clearedAt.put(k, t);   // broken, or a placement the server took back
+        if (before > 0 && (before >> 4) == WEB && (state >> 4) != WEB) webGoneAt.put(k, t);
         if (state > 0 && CLIMB_OR_SLOW.contains(state >> 4) && !(before > 0 && CLIMB_OR_SLOW.contains(before >> 4))) slowAt.put(k, t);
     }
 
@@ -2276,7 +2288,7 @@ final class Engine {
             if (p.onGround || hidden(p)) return;
             // Feet exactly at a standing height: standing on something we don't know about.
             if (standHeight(p.y)) return;
-            if (supportBelow(x, y, z, 0.6) || climbOrSlow(x, y, z) || webNear(x, y, z)) return;
+            if (supportBelow(x, y, z, 0.6) || climbOrSlow(x, y, z) || webNear(x, y, z, p.lastMove - 500)) return;
             Hang h = new Hang();
             h.from = p.lastMove; h.y = p.y; h.voidBelow = voidBelow(x, y, z, 5);
             p.hang = h;
@@ -2292,7 +2304,7 @@ final class Engine {
     private void judgeHang(Player p, Hang h, double t, boolean ended) {
         double ms = t - h.from;
         if (ms < cfg.stasisMinMs || hidden(p)) return;
-        if (webNear(p.x, p.y, p.z)) return;   // a web put there since
+        if (webNear(p.x, p.y, p.z, h.from - 500)) return;   // a web put there since (or one they were in, broken)
         double first = h.signs.get(0), lastS = h.signs.get(h.signs.size() - 1);
         boolean spread = (h.signs.size() >= 2 && lastS - first >= 150) || (ended && t - first >= 300);
         if (!spread) return;
@@ -2319,7 +2331,7 @@ final class Engine {
         if (from - Math.max(p.hurtAt, p.velAt) > c.hitHangHitMs) return;
         if (hypot(p.x - ox, p.z - oz) > 2 || Math.abs(p.y - oy) > 2) return;
         if (standHeight(oy)) return;
-        if (supportBelow(ox, oy, oz, 0.6) || climbOrSlow(ox, oy, oz) || webNear(ox, oy, oz)) return;
+        if (supportBelow(ox, oy, oz, 0.6) || climbOrSlow(ox, oy, oz) || webNear(ox, oy, oz, from - 500)) return;
         if (voidBelow(ox, oy, oz, 6) || stalled(from, t)) return;
         // Something from them while they hung there, or 2 s+ like Timer.
         boolean life = p.hang != null && p.hang.from == from && !p.hang.signs.isEmpty();
@@ -2388,6 +2400,17 @@ final class Engine {
             }
         }
         if (wet && frozen < c.freezeWetMs) return true;
+        // A cobweb anywhere along the way (even one broken since): a web nearly stops you dead, and
+        // you sink so slowly Hypixel sends a move only every ~1.5 s, so it looks just like a freeze.
+        for (int k = 1; k < way.size(); k++) {
+            double[] A = way.get(k - 1), B = way.get(k);
+            double ax = A[0], ay = A[1], az = A[2], bx = B[0], by = B[1], bz = B[2];
+            int steps = (int) Math.min(40, Math.ceil(Math.max(Math.abs(by - ay), hypot(bx - ax, bz - az)) / 0.5));
+            for (int s = 0; s <= steps; s++) {
+                double u = steps == 0 ? 0 : (double) s / steps;
+                if (webNear(ax + (bx - ax) * u, ay + (by - ay) * u, az + (bz - az) * u, f.t - 500)) return true;
+            }
+        }
         if (p.stasisAt == t) return true;   // said as Stasis
         boolean voidB = voidBelow(f.x, f.y, f.z, 6);
         boolean knocked = f.t - Math.max(p.hurtAt, p.velAt) < 2500;

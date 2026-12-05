@@ -10,10 +10,14 @@ processResources {
     inputs.property 'version', project.version
     filesMatching('plugin.properties') { expand(version: project.version) }
 }
-// The checks are compared with the proxy's on recordings by Bench (src/test); SelfTest runs on every build.
+// The checks are compared with the proxy's on recordings by Bench (src/test); SelfTest and WebTest run on every build.
 tasks.named('test') { enabled = false }
 tasks.register('selfTest', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'prism.builtin.anticheat.SelfTest'
 }
-tasks.named('check') { dependsOn 'selfTest' }
+tasks.register('webTest', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'prism.builtin.anticheat.WebTest'
+}
+tasks.named('check') { dependsOn 'selfTest', 'webTest' }
