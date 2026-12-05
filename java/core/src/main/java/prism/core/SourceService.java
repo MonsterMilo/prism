@@ -112,6 +112,7 @@ final class SourceService {
     private static final Map<String, List<String>> KNOWN = new HashMap<>();
     static {
         KNOWN.put("mojang", java.util.Arrays.asList("api.mojang.com"));
+        KNOWN.put("prism", java.util.Arrays.asList("bedwars-backend.onrender.com"));
         KNOWN.put("urchin", java.util.Arrays.asList("api.urchin.gg"));
         KNOWN.put("aurora", java.util.Arrays.asList("api.bordic.xyz", "bordic.xyz"));
         KNOWN.put("tricklist", java.util.Arrays.asList("trickapi.duckdns.org"));

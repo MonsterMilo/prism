@@ -7,6 +7,14 @@ next release go under "Unreleased" (main only releases when the version changes)
 ## Unreleased
 - App: settings that need a switch that's off show greyed out again, instead of leaving an empty gap
 
+## 0.46.0
+- Snipers: adds every player Urchin tags as a sniper (from Prism's shared list, no key needed) and drops them when Urchin removes the tag
+- Snipers: only sniper tags (Sniper, Possible Sniper, Legit Sniper) seen in your games add players now; players you add with /sniper add always stay
+
+## 0.45.0
+- Snipers (new page, off by default): keeps a list of snipers from your games and warns when one may be in your Bed Wars pregame (same mode and map), after Auto Dodge has had its say; /sniper add, remove, list
+- Plugins: PlayerTaggedEvent (Blacklist Tags marked a player) and PregameEvent (Pregame kept or dodged your lobby)
+
 ## 0.44.0
 - Cheat checks: a row of blocks spammed in front of someone no longer flags Auto Block-In
 - Bug reports: the client report no longer counts hooks a client doesn't need as missing

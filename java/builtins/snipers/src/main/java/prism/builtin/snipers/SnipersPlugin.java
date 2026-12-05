@@ -1,0 +1,469 @@
+package prism.builtin.snipers;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+
+import prism.api.Plugin;
+import prism.api.PluginContext;
+import prism.api.Scheduler;
+import prism.api.alert.AlertKind;
+import prism.api.alert.Route;
+import prism.api.chat.Style;
+import prism.api.command.Command;
+import prism.api.command.CommandCall;
+import prism.api.command.CommandException;
+import prism.api.event.ChatReceiveEvent;
+import prism.api.event.LocationEvent;
+import prism.api.hypixel.Location;
+import prism.api.json.Json;
+import prism.api.lobby.PregameEvent;
+import prism.api.settings.Section;
+import prism.api.settings.Setting;
+import prism.api.source.Reply;
+import prism.api.source.Source;
+import prism.api.tags.PlayerTaggedEvent;
+
+/**
+ * Sniper finder: keeps a list of snipers (players Blacklist Tags marked in your games, and anyone
+ * added with /sniper add), checks where they are in the background, and when you join a Bed Wars
+ * pregame warns if one of them is on your mode and map. Status comes from shmeado.club (no key,
+ * a check every few seconds; pregame snipers go first). Never from the player's Hypixel key:
+ * Hypixel's API policy forbids session tracking and tracking specific players, so a key used this
+ * way could be terminated. Players who hide their online status can't be found and are skipped.
+ */
+public final class SnipersPlugin implements Plugin {
+    /** Shmeado answers about 20 checks a minute before it starts refusing. */
+    private static final long SHMEADO_GAP = 3_500;
+    /** After shmeado says "too many requests". */
+    private static final long SHMEADO_PAUSE = 60_000;
+    /** A failed check is tried again after this long. */
+    private static final long RETRY = 30_000;
+    /**
+     * Pregame check rounds: the first once Pregame says the lobby stays (not dodged for being open),
+     * or after {@link #READY_WAIT} without word (Pregame off), then every few seconds while snipers queue in.
+     */
+    private static final long READY_WAIT = 2_500, ROUND_EVERY = 15_000;
+    private static final int ROUNDS = 6;
+    /** At most this many Hypixel status checks in one pregame. */
+    /** "No snipers found" waits this long for the first round's answers. */
+    private static final long NONE_WAIT = 20_000;
+    private static final String START_LINE = "Protect your bed and destroy the enemy beds.";
+    /** How often the shared Urchin list is asked for changes, and again after a failure. */
+    private static final long SYNC_EVERY = 5 * 60_000, SYNC_RETRY = 60_000;
+    /** Tag types seen in your games that put a player on the list. */
+    private static final Set<String> KEEP = new HashSet<>(Arrays.asList("Sniper", "Possible Sniper", "Legit Sniper"));
+
+    private PluginContext ctx;
+    private final Finder finder = new Finder();
+    private Setting<Boolean> on, addTagged, addUrchin, sayNone;
+    private Source shmeado, mojang, shared;
+    /** The shared Urchin list: changes up to this time (its clock) are in. */
+    private long syncedTo, syncAt;
+    private boolean syncing;
+    private AlertKind sniperAlert;
+    private Scheduler.Task timer;
+    private Path file;
+    private boolean dirty;
+    private long savedAt, prunedAt, shmeadoAt, shmeadoPausedUntil;
+    private boolean shmeadoBusy;
+    /** Snipers to check before anyone else (this pregame's, and ones just added). */
+    private final Set<UUID> urgent = new LinkedHashSet<>();
+
+    /** The pregame you're in, or null. */
+    private Pregame pregame;
+
+    private static final class Pregame {
+        final String mode, map;
+        final long at;
+        long nextRound;
+        int rounds;
+        boolean started, noneSaid;
+        final Set<UUID> firstRound = new HashSet<>(), answered = new HashSet<>(), alerted = new HashSet<>();
+        long firstRoundAt;
+
+        Pregame(String mode, String map, long at) {
+            this.mode = mode;
+            this.map = map;
+            this.at = at;
+            this.nextRound = at + READY_WAIT;
+        }
+    }
+
+    @Override
+    public void onEnable(PluginContext ctx) {
+        this.ctx = ctx;
+        Section s = ctx.settings().section("finder", "Sniper finder").describe("Known snipers on your mode and map");
+        on = s.toggle("on", "Sniper finder", false).describe("Warns when a known sniper may be in your pregame");
+        addTagged = s.toggle("tagged", "Add tagged players", true).describe("Adds players with sniper tags in your games").needs(on);
+        addUrchin = s.toggle("urchin", "Add new Urchin snipers", true).describe("Adds every player Urchin tags as a sniper").needs(on);
+        sayNone = s.toggle("none", "Say when none", true).describe("Says when no sniper was found").needs(on);
+        s.button("clear", "Clear list", () -> ctx.scheduler().runOnClientThread(this::clearList));
+
+        shmeado = ctx.sources().source("shmeado", "Shmeado", "Snipers' online status", "www.shmeado.club").optionalKey();
+        mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
+        shared = ctx.sources().source("prism", "Prism", "New Urchin sniper tags", "bedwars-backend.onrender.com");
+        sniperAlert = ctx.alerts().kind("sniper", "Sniper", 0xFFFF5555, Route.CARD, Route.CHAT, Route.SOUND).priority(6);
+
+        file = ctx.dataFolder().resolve("snipers.json");
+        load();
+
+        ctx.events().on(PlayerTaggedEvent.class, this::onTagged);
+        ctx.events().on(PregameEvent.class, this::onPregame);
+        ctx.events().on(LocationEvent.class, e -> ctx.scheduler().runOnClientThread(() -> onLocation(e.location())));
+        ctx.events().on(ChatReceiveEvent.class, e -> {
+            if (e.type() != ChatReceiveEvent.Type.ACTION_BAR && pregame != null && e.message().trim().equals(START_LINE)) pregame.started = true;
+        });
+        ctx.commands().register(Command.builder("sniper")
+                .alias("snipers")
+                .description("Your sniper list: add, remove, clear")
+                .usage("[add|remove <name> | clear]")
+                .executes(this::command)
+                .build());
+        timer = ctx.scheduler().every(500, this::tick);
+        Location here = ctx.hypixel().location();
+        if (here != null) ctx.scheduler().runOnClientThread(() -> onLocation(here));
+    }
+
+    @Override
+    public void onDisable() {
+        if (timer != null) timer.cancel();
+        save();
+    }
+
+    // ------------------------------------------------------------------ the list
+
+    private void onTagged(PlayerTaggedEvent e) {
+        if (!on.get() || !addTagged.get()) return;
+        Set<String> kept = new LinkedHashSet<>();
+        for (String t : e.tags()) if (KEEP.contains(t)) kept.add(t);
+        if (kept.isEmpty()) return;
+        boolean fresh = finder.add(e.account(), e.name(), String.join(", ", kept), System.currentTimeMillis(), true);
+        if (fresh) urgent.add(e.account());   // in your game right now: one check tells if they hide their status
+        dirty = true;
+    }
+
+    /**
+     * Asks Prism's shared list of Urchin sniper tags (kept by Prism's server from TrickAPI's live feed)
+     * what changed since last time: new snipers go on the list, ones Urchin took back come off.
+     */
+    private void sync(long now) {
+        if (syncing || now < syncAt || !on.get() || !addUrchin.get() || !shared.usable()) return;
+        syncing = true;
+        syncAt = now + SYNC_EVERY;
+        shared.get("/prism/snipers?since=" + syncedTo).whenComplete((r, err) -> ctx.scheduler().runOnClientThread(() -> {
+            syncing = false;
+            Object body = r != null && r.ok() ? Json.parse(r.body()) : null;
+            Object players = Json.at(body, "players");
+            if (!(players instanceof List)) {
+                syncAt = System.currentTimeMillis() + SYNC_RETRY;
+                return;
+            }
+            long t = System.currentTimeMillis();
+            int added = 0;
+            for (Object p : (List<?>) players) {
+                UUID id = uuid(Json.str(p, "uuid"));
+                if (id == null) continue;
+                List<String> tags = new ArrayList<>();
+                Object list = Json.at(p, "tags");
+                if (list instanceof List) for (Object tag : (List<?>) list) if (tag instanceof String) tags.add((String) tag);
+                boolean active = Boolean.TRUE.equals(Json.at(p, "active"));
+                boolean had = finder.get(id) != null;
+                if (finder.urchin(id, Json.str(p, "name"), tags, active, t)) {
+                    dirty = true;
+                    if (!active) urgent.remove(id);
+                    else if (!had) added++;
+                }
+            }
+            long next = Json.num(body, "now", syncedTo).longValue();
+            if (next > syncedTo) {
+                syncedTo = next;
+                dirty = true;
+            }
+            if (Boolean.TRUE.equals(Json.at(body, "more"))) syncAt = 0;   // more waiting: ask again next tick
+            if (added > 0) ctx.log().info("snipers: " + added + " new from Urchin");
+        }));
+    }
+
+    /** A UUID with or without dashes, or null. */
+    private static UUID uuid(String s) {
+        if (s == null) return null;
+        String t = s.trim();
+        if (t.length() == 32) t = t.replaceFirst("(\\w{8})(\\w{4})(\\w{4})(\\w{4})(\\w{12})", "$1-$2-$3-$4-$5");
+        try {
+            return UUID.fromString(t);
+        } catch (IllegalArgumentException bad) {
+            return null;
+        }
+    }
+
+    private void command(CommandCall call) throws CommandException {
+        List<String> args = call.args();
+        String sub = args.isEmpty() ? "list" : args.get(0).toLowerCase(Locale.ROOT);
+        switch (sub) {
+            case "list":
+                showList();
+                return;
+            case "clear":
+                clearList();
+                return;
+            case "add":
+            case "remove":
+                if (args.size() < 2 || !args.get(1).matches("\\w{1,16}")) throw new CommandException("Usage: /sniper " + sub + " <name>");
+                if (sub.equals("add")) addByName(args.get(1));
+                else removeByName(args.get(1));
+                return;
+            default:
+                throw new CommandException("Usage: /sniper [add|remove <name> | clear]");
+        }
+    }
+
+    private void addByName(String name) {
+        mojang.get("/users/profiles/minecraft/" + name).thenAccept(r -> ctx.scheduler().runOnClientThread(() -> {
+            String id = r.ok() ? Json.str(Json.parse(r.body()), "id") : null;
+            String real = r.ok() ? Json.str(Json.parse(r.body()), "name") : null;
+            if (id == null || id.length() != 32) {
+                ctx.game().say("No player named " + Style.VALUE + name);
+                return;
+            }
+            UUID uuid = UUID.fromString(id.replaceFirst("(\\w{8})(\\w{4})(\\w{4})(\\w{4})(\\w{12})", "$1-$2-$3-$4-$5"));
+            Finder.Entry had = finder.get(uuid);
+            if (had != null && had.state == Finder.State.HIDDEN) had.state = Finder.State.NEW;   // asked for again: check once more
+            finder.add(uuid, real, had != null && had.why != null ? had.why : "Added", System.currentTimeMillis(), false);
+            finder.get(uuid).manual = true;
+            urgent.add(uuid);
+            dirty = true;
+            ctx.game().say("Added " + ctx.game().name(real) + " to your snipers" + (on.get() ? "" : Style.DIM + " (Sniper finder is off)"));
+        }));
+    }
+
+    private void removeByName(String name) {
+        Finder.Entry e = finder.byName(name);
+        if (e == null) {
+            ctx.game().say(Style.VALUE + name + Style.TEXT + " isn't on your list");
+            return;
+        }
+        finder.remove(e.id);
+        urgent.remove(e.id);
+        dirty = true;
+        ctx.game().say("Removed " + ctx.game().name(e.name));
+    }
+
+    private void clearList() {
+        int n = finder.size();
+        finder.clear();
+        urgent.clear();
+        dirty = true;
+        ctx.game().say("Cleared your snipers" + Style.DASH + Style.NUMBER + n);
+    }
+
+    private void showList() {
+        List<Finder.Entry> list = new ArrayList<>(finder.all());
+        if (list.isEmpty()) {
+            ctx.game().say("No snipers yet" + Style.DASH + "players Blacklist Tags marks are added, or /sniper add <name>");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        list.sort(Comparator.comparingInt((Finder.Entry e) -> e.state.ordinal() == 0 ? 9 : e.state.ordinal()).thenComparingLong(e -> -e.onlineAt));
+        int bw = 0, hidden = 0;
+        for (Finder.Entry e : list) {
+            if (e.state == Finder.State.BEDWARS) bw++;
+            if (e.state == Finder.State.HIDDEN) hidden++;
+        }
+        ctx.game().say("Snipers" + Style.SEP + Style.NUMBER + list.size() + Style.TEXT + " listed, " + Style.NUMBER + bw + Style.TEXT + " in Bed Wars"
+                + (hidden > 0 ? ", " + Style.NUMBER + hidden + Style.TEXT + " hidden" : ""));
+        int shown = 0;
+        for (Finder.Entry e : list) {
+            if (shown++ == 12) {
+                ctx.game().say(Style.DIM + "and " + (list.size() - 12) + " more");
+                break;
+            }
+            ctx.game().say(Style.VALUE + e.name + Style.DASH + where(e, now), e.why == null ? null : Style.TEXT + e.why);
+        }
+    }
+
+    private static String where(Finder.Entry e, long now) {
+        switch (e.state) {
+            case BEDWARS:
+                return "§a" + Finder.mode(e.mode) + (e.map != null ? Style.TEXT + " on " + Style.PLACE + e.map : "");
+            case ONLINE: return "§aOnline";
+            case OFFLINE: return Style.DIM + "Offline" + (e.onlineAt > 0 ? " · seen " + ago(now - e.onlineAt) + " ago" : "");
+            case HIDDEN: return Style.DIM + "Hides status";
+            default: return Style.DIM + "Not checked yet";
+        }
+    }
+
+    private static String ago(long ms) {
+        long m = ms / 60_000;
+        if (m < 60) return Math.max(1, m) + "m";
+        if (m < 48 * 60) return (m / 60) + "h";
+        return (m / 1440) + "d";
+    }
+
+    // ------------------------------------------------------------------ pregame
+
+    private void onLocation(Location loc) {
+        boolean bw = loc != null && loc.is("BEDWARS") && loc.inGame() && loc.map() != null && loc.mode() != null;
+        if (bw && pregame != null && loc.mode().equals(pregame.mode) && loc.map().equals(pregame.map) && !pregame.started
+                && System.currentTimeMillis() - pregame.at < 5_000) return;   // the same server told twice
+        long now = System.currentTimeMillis();
+        pregame = bw ? new Pregame(loc.mode(), loc.map(), now) : null;
+        if (pregame != null && now - readyAt < 3_000) pregame.nextRound = now;   // Pregame already said it stays
+        urgent.clear();
+    }
+
+    /** When Pregame last said a lobby stays: its word can come just before the new location does. */
+    private long readyAt;
+
+    /** Auto Dodge's word: check at once if the lobby stays, stop if it's left. */
+    private void onPregame(PregameEvent e) {
+        long now = System.currentTimeMillis();
+        Pregame p = pregame;
+        if (e.kind() == PregameEvent.Kind.DODGED) {
+            if (p != null) p.started = p.noneSaid = true;   // leaving: no more lookups, no "none found"
+            urgent.clear();
+            return;
+        }
+        readyAt = now;
+        if (p != null && p.rounds == 0) p.nextRound = now;
+    }
+
+    private void pregameRound(long now) {
+        Pregame p = pregame;
+        if (p == null || p.started || p.rounds >= ROUNDS || now < p.nextRound) return;
+        p.rounds++;
+        p.nextRound = now + ROUND_EVERY;
+        List<Finder.Entry> list = finder.candidates(now);
+        if (p.rounds == 1) {
+            p.firstRoundAt = now;
+            for (Finder.Entry e : list) p.firstRound.add(e.id);
+        }
+        for (Finder.Entry e : list) {
+            if (p.alerted.contains(e.id)) continue;
+            // after the first round, only those who could still queue in: in a lobby, or in your mode
+            if (p.rounds > 1 && e.mode != null && !e.mode.equalsIgnoreCase(p.mode) && !e.mode.equalsIgnoreCase("LOBBY")) continue;
+            urgent.add(e.id);   // shmeado gets to them before anyone else, a few seconds apart
+        }
+    }
+
+    /** After a status answer in pregame: alert if they're on your mode and map. */
+    private void checkPregame(Finder.Entry e, Pregame p) {
+        if (p == null || p != pregame) return;
+        p.answered.add(e.id);
+        if (!Finder.inYourGame(e, p.mode, p.map, p.at) || !p.alerted.add(e.id)) return;
+        String where = Finder.mode(e.mode) + " · " + e.map;
+        sniperAlert.alert().player(e.name).text("may be in your game")
+                .chat(Style.TAG + ctx.game().name(e.name) + Style.TEXT + " may be in your game " + Style.DIM + "(" + where + ")")
+                .hover(Style.VALUE + e.name + "\n" + Style.HOVER_RULE + "\n" + Style.TEXT + (e.why == null ? "On your sniper list" : e.why)
+                        + "\n" + Style.DIM + "Same mode and map as you")
+                .party(e.name + " (sniper) may be in this game")
+                .send();
+    }
+
+    private void maybeSayNone(long now) {
+        Pregame p = pregame;
+        if (p == null || p.noneSaid || p.rounds == 0 || !sayNone.get()) return;
+        boolean allIn = p.answered.containsAll(p.firstRound);
+        if (!allIn && now - p.firstRoundAt < NONE_WAIT) return;
+        p.noneSaid = true;
+        if (!p.alerted.isEmpty()) return;
+        int checked = 0;
+        for (UUID id : p.firstRound) if (p.answered.contains(id)) checked++;
+        String hover = Style.TEXT + "Checked " + Style.NUMBER + checked + Style.TEXT + " in Bed Wars"
+                + (checked < p.firstRound.size() ? ", " + Style.NUMBER + (p.firstRound.size() - checked) + Style.TEXT + " still waiting" : "")
+                + "\n" + Style.NUMBER + finder.size() + Style.TEXT + " on your list";
+        ctx.game().say(Style.GOOD + "No snipers found", hover);
+    }
+
+    // ------------------------------------------------------------------ status checks
+
+    private void tick() {
+        if (!on.get()) return;
+        long now = System.currentTimeMillis();
+        pregameRound(now);
+        maybeSayNone(now);
+        sync(now);
+        boolean onHypixel = ctx.hypixel().location() != null;   // checks only run while you play
+        if (onHypixel && !shmeadoBusy && now - shmeadoAt >= SHMEADO_GAP && now >= shmeadoPausedUntil && shmeado.usable()) {
+            Finder.Entry e = finder.next(now, urgent);
+            if (e != null) {
+                urgent.remove(e.id);
+                shmeadoBusy = true;
+                shmeadoAt = now;
+                ask(e, shmeado, "/player/online/" + plain(e.id) + "/", pregame);
+            }
+        }
+        if (now - prunedAt > 60 * 60_000L) {
+            prunedAt = now;
+            if (finder.prune(now) > 0) dirty = true;
+        }
+        if (dirty && now - savedAt > 30_000) save();
+    }
+
+    private void ask(Finder.Entry e, Source src, String path, Pregame p) {
+        src.get(path).whenComplete((r, err) -> ctx.scheduler().runOnClientThread(() -> answer(e, src, r, p)));
+    }
+
+    private void answer(Finder.Entry e, Source src, Reply r, Pregame p) {
+        long now = System.currentTimeMillis();
+        if (src == shmeado) shmeadoBusy = false;
+        if (finder.get(e.id) != e) return;   // removed meanwhile
+        Object session = r != null && r.ok() ? Json.obj(Json.parse(r.body()), "session") : null;
+        if (session == null) {
+            if (src == shmeado && r != null && r.status() == 429) shmeadoPausedUntil = now + SHMEADO_PAUSE;
+            finder.failed(e, now, RETRY);
+            return;
+        }
+        boolean online = Boolean.TRUE.equals(Json.at(session, "online"));
+        finder.status(e, online, Json.str(session, "gameType"), Json.str(session, "mode"), Json.str(session, "map"), now);
+        dirty = true;
+        checkPregame(e, p);
+    }
+
+    private static String plain(UUID id) { return id.toString().replace("-", ""); }
+
+    // ------------------------------------------------------------------ saving
+
+    private void load() {
+        try {
+            if (!Files.exists(file)) return;
+            Object saved = Json.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+            if (saved instanceof List) {   // before 0.46: just the list
+                finder.load(saved);
+                return;
+            }
+            finder.load(Json.at(saved, "players"));
+            syncedTo = Json.num(saved, "urchinTo", 0).longValue();
+        } catch (IOException | RuntimeException e) {
+            ctx.log().warn("couldn't read the sniper list: " + e.getMessage());
+        }
+    }
+
+    private void save() {
+        savedAt = System.currentTimeMillis();
+        if (!dirty) return;
+        dirty = false;
+        try {
+            Files.createDirectories(file.getParent());
+            Path tmp = file.resolveSibling("snipers.json.tmp");
+            java.util.Map<String, Object> all = new java.util.LinkedHashMap<>();
+            all.put("urchinTo", syncedTo);
+            all.put("players", finder.save());
+            Files.write(tmp, Json.write(all).getBytes(StandardCharsets.UTF_8));
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException | RuntimeException e) {
+            ctx.log().warn("couldn't save the sniper list: " + e.getMessage());
+        }
+    }
+}

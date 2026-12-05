@@ -1,6 +1,6 @@
 pluginManagement { repositories { gradlePluginPortal(); mavenCentral() } }
 rootProject.name = 'prism'
-include 'api', 'core', 'example-plugin', 'builtin-stats', 'builtin-nicks', 'builtin-tags', 'builtin-lobby', 'builtin-anticheat', 'builtin-helpers', 'builtin-visuals'
+include 'api', 'core', 'example-plugin', 'builtin-stats', 'builtin-nicks', 'builtin-tags', 'builtin-lobby', 'builtin-anticheat', 'builtin-helpers', 'builtin-visuals', 'builtin-snipers'
 // Built-in categories: plugins on the public API, shipped inside prism-core.jar as builtin/<name>.jar
 project(':builtin-stats').projectDir = file('builtins/stats')
 project(':builtin-nicks').projectDir = file('builtins/nicks')
@@ -9,3 +9,4 @@ project(':builtin-lobby').projectDir = file('builtins/lobby')
 project(':builtin-anticheat').projectDir = file('builtins/anticheat')
 project(':builtin-helpers').projectDir = file('builtins/helpers')
 project(':builtin-visuals').projectDir = file('builtins/visuals')
+project(':builtin-snipers').projectDir = file('builtins/snipers')
