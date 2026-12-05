@@ -56,6 +56,9 @@ final class Blocks {
 
         /** Several changed at once and can't be told apart. */
         void several(List<String> old, List<String> now);
+
+        /** Auto block blocked this nick (Hypixel said "Blocked X."). */
+        default void autoBlocked(String nick) {}
     }
 
     /** One blocked player. */
@@ -162,6 +165,17 @@ final class Blocks {
         }
     }
 
+    /** You left the game: auto blocks not sent yet aren't needed (removes still go). */
+    void dropPendingAdds() {
+        commands.removeIf(c -> {
+            if (!c.startsWith("/block add ")) return false;
+            String key = c.substring("/block add ".length()).toLowerCase(Locale.ROOT);
+            autoAdding.remove(key);
+            ours.remove(key);
+            return true;
+        });
+    }
+
     /** One command of ours at a time, GAP apart. */
     private void command(String cmd, String name) {
         if (commands.contains(cmd)) return;
@@ -228,6 +242,10 @@ final class Blocks {
 
     private void ask() {
         if (ctx.game().player() == null || reading != null) return;
+        if (sending || !commands.isEmpty()) {   // a block or unblock still to go would change the list mid-read
+            ctx.scheduler().later(GAP, this::ask);
+            return;
+        }
         askedAt = System.currentTimeMillis();
         hideUntil = askedAt + HIDE;
         ctx.game().sendChat("/block list");
@@ -243,7 +261,9 @@ final class Blocks {
             Matcher m;
             if ((m = ADDED.matcher(l)).matches()) {
                 boolean mine = ours(m.group(1));
-                added(m.group(1), now, autoAdding.remove(m.group(1).toLowerCase(Locale.ROOT)));
+                boolean auto = autoAdding.remove(m.group(1).toLowerCase(Locale.ROOT));
+                added(m.group(1), now, auto);
+                if (auto) listener.autoBlocked(m.group(1));
                 if (mine && lines.length == 1) return true;
                 allOurs = false;
             } else if ((m = REMOVED.matcher(l)).matches()) {
