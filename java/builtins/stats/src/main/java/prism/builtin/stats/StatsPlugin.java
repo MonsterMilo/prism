@@ -32,7 +32,7 @@ import prism.api.tab.TabColumn;
  */
 public final class StatsPlugin implements Plugin {
     private static final long RETRY_MS = 2 * 60_000, FRESH_MS = 30 * 60_000;
-    private static final int AT_ONCE = 3, COLUMNS = 6, TAG_STATS = 3, KEEP = 1000;
+    private static final int AT_ONCE = 3, COLUMNS = 10, TAG_STATS = 3, KEEP = 1000;
     private static final String WAIT = "§8…", NONE = "§8-";
     static final String[] MODES = {"This mode", "Overall"};
 
