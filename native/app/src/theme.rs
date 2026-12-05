@@ -407,7 +407,9 @@ pub fn apply(ctx: &egui::Context, t: &Theme) {
     let r = Rounding::same(8.0);
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = Color32::TRANSPARENT;
-    w.noninteractive.weak_bg_fill = Color32::TRANSPARENT;
+    // also what a disabled part of the window fades towards: egui hides it all when this is
+    // transparent, so greyed-out settings fade towards the card instead
+    w.noninteractive.weak_bg_fill = t.card.to_opaque();
     w.noninteractive.bg_stroke = stroke(1.0, t.track.gamma_multiply(0.7));
     w.noninteractive.fg_stroke = stroke(1.0, t.text);
     w.noninteractive.rounding = r;

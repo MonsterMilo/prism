@@ -918,6 +918,8 @@ seek "nicks/sources.source-$MINE.remove"
 click_on "nicks/sources.source-$MINE.remove"
 for _ in $(seq 1 30); do grep -q '"removes"' "$C/nicks.schema.json" || break; sleep 0.1; done
 grep -q '"removes"' "$C/nicks.schema.json" && fail "Remove didn't take out your source"
+# values are saved a moment after the change (the schema right away)
+for _ in $(seq 1 30); do grep -q "/mine/" "$C/nicks.json" || break; sleep 0.1; done
 grep -q "/mine/" "$C/nicks.json" && fail "the URL is still saved after Remove"
 flag key 1
 screen_is null

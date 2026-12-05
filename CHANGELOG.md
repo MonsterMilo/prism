@@ -5,6 +5,7 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- App: settings that need a switch that's off show greyed out again, instead of leaving an empty gap
 - Snipers: now a section of the Pregame page (Sniper finder, Say when none); your list carries over, but turn it on again there
 - Snipers: /sniper clear asks you to confirm, and keeps the snipers from Urchin's list
 
