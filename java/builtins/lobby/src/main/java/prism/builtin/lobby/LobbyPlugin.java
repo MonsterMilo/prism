@@ -322,6 +322,7 @@ public final class LobbyPlugin implements Plugin {
             if (at > 0 && !f.substring(0, at).contains("\u00A7k")) plainJoins.add(m.group(1).toLowerCase(Locale.ROOT));
             joinBurst.add(m.group(1));
             if (m.group(1).equalsIgnoreCase(myName())) openQueueEarly();
+            else snipers.joined();
             cancel(joinTimer);
             joinTimer = ctx.scheduler().later(window(), this::flushJoins);
             return;
