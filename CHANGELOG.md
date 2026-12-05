@@ -5,6 +5,7 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Cheat checks: a row of blocks spammed in front of someone no longer flags Auto Block-In
 - Bug reports: the client report no longer counts hooks a client doesn't need as missing
 
 ## 0.43.0
