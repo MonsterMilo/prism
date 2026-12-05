@@ -14,6 +14,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Nicks: looks nicks up in Bedlify and TrickAPI too, each with your own key; the newest record wins
 - Nicks and Blacklist Tags: add your own sources by pasting a URL under the built-in ones
 - Menu: long source lists fold away under Show
+- Cheat checks: falling through a cobweb no longer flags Stasis or Timer
 - Bug reports: `/prism clientreport` saves how your client changed the game code Prism hooks, and Report a bug sends it
 
 ## 0.42.1
