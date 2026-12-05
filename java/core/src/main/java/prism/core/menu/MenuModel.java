@@ -54,6 +54,12 @@ public interface MenuModel {
         /** Sets a value from text (choices by name). Throws IllegalArgumentException if it doesn't fit. */
         void setText(String key, String text);
 
+        /** Adds a pasted URL to a list of the player's own sources. Throws IllegalArgumentException with what's wrong. */
+        default void addSource(String key, String url) { throw new IllegalArgumentException("can't add sources here"); }
+
+        /** Takes a source the player added out again; null for rows that aren't one. */
+        default Runnable remover(String key) { return null; }
+
         /** Puts every setting back to its default (keys stay). */
         default void reset() {}
 

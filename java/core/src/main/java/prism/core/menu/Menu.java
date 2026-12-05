@@ -1257,7 +1257,17 @@ public final class Menu implements View {
         String id = page.id() + "/" + s.key();
         if (s.type() == SettingType.SOURCE) {   // the same row as on Sources and keys, its own ids
             MenuModel.SourceRow r = sourceRowFor(s);
-            if (r != null) sourceRow(sourcesPage(), id, r, x, y, w, clipTop, clipH, true, 2);
+            if (r == null) return;
+            Runnable remove = page.remover(s.key());
+            if (remove == null) {
+                sourceRow(sourcesPage(), id, r, x, y, w, clipTop, clipH, true, 2);
+                return;
+            }
+            // one the player added: a Remove button beside it
+            float bw = Text.width("Remove", BODY, true) + 14;
+            sourceRow(sourcesPage(), id, r, x, y, w - bw - 6, clipTop, clipH, true, 2);
+            boolean shown = y + rowHeight(s, w, compact) > clipTop && y < clipTop + clipH;
+            smallButton(id + ".remove", "Remove", x + w - 8, y + 7 + (Text.height(BODY) - 13) / 2, visible && shown, remove);
             return;
         }
         // greyed out and not clickable while a switch it needs is off
@@ -1300,6 +1310,7 @@ public final class Menu implements View {
             case SLIDER: drawSlider(id, s, right, cy, clickable); break;
             case CHOICE: drawChoice(page, id, s, right, cy, clickable, x + 8 + labelW + 6); break;
             case TEXT: drawTextField(id, s, right, cy, clickable); break;
+            case SOURCES: drawUrlField(page, id, s, right, cy, controlWidth(s, w), clickable); break;
             case KEY: drawKey(id, s, right, cy, clickable); break;
             case COLOR: drawColor(id, s, right, cy, clickable); break;
             case PICKS: drawPicks(page, id, s, x + 8, y + head, w - 16, clickable); break;
@@ -1817,6 +1828,47 @@ public final class Menu implements View {
     }
 
     private Setting<?> focusedSetting;
+    /** The URL box of a list of the player's own sources is focused: Enter adds what's typed. */
+    private boolean focusedAdd;
+    /** Why the last URL wasn't added, shown in its box for a few seconds. */
+    private String addError, addErrorId;
+    private long addErrorAt;
+
+    /** A list of the player's own sources: a box to paste a URL into; Enter adds it (its row then shows below). */
+    private void drawUrlField(MenuModel.Page page, String id, Setting<?> s, float right, float cy, float fw, boolean clickable) {
+        float fh = 13, fx = right - fw;
+        boolean editing = id.equals(focused);
+        Paint.round(fx, cy - fh / 2, fw, fh, R_CTRL, T.ctrl);
+        int edge = editing ? T.accent : T.ctrlBorder != 0 ? T.ctrlBorder : T.track;
+        Paint.ring(fx, cy - fh / 2, fw, fh, R_CTRL, editing ? 0.75f : Math.max(Paint.pixel, 0.5f), edge);
+        boolean error = id.equals(addErrorId) && System.currentTimeMillis() - addErrorAt < 5000;
+        String shown;
+        int color = T.text;
+        if (editing && typed.length() > 0) {
+            shown = Text.tail(typed.toString(), fw - 10, BODY, false);
+        } else if (error) {
+            shown = Text.fit(addError, fw - 10, BODY, false);
+            color = T.bad;
+        } else {
+            shown = Text.fit(editing ? "Paste a URL (Ctrl+V), then Enter" : "+ Add source: click and paste a URL", fw - 10, BODY, false);
+            color = T.faint;
+        }
+        float tw = Text.draw(shown, fx + 5, cy - Text.height(BODY) / 2, BODY, color, false);
+        if (editing && typed.length() > 0 && (System.nanoTime() / 500_000_000L) % 2 == 0) {
+            Paint.rect(fx + 5 + tw + 0.5f, cy - 4, Math.max(Paint.pixel, 0.6f), 8, T.text);
+        }
+        if (clickable) hit(id, fx, cy - fh / 2, fw, fh, () -> {
+            if (!id.equals(focused)) {
+                commitText();
+                focused = id;
+                focusedSetting = s;
+                focusedAdd = true;
+                focusedPage = page;
+                typed.setLength(0);
+                addErrorId = null;
+            }
+        });
+    }
 
     @SuppressWarnings("unchecked")
     private void commitText() {
@@ -1829,6 +1881,25 @@ public final class Menu implements View {
             focusedPage = null;
             typed.setLength(0);
             if (!key.isEmpty() && p != null) p.setKey(id, key);
+            return;
+        }
+        if (focusedAdd) {   // a URL for a list of the player's own sources
+            String id = focused, url = typed.toString().trim();
+            Setting<?> list = focusedSetting;
+            MenuModel.Page p = focusedPage;
+            focused = null;
+            focusedSetting = null;
+            focusedPage = null;
+            focusedAdd = false;
+            typed.setLength(0);
+            if (url.isEmpty() || list == null || p == null) return;
+            try {
+                p.addSource(list.key(), url);
+            } catch (RuntimeException e) {
+                addError = e.getMessage() == null ? "Couldn't add it" : Character.toUpperCase(e.getMessage().charAt(0)) + e.getMessage().substring(1);
+                addErrorId = id;
+                addErrorAt = System.currentTimeMillis();
+            }
             return;
         }
         Setting<String> s = (Setting<String>) focusedSetting;
@@ -2007,6 +2078,7 @@ public final class Menu implements View {
                 focusedSetting = null;
                 focusedSource = null;
                 focusedPage = null;
+                focusedAdd = false;
                 typed.setLength(0);
             } else if (key == 28 || key == 156 || key == 15) {
                 commitText();

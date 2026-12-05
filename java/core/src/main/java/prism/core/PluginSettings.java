@@ -41,6 +41,24 @@ final class PluginSettings implements Settings {
     private final Map<String, Object> stored = new LinkedHashMap<>();
     private final Map<String, SectionImpl> sections = new LinkedHashMap<>();
     private final Map<String, SettingImpl<?>> settings = new LinkedHashMap<>();
+
+    /** Where the player's own sources ({@link Section#customSources}) get their {@code Source}s. */
+    interface CustomHost {
+        prism.api.source.Source custom(String url, String what);
+
+        void forget(String url);
+    }
+
+    private volatile CustomHost customHost;
+
+    /** Set once, before the plugin starts. */
+    void customHost(CustomHost h) { customHost = h; }
+
+    /** Source rows have no value. */
+    private static final Codec<Void> NO_VALUE = new Codec<Void>() {
+        Void decode(Object o) { return null; }
+        Void normalize(Void v) { return null; }
+    };
     private volatile boolean dirty, schemaDirty, closed;
     /** Keys changed here and not written yet: an outside edit of the file doesn't undo them. */
     private final Set<String> unsaved = new HashSet<>();
@@ -117,6 +135,32 @@ final class PluginSettings implements Settings {
             list = new ArrayList<>(settings.values());
         }
         for (SettingImpl<?> s : list) s.reset();
+    }
+
+    /** Adds a URL to a list of the player's own sources. Throws IllegalArgumentException with what's wrong. */
+    @SuppressWarnings("unchecked")
+    void addCustom(String key, String url) {
+        SettingImpl<?> st = impl(key);
+        if (st == null || st.type != SettingType.SOURCES) throw new IllegalArgumentException("no such list");
+        List<String> v = new ArrayList<>((List<String>) st.get());
+        String u = url == null ? "" : url.trim();
+        if (v.contains(u)) throw new IllegalArgumentException("already added");
+        v.add(u);
+        ((SettingImpl<List<String>>) st).set(v);
+    }
+
+    /** For a source row the player added: takes its URL out of its list. Null for any other row. */
+    @SuppressWarnings("unchecked")
+    Runnable remover(String key) {
+        SettingImpl<?> row = impl(key);
+        if (row == null || row.removes == null) return null;
+        String url = row.url, list = row.removes;
+        return () -> {
+            SettingImpl<?> st = impl(list);
+            if (st == null) return;
+            List<String> v = new ArrayList<>((List<String>) st.get());
+            if (v.remove(url)) ((SettingImpl<List<String>>) st).set(v);
+        };
     }
 
     SettingImpl<?> impl(String key) {
@@ -421,10 +465,41 @@ final class PluginSettings implements Settings {
         @Override
         public Setting<Void> source(prism.api.source.Source source) {
             if (source == null) throw new IllegalArgumentException("source is null");
-            return add("source-" + source.id(), source.label(), SettingType.SOURCE, null, new Codec<Void>() {
-                Void decode(Object o) { return null; }
-                Void normalize(Void v) { return null; }
-            }, s -> s.source = source.id());
+            return add("source-" + source.id(), source.label(), SettingType.SOURCE, null, NO_VALUE, s -> s.source = source.id());
+        }
+
+        @Override
+        public Setting<List<String>> customSources(String key, String label, String what, String... placeholders) {
+            List<String> marks = Collections.unmodifiableList(new ArrayList<>(Arrays.asList(placeholders)));
+            SettingImpl<List<String>> list = add(key, label, SettingType.SOURCES, Collections.<String>emptyList(), new Codec<List<String>>() {
+                List<String> decode(Object o) {
+                    List<String> out = new ArrayList<>();
+                    for (Object x : (List<?>) o) out.add((String) x);
+                    return out;
+                }
+                List<String> normalize(List<String> v) {
+                    if (v == null) throw new IllegalArgumentException("value is null");
+                    List<String> out = new ArrayList<>();
+                    for (String x : v) {
+                        String url = x == null ? "" : x.trim();
+                        SourceService.CustomUrl.of(url);   // throws with what's wrong
+                        boolean asks = marks.isEmpty();
+                        for (String m : marks) asks |= url.contains(m);
+                        if (!asks) throw new IllegalArgumentException("the URL needs " + String.join(" or ", marks) + " in it");
+                        if (!out.contains(url)) out.add(url);
+                    }
+                    if (out.size() > MAX_CUSTOM) throw new IllegalArgumentException("at most " + MAX_CUSTOM + " of your own sources");
+                    return Collections.unmodifiableList(out);
+                }
+                Object encode(List<String> v) { return new ArrayList<Object>(v); }
+            }, s -> {
+                s.options = marks;
+                s.what = what == null ? "" : what;
+                s.section = this;
+                s.max = MAX_CUSTOM;
+            });
+            syncCustom(list);
+            return list;
         }
 
         @Override
@@ -473,6 +548,58 @@ final class PluginSettings implements Settings {
         }
     }
 
+    private static final int MAX_CUSTOM = 10;
+
+    /**
+     * The source rows under a list of the player's own sources: one per URL, right after the list,
+     * in its order. Rows for URLs taken out go (and their sources, once no plugin uses them).
+     */
+    @SuppressWarnings("unchecked")
+    private void syncCustom(SettingImpl<?> listRow) {
+        CustomHost host = customHost;
+        SectionImpl sec = listRow.section;
+        if (host == null || sec == null) return;
+        List<String> urls;
+        List<String> gone = new ArrayList<>();
+        synchronized (this) {
+            urls = (List<String>) listRow.value;
+            for (SettingImpl<?> r : new ArrayList<>(listRow.rows)) {
+                if (urls.contains(r.url)) continue;
+                listRow.rows.remove(r);
+                sec.items.remove(r);
+                settings.remove(r.key);
+                gone.add(r.url);
+            }
+            for (String url : urls) {
+                boolean have = false;
+                for (SettingImpl<?> r : listRow.rows) have |= r.url.equals(url);
+                if (have) continue;
+                prism.api.source.Source src;
+                try {
+                    src = host.custom(url, listRow.what);
+                } catch (RuntimeException e) {
+                    log.warn("your source " + url + ": " + e.getMessage());
+                    continue;
+                }
+                SettingImpl<Void> r = new SettingImpl<>(sec.key + ".source-" + src.id(), src.label(), SettingType.SOURCE, null, NO_VALUE);
+                r.source = src.id();
+                r.url = url;
+                r.removes = listRow.key;
+                if (settings.containsKey(r.key)) continue;
+                settings.put(r.key, r);
+                listRow.rows.add(r);
+            }
+            // in the list's order, right after it
+            List<SettingImpl<?>> ordered = new ArrayList<>();
+            for (String url : urls) for (SettingImpl<?> r : listRow.rows) if (r.url.equals(url)) ordered.add(r);
+            sec.items.removeAll(listRow.rows);
+            int at = sec.items.indexOf(listRow);
+            if (at >= 0) sec.items.addAll(at + 1, ordered);
+            schemaDirty = true;
+        }
+        for (String url : gone) host.forget(url);
+    }
+
     // ------------------------------------------------------------------ setting
 
     /** How a value type is stored and checked. */
@@ -502,6 +629,12 @@ final class PluginSettings implements Settings {
         volatile List<String> options = Collections.emptyList(), labels = Collections.emptyList();
         /** A source row: the source's id. */
         volatile String source;
+        /** A list of the player's own sources: what they're for, its section and its source rows. */
+        volatile String what = "";
+        volatile SectionImpl section;
+        final List<SettingImpl<?>> rows = new CopyOnWriteArrayList<>();
+        /** A source row the player added: its URL, and the key of the list it's in (its Remove button takes it out). */
+        volatile String url, removes;
         volatile List<ColumnOption> columns = Collections.emptyList();
         volatile Runnable action;
         /** What it {@link #needs}: a toggle of this plugin, or a source (null if nothing). */
@@ -578,6 +711,7 @@ final class PluginSettings implements Settings {
                 unsaved.add(key);
                 dirty = true;
             }
+            if (type == SettingType.SOURCES) syncCustom(this);
             fire(v);
         }
 
@@ -604,6 +738,12 @@ final class PluginSettings implements Settings {
                         throw new IllegalArgumentException("'" + text + "' isn't a number");
                     }
                     break;
+                case SOURCES: {
+                    List<Object> urls = new ArrayList<>();
+                    for (String part : text.trim().split("\\s+")) if (!part.isEmpty()) urls.add(part);
+                    json = urls;
+                    break;
+                }
                 case PICKS: case COLUMNS: {
                     List<Object> picked = new ArrayList<>();
                     for (String part : text.split(",")) {
@@ -646,6 +786,7 @@ final class PluginSettings implements Settings {
                 old = value;
                 value = v;
             }
+            if (type == SettingType.SOURCES && section != null) syncCustom(this);
             if (notify && !v.equals(old)) fire(v);
         }
 
@@ -665,7 +806,7 @@ final class PluginSettings implements Settings {
                 int i = options.indexOf(codec.encode(value).toString());
                 return i >= 0 ? labels.get(i) : String.valueOf(value);
             }
-            if (type == SettingType.PICKS || type == SettingType.COLUMNS) {
+            if (type == SettingType.PICKS || type == SettingType.COLUMNS || type == SettingType.SOURCES) {
                 List<?> v = (List<?>) value;
                 return v.isEmpty() ? "none" : String.join(", ", (List<String>) v);
             }
@@ -714,6 +855,14 @@ final class PluginSettings implements Settings {
             m.put("description", description);
             if (!type.valueless()) m.put("default", codec.encode(def));
             if (type == SettingType.SOURCE) m.put("source", source);
+            if (removes != null) {
+                m.put("removes", removes);
+                m.put("url", url);
+            }
+            if (type == SettingType.SOURCES) {
+                m.put("placeholders", new ArrayList<Object>(options));
+                m.put("max", (long) max);
+            }
             if (parent != null) m.put("needs", parent.key);
             if (needSource != null) m.put("needsSource", needSource.id());
             if (type == SettingType.SLIDER) {

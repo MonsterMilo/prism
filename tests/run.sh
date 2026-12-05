@@ -141,6 +141,17 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/add" and key == "denkey":
             with open(sys.argv[2] + "/api-posts", "a") as f: f.write(self.path + "\n")
             code, body = 200, '{"success":true}'
+        elif u.path == "/nick" and self.headers.get("X-API-Key") == "bedkey":   # Bedlify
+            n = q.get("nick", [""])[0]
+            rows = {"BedNick": [{"name": "Older", "nick": "BedNick", "timestamp": 1600000000}, {"name": "BedGuy", "nick": "BedNick", "timestamp": 1700000000}],
+                    "BothNick": [{"name": "OldGuy", "nick": "BothNick", "timestamp": 1700000000}]}.get(n, [])
+            code, body = 200, json.dumps({"results": rows})
+        elif u.path == "/api/findnick" and self.headers.get("API-Key") == "trickkey":   # TrickAPI
+            real = {"BothNick": "NewGuy", "TrickNick": "TrickReal"}.get(q.get("search", [""])[0])
+            code, body = (200, json.dumps({"success": True, "data": [{"timestamp": 1750000000.5, "nick": q["search"][0], "realIGN": real}]})) if real \
+                else (404, '{"success":false}')
+        elif u.path == "/mine/CustomNick": code, body = 200, '{"data":{"player":"CustomGuy","lastSeen":1}}'   # a source the player added
+        elif u.path.startswith("/mine/"): code, body = 404, "{}"
         elif u.path == "/nick" and key != "denkey": code, body = 401, '{"error":"Invalid API key"}'
         elif u.path == "/nick" and q.get("nick", [""])[0] == "DbNick":
             code, body = 200, '{"success":true,"count":1,"nicks":[{"id":1,"nick":"DbNick","username":"DbGuy","updated":1735689600000}]}'
@@ -171,7 +182,7 @@ PY
 API=$!
 trap 's=$?; kill $SITE $API 2>/dev/null || true; (exit $s); cleanup' EXIT
 
-mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,api.bordic.xyz=127.0.0.1:$APIPORT,api.urchin.gg=127.0.0.1:$APIPORT,trickapi.duckdns.org=127.0.0.1:$APIPORT,xadia.club=127.0.0.1:$APIPORT,zed.fusion.ac=127.0.0.1:$APIPORT,crash.rip=127.0.0.1:$APIPORT,api.winstreak.ws=127.0.0.1:$APIPORT,foo.aurevelle.men=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Dprism.nicks.blockList=1500 -Dprism.nicks.blockAfter=1000 -Dprism.nicks.blockGap=500 -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,api.bordic.xyz=127.0.0.1:$APIPORT,api.urchin.gg=127.0.0.1:$APIPORT,trickapi.duckdns.org=127.0.0.1:$APIPORT,xadia.club=127.0.0.1:$APIPORT,zed.fusion.ac=127.0.0.1:$APIPORT,crash.rip=127.0.0.1:$APIPORT,api.bedlify.xyz=127.0.0.1:$APIPORT,api.winstreak.ws=127.0.0.1:$APIPORT,foo.aurevelle.men=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Dprism.nicks.blockList=1500 -Dprism.nicks.blockAfter=1000 -Dprism.nicks.blockGap=500 -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -269,6 +280,15 @@ grep -q "buy spam" "$O" && fail "cancelled chat was shown"
 grep -q "GAME CHAT 0 §breplaced" "$O" || fail "replaced chat not shown"
 grep -q "chat recv ACTION_BAR action" "$L" || fail "no action bar event"
 echo "ok  chat events (receive/send, cancel, replace), commands, aliases, usage, errors, sendChat"
+# the client report bug reports carry (what the client changed in the hooked methods): only when asked
+[ -e "$W/home/logs/client.log" ] && fail "client report written without /prism clientreport"
+say "/prism clientreport"
+wait_for "$W/out.txt" "Client report saved"
+grep -q "^hooks 33 of [0-9]* placed" "$W/home/logs/client.log" || fail "client report: hooks line wrong: $(head -5 "$W/home/logs/client.log")"
+grep -q "^class net/minecraft/client/Minecraft: [0-9]* bytes" "$W/home/logs/client.log" || fail "client report: no Minecraft class"
+grep -q "^  hook .*: ok$" "$W/home/logs/client.log" || fail "client report: no hooks listed"
+echo "ok  client report only on /prism clientreport"
+
 say "/gamedata"
 wait_for "$L" "data off-thread"
 grep -q "data off-thread refused" "$L" || fail "game data was read off the client thread"
@@ -842,6 +862,48 @@ grep -q "/add?.*DbNick" "$W/api-posts" && fail "a name Denicker gave was sent ba
 flag labels 1
 for _ in $(seq 1 30); do grep -q "GAME LABEL §c(RealGuy)" "$O" && break; sleep 0.2; done
 grep -q "GAME LABEL §c(RealGuy)" "$O" || fail "no label above a nick's name"
+# Bedlify, TrickAPI and a source you added: the newest record any of them has names the nick
+printf '{"keys": {"hypixel": "plain:%s", "denicker": "plain:%s", "aurora": "plain:%s", "bedlify": "plain:%s", "tricklist": "plain:%s"}}\n' "$(printf hypkey | base64)" "$(printf denkey | base64)" "$(printf aurkey | base64)" "$(printf bedkey | base64)" "$(printf trickkey | base64)" > "$C/prism.sources.json"
+say "/prism set nicks alerts.named-card false"   # no cards to hold up the ones later tests wait for
+sleep 1
+flag tabadd "00000000-0000-1000-8000-0000000000b1 BothNick -"
+wait_for "$O" "${TAG}§.BothNick §7is §fNewGuy §8(TrickAPI)"
+# TrickAPI takes one request per 10 s: one nick waits its turn, another is asked again after it
+flag tabadd "$(printf '%s\n' "00000000-0000-1000-8000-0000000000b2 TrickNick -" "00000000-0000-1000-8000-0000000000b3 BedNick -")"
+for _ in $(seq 1 200); do grep -q "BedNick §7is §fBedGuy" "$O" && break; sleep 0.1; done
+grep -q "${TAG}§.BedNick §7is §fBedGuy §8(Bedlify)" "$O" || fail "Bedlify didn't name BedNick"
+for _ in $(seq 1 350); do grep -q "TrickNick §7is §fTrickReal" "$O" && break; sleep 0.1; done
+grep -q "${TAG}§.TrickNick §7is §fTrickReal §8(TrickAPI)" "$O" || fail "TrickAPI didn't name TrickNick"
+grep -q "BothNick §7is §fOldGuy" "$O" && fail "an older record named BothNick"
+say "/prism menu"
+screen_is prism.core.menu.PrismScreen
+click_on "page:nicks"
+seek "nicks/sources:fold"
+click_on "nicks/sources:fold"
+seek "nicks/sources.custom"
+click_on "nicks/sources.custom"
+flag chars "https://example.com/nothing"
+flag key 28
+for _ in $(seq 1 30); do grep -q "needs {nick}" "$L" "$C/nicks.json" 2>/dev/null && break; sleep 0.1; done
+grep -q "example.com" "$C/nicks.json" && fail "a URL without {nick} was added"
+click_on "nicks/sources.custom"
+flag chars "http://127.0.0.1:$APIPORT/mine/{nick}"
+flag key 28
+wait_for "$C/nicks.json" "/mine/{nick}"
+wait_for "$C/nicks.schema.json" '"removes": "sources.custom"'
+MINE=$(python3 -c 'import json,sys; print([s["source"] for sec in json.load(open(sys.argv[1]))["sections"] for s in sec["settings"] if s.get("removes")][0])' "$C/nicks.schema.json")
+wait_for "$C/prism.sources.state.json" "\"id\": \"$MINE\""
+flag tabadd "00000000-0000-1000-8000-0000000000b4 CustomNick -"
+wait_for "$O" "${TAG}§.CustomNick §7is §fCustomGuy §8(127.0.0.1)"
+seek "nicks/sources.source-$MINE.remove"
+click_on "nicks/sources.source-$MINE.remove"
+for _ in $(seq 1 30); do grep -q '"removes"' "$C/nicks.schema.json" || break; sleep 0.1; done
+grep -q '"removes"' "$C/nicks.schema.json" && fail "Remove didn't take out your source"
+grep -q "/mine/" "$C/nicks.json" && fail "the URL is still saved after Remove"
+flag key 1
+screen_is null
+say "/prism set nicks alerts.named-card true"
+flag tabremove "$(printf '%s\n' 00000000-0000-1000-8000-0000000000b1 00000000-0000-1000-8000-0000000000b2 00000000-0000-1000-8000-0000000000b3 00000000-0000-1000-8000-0000000000b4)"
 # block list: kept from Blocked/Unblocked lines and a hidden /block list (all pages); a blocked nick's new name names them
 sent() { grep -c "SERVER GOT C01PacketChatMessage $1\$" "$O" || true; }
 wait_sent() { local n; n=$(sent "$1"); flag location "$2"; for _ in $(seq 1 100); do [ "$(sent "$1")" -gt "$n" ] && return 0; sleep 0.1; done; fail "no hidden '$1'"; }

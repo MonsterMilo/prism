@@ -44,6 +44,25 @@ public final class Hooks {
     public void add(Hook h) { hooks.add(h); }
 
     private final java.util.Set<String> placedIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private ClientReport report = new ClientReport();
+
+    /** Writes logs/client.log (see {@link ClientReport}), only when the player asks; returns the reply. */
+    public String writeReport(java.nio.file.Path logs, String prismVersion) {
+        ClientReport r = report;
+        if (r == null) return "No client report: Prism isn't hooked in";
+        try {
+            r.write(logs, prismVersion, mappings, gameLoader);
+            log.info("client report written");
+            return "Client report saved. Report a bug sends it";
+        } catch (Throwable t) {
+            log.warn("client report: " + t);
+            return "Couldn't save the client report";
+        }
+    }
+
+    private void outcome(String cls, Hook h, String result) {
+        if (report != null) report.hook(cls, h, result);
+    }
 
     /** Whether the hook with this id was placed by {@link #install}. */
     public boolean placed(String id) { return placedIds.contains(id); }
@@ -63,6 +82,7 @@ public final class Hooks {
                 for (Hook h : list) {
                     if (h.optional) log.info("hook " + h.id + ": skipped (" + e.getKey() + " not on this client)");
                     else log.warn("hook " + h.id + ": class " + e.getKey() + " not found");
+                    outcome(e.getKey(), h, "class not on this client");
                 }
                 continue;
             }
@@ -98,10 +118,16 @@ public final class Hooks {
                     Native.retransform(cls, null);   // the last single try may have left a hook in
                 }
             }
-            for (Map.Entry<Hook, String> p : problems.entrySet()) log.warn("hook " + p.getKey().id + ": " + p.getValue());
+            for (Map.Entry<Hook, String> p : problems.entrySet()) {
+                log.warn("hook " + p.getKey().id + ": " + p.getValue());
+                outcome(e.getKey(), p.getKey(), p.getValue());
+            }
             if (list.isEmpty()) continue;
             if (t.code != 0 || t.result == null) {
-                for (Hook h : list) log.warn("hook " + h.id + ": not placed (JVMTI " + t.code + ")");
+                for (Hook h : list) {
+                    log.warn("hook " + h.id + ": not placed (JVMTI " + t.code + ")");
+                    outcome(e.getKey(), h, "not placed (JVMTI " + t.code + ")");
+                }
                 continue;
             }
             if (t.result.bytes != null) patched.add(cls);
@@ -111,8 +137,10 @@ public final class Hooks {
                     placed++;
                     placedIds.add(list.get(i).id);
                     log.info("hook " + list.get(i).id + ": ok");
+                    outcome(e.getKey(), list.get(i), "ok");
                 } else {
                     log.warn("hook " + list.get(i).id + ": " + problem);
+                    outcome(e.getKey(), list.get(i), problem);
                 }
             }
         }
@@ -129,8 +157,10 @@ public final class Hooks {
     private Try place(Class<?> cls, List<Hook> list, boolean useTable, ClassLoader frames) {
         Try t = new Try();
         Throwable[] failure = new Throwable[1];
+        ClientReport r = report;
         t.code = Native.retransform(cls, bytes -> {
             try {
+                if (r != null) r.saw(cls.getName().replace('.', '/'), bytes);
                 t.result = Patcher.patch(bytes, list, mappings, useTable, frames);
                 return t.result.bytes;
             } catch (Throwable x) {
@@ -171,6 +201,7 @@ public final class Hooks {
             }
         }
         patched.clear();
+        report = null;
         // old method versions can still be running: their key must keep a handler
         if (table != null) for (Hook h : hooks) table.replace(h.key(), NOOP);
         for (Hook h : inProperties) System.getProperties().put(h.key(), NOOP);
