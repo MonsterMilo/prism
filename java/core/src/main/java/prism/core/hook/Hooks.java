@@ -119,8 +119,11 @@ public final class Hooks {
                 }
             }
             for (Map.Entry<Hook, String> p : problems.entrySet()) {
-                log.warn("hook " + p.getKey().id + ": " + p.getValue());
-                outcome(e.getKey(), p.getKey(), p.getValue());
+                if (covered(p.getKey(), list)) notNeeded(e.getKey(), p.getKey());
+                else {
+                    log.warn("hook " + p.getKey().id + ": " + p.getValue());
+                    outcome(e.getKey(), p.getKey(), p.getValue());
+                }
             }
             if (list.isEmpty()) continue;
             if (t.code != 0 || t.result == null) {
@@ -131,9 +134,13 @@ public final class Hooks {
                 continue;
             }
             if (t.result.bytes != null) patched.add(cls);
+            List<Hook> in = new ArrayList<>();
+            for (int i = 0; i < list.size(); i++) if (t.result.problems[i] == null) in.add(list.get(i));
             for (int i = 0; i < list.size(); i++) {
                 String problem = t.result.problems[i];
-                if (problem == null) {
+                if (problem != null && covered(list.get(i), in)) {
+                    notNeeded(e.getKey(), list.get(i));
+                } else if (problem == null) {
                     placed++;
                     placedIds.add(list.get(i).id);
                     log.info("hook " + list.get(i).id + ": ok");
@@ -145,6 +152,18 @@ public final class Hooks {
             }
         }
         return placed;
+    }
+
+    /** Whether a hook that stands in for {@code h} (same group) is among {@code placed}. */
+    private static boolean covered(Hook h, List<Hook> placed) {
+        if (h.group == null) return false;
+        for (Hook o : placed) if (o != h && h.group.equals(o.group)) return true;
+        return false;
+    }
+
+    private void notNeeded(String cls, Hook h) {
+        log.info("hook " + h.id + ": not needed (" + h.group + " went in)");
+        outcome(cls, h, "not needed (" + h.group + " went in)");
     }
 
     /** One retransform of a class with these hooks: the JVMTI code and what the patcher did. */

@@ -26,6 +26,8 @@ public final class Hook {
     final Predicate<Object[]> handler;
     /** Only exists on some clients (e.g. Forge's classes): no warning when missing. */
     boolean optional;
+    /** Hooks that stand in for each other (the same call under two owners): one going in is enough. */
+    String group;
     /** Indexes into the args array whose (object) values are stored back into their locals after the call. */
     int[] writeBack = new int[0];
 
@@ -64,6 +66,11 @@ public final class Hook {
 
     Hook optional() {
         optional = true;
+        return this;
+    }
+
+    Hook group(String g) {
+        group = g;
         return this;
     }
 

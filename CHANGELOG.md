@@ -4,6 +4,9 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- Bug reports: the client report no longer counts hooks a client doesn't need as missing
+
 ## 0.43.0
 - Nicks: looks nicks up in Bedlify and TrickAPI too, each with your own key; the newest record wins
 - Nicks and Blacklist Tags: add your own sources by pasting a URL under the built-in ones
