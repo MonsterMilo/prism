@@ -26,6 +26,8 @@ final class NickLists {
         final long at;
         /** False when the list couldn't say (off, no key, an error, out of time): the nick is asked again later. */
         final boolean answered;
+        /** Not asked only because its turn was taken (TrickAPI): asking again in a few seconds helps. */
+        boolean soon;
 
         Found(String real, String source, long at, boolean answered) {
             this.real = real;
@@ -95,7 +97,7 @@ final class NickLists {
             asks.add(new Ask(() -> denicker.get("/nick?sources=GAME&nick=" + n).thenApply(r -> denicker(r, nick)), WAIT));
         if (bedlifyOn.getAsBoolean() && bedlify.usable()) {
             if (now >= bedlifyRest) asks.add(new Ask(() -> bedlify.get("/nick?nick=" + n + "&limit=50").thenApply(r -> bedlify(r, nick)), WAIT));
-            else asks.add(notNow("Bedlify"));
+            else asks.add(notNow("Bedlify", false));
         }
         if (trickOn.getAsBoolean() && trick.usable()) {
             long wait = Math.max(0, trickNext - now);
@@ -103,7 +105,7 @@ final class NickLists {
                 trickNext = Math.max(now, trickNext) + TRICK_GAP;
                 asks.add(new Ask(() -> later(wait, () -> trick.get("/api/findnick?search=" + n)).thenApply(r -> trick(r, nick)), wait + WAIT));
             } else {
-                asks.add(notNow("TrickAPI"));
+                asks.add(notNow("TrickAPI", now >= trickRest));
             }
         }
         for (Custom c : customs.get()) {
@@ -114,9 +116,11 @@ final class NickLists {
         return asks;
     }
 
-    /** A list that can't be asked right now (resting, or its turn is taken): the nick is asked again later. */
-    private static Ask notNow(String source) {
-        return new Ask(() -> CompletableFuture.completedFuture(Found.none(source, false)), WAIT);
+    /** A list that can't be asked right now: resting after "too many requests", or (soon) its turn is taken. */
+    private static Ask notNow(String source, boolean soon) {
+        Found f = Found.none(source, false);
+        f.soon = soon;
+        return new Ask(() -> CompletableFuture.completedFuture(f), WAIT);
     }
 
     private CompletableFuture<Reply> later(long ms, Supplier<CompletableFuture<Reply>> ask) {

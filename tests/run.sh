@@ -559,7 +559,15 @@ echo "$F" | grep -q "GAME TEXT §f\[§f1§f0§f5§f✫§f\] at" || fail "no star
 echo "$F" | grep -q "GAME TEXT §a3.00 at" || fail "no FKDR cell"
 echo "$F" | grep -q "GAME TEXT §72.00 at\|GAME TEXT §[0-9a-f]2.00 at" || fail "no WLR cell"
 grep -q "hypkey" "$L" && fail "the Hypixel key reached the log"
-echo "ok  built-in Stats: looks up players in tab with your Hypixel key, stars, FKDR and WLR columns"
+# Hypixel's health in tab: green, yellow from 12, red from 5
+flag tabhealth "$(printf '%s\n' "Tester 20" "Bob 9" "Alice 4")"
+for _ in $(seq 1 30); do tabkey; tabframe | grep -q "GAME TEXT §c4 at" && break; sleep 0.1; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §a20 at" || fail "full health not green: $F"
+echo "$F" | grep -q "GAME TEXT §e9 at" || fail "half health not yellow: $F"
+echo "$F" | grep -q "GAME TEXT §c4 at" || fail "low health not red: $F"
+flag tabhealth " "
+echo "ok  built-in Stats: looks up players in tab with your Hypixel key, stars, FKDR and WLR columns, health coloured"
 # loaded in a lobby (the Mod API hasn't said where you are): its sidebar says BED WARS too, but no stats there
 flag sidebar "§fTokens: §a5,000"
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "GAME TEXT §7Lvl at" || break; sleep 0.2; done

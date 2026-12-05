@@ -91,6 +91,8 @@ public final class TabRenderer {
         final String name, shown, team;
         final boolean spectator;
         final double score;
+        /** The tab objective's value for this player (Hypixel's health), or MIN_VALUE for none. */
+        int points = Integer.MIN_VALUE;
 
         Row(Object info, UUID id, String name, String shown, String team, boolean spectator, double score) {
             this.info = info;
@@ -115,6 +117,7 @@ public final class TabRenderer {
         List<Row> rows = new ArrayList<>();
         int nameW = 0, scoreW = 0;
         boolean heartsShown = objective != null && m.call("ScoreObjective#getRenderType", objective) == hearts;
+        boolean healthLike = true;   // every value fits a health (0 to 40): coloured by how much is left
         for (Object info : sorted) {
             Object profile = m.call("NetworkPlayerInfo#getGameProfile", info);
             String name = (String) profileName.invoke(profile);
@@ -125,11 +128,14 @@ public final class TabRenderer {
             Object team = m.call("NetworkPlayerInfo#getPlayerTeam", info);
             String teamName = team == null ? "" : (String) m.call("ScorePlayerTeam#getRegisteredName", team);
             boolean spectator = gameTypeId(info) == 3;
-            rows.add(new Row(info, id, name, shown, teamName, spectator, id == null ? Double.NaN : model.score(id)));
+            Row row = new Row(info, id, name, shown, teamName, spectator, id == null ? Double.NaN : model.score(id));
+            rows.add(row);
             nameW = Math.max(nameW, width(fr, shown));
             if (objective != null && !heartsShown) {
                 Object score = m.call("Scoreboard#getValueFromObjective", scoreboard, name, objective);
-                scoreW = Math.max(scoreW, width(fr, " " + m.call("Score#getScorePoints", score)));
+                row.points = (Integer) m.call("Score#getScorePoints", score);
+                scoreW = Math.max(scoreW, width(fr, " " + row.points));
+                if (row.points < 0 || row.points > 40) healthLike = false;
             }
         }
         rows.sort(Comparator.<Row, Boolean>comparing(r -> r.spectator).thenComparing(r -> r.team)
@@ -218,7 +224,14 @@ public final class TabRenderer {
             }
             if (objective != null && !row.spectator) {
                 int from = x + nameW + extra + 1, to = from + scoreSpace;
-                if (to - from > 5) m.call("GuiPlayerTabOverlay#drawScoreboardValues", overlay, objective, ry, row.name, from, to, row.info);
+                if (to - from > 5) {
+                    if (healthLike && row.points != Integer.MIN_VALUE) {
+                        String s = health(row.points) + row.points;
+                        text(fr, s, to - width(fr, s), ry, -1);
+                    } else {
+                        m.call("GuiPlayerTabOverlay#drawScoreboardValues", overlay, objective, ry, row.name, from, to, row.info);
+                    }
+                }
             }
             m.call("GuiPlayerTabOverlay#drawPing", overlay, cellW, rowLeft, ry, row.info);
         }
@@ -330,6 +343,9 @@ public final class TabRenderer {
         }
         return (List<String>) m.call("FontRenderer#listFormattedStringToWidth", fr, text, max);
     }
+
+    /** A health's colour: green, then yellow from 13, red from 6 (of 20). */
+    static String health(int hp) { return hp > 12 ? "§a" : hp > 5 ? "§e" : "§c"; }
 
     private int width(Object fr, String s) {
         return (Integer) m.call("FontRenderer#getStringWidth", fr, s);

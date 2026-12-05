@@ -306,10 +306,13 @@ public final class NicksPlugin implements Plugin {
             name(n, best.real, best.source, false);
             return;
         }
-        boolean allSaid = true;
-        for (NickLists.Found f : found) if (!f.answered) allSaid = false;
+        boolean allSaid = true, soon = false;
+        for (NickLists.Found f : found) {
+            if (!f.answered) allSaid = false;
+            if (f.soon) soon = true;
+        }
         if (allSaid) unknown.put(n.name.toLowerCase(Locale.ROOT), System.currentTimeMillis());
-        else if (n.tries++ < 2) {   // a list couldn't say yet (TrickAPI's turn was taken): ask again
+        else if (soon && n.tries++ < 2) {   // TrickAPI's turn was taken: ask again once it's free
             ctx.scheduler().later(NickLists.AGAIN, () -> ctx.scheduler().runOnClientThread(() -> {
                 if (!stopped && current(n) == n && n.real == null && !n.asking) spot(n, null);
             }));
