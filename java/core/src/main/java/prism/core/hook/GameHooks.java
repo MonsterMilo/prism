@@ -202,7 +202,7 @@ public final class GameHooks {
                     owner, "drawRect", "func_73734_a", "(IIIII)V", new int[0], args -> {
                         box.beforeRect();
                         return false;
-                    }).optional());
+                    }).optional().group("chat-draw-rect"));
         }
         hooks.add(Hook.beforeCall("chat-draw-text", CHAT, "drawChat", "func_146230_a", "(I)V",
                 "net/minecraft/client/gui/FontRenderer", "drawStringWithShadow", "func_175063_a", "(Ljava/lang/String;FFI)I", new int[0], args -> {
