@@ -73,6 +73,7 @@ public final class Menu implements View {
         screens.init();
         minecraft = mc;
         openedAt = System.nanoTime();
+        lastLayout = "";   // logged again on every open (debug), even if it looks like last time's
         focused = capturing = colorOpen = null;
         dragging = null;
         screens.open(mc);          // the screen it replaces gets its "closed" first

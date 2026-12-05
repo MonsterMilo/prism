@@ -53,6 +53,7 @@ final class HudEditor implements View {
     void open(Object mc) throws Exception {
         minecraft = mc;
         openedAt = System.nanoTime();
+        lastLayout = "";   // logged again on every open (debug), even if it looks like last time's
         dragging = selected = scaled = null;
         changed = false;
         screens.open(mc);          // the screen it replaces (the menu) gets its "closed" first

@@ -83,7 +83,7 @@ public final class NicksPlugin implements Plugin {
         Section gen = ctx.settings().section("general", "General");
         skins = gen.toggle("skins", "Skin check", true).describe("Finds who a nick is from their skin");
         blocks = gen.toggle("blocks", "Block list", false).describe("Reads your /block list now and then to name nicks you blocked");
-        autoBlock = gen.toggle("autoBlock", "Auto block nicks", false).describe("Blocks nicks on other teams nobody could name, and unblocks them once named").needs(blocks);
+        autoBlock = gen.toggle("autoBlock", "Auto block nicks", false).describe("Blocks nicks on other teams nobody could name, and unblocks them once named");
         labels = gen.toggle("labels", "Labels in tab", true).describe("[NICK], or their real name once found");
         tags = gen.toggle("tags", "Labels above names", false).describe("The same label over their head");
         aurora = ctx.sources().source("aurora", "Aurora", "Number denicker", "bordic.xyz")
@@ -107,17 +107,24 @@ public final class NicksPlugin implements Plugin {
         blockList = new Blocks(ctx, new Blocks.Listener() {
             @Override public void renamed(String old, String now) { fromBlocks(old, now); }
 
+            @Override public void autoBlocked(String nick) {
+                if (autoBlockedAt == 0 || System.currentTimeMillis() - autoBlockedAt > SHOW_BLOCKED) autoBlockedNames.clear();
+                autoBlockedNames.add(nick);
+                autoBlockedAt = System.currentTimeMillis();
+            }
+
             @Override public void several(List<String> old, List<String> now) {
                 named.alert().player(String.join(", ", old)).text("are §f" + String.join("§7, §f", now) + " §8(block list, can't tell which)")
                         .party("Blocked nicks " + String.join(", ", old) + " are " + String.join(", ", now)).send();
             }
         });
-        blockList.auto = blocks.get() && autoBlock.get();
-        blocks.onChange(v -> blockList.auto = v && autoBlock.get());
-        autoBlock.onChange(v -> blockList.auto = v && blocks.get());
+        if (ctx.game().visuals() != null) ctx.game().visuals().actionBar(this::autoBlockedLine);
+        blockList.auto = autoBlock.get();
+        autoBlock.onChange(v -> blockList.auto = v);
         labels.onChange(v -> relabel());
         tags.onChange(v -> relabel());
         ctx.events().on(LocationEvent.class, e -> {
+            blockList.dropPendingAdds();
             forget();
             dropOld();
             if (blocks.get()) blockList.moved();
@@ -179,10 +186,22 @@ public final class NicksPlugin implements Plugin {
     /** Sources get this long to name a nick before auto block blocks it. */
     private static final long BLOCK_AFTER = Long.getLong("prism.nicks.blockAfter", 5000L);
 
-    /** In a game: nicks on other teams that nothing named in BLOCK_AFTER are blocked. */
+    /** "Auto-blocked A, B" in the action bar for a few seconds, one line for the lot (as the proxy does). */
+    private static final long SHOW_BLOCKED = 6000;
+    private final List<String> autoBlockedNames = new java.util.ArrayList<>();
+    private long autoBlockedAt;
+
+    private String autoBlockedLine() {
+        if (autoBlockedNames.isEmpty() || System.currentTimeMillis() - autoBlockedAt > SHOW_BLOCKED) return null;
+        int n = autoBlockedNames.size();
+        String shown = String.join("§7, §f", autoBlockedNames.subList(0, Math.min(n, 3)));
+        return "§7Auto-blocked §f" + shown + (n > 3 ? " §7+" + (n - 3) : "");
+    }
+
+    /** In a Bed Wars game: nicks on other teams that nothing named in BLOCK_AFTER are blocked. */
     private void autoBlock(List<TabEntry> tab, LocalPlayer me) {
         Location loc = ctx.hypixel().location();
-        if (me == null || loc == null || !loc.inGame()) return;
+        if (me == null || loc == null || !loc.inGame() || !loc.is("BEDWARS")) return;
         String myTeam = null;
         for (TabEntry e : tab) if (me.uuid() != null && me.uuid().equals(e.uuid()) && e.team() != null) myTeam = e.team().name();
         if (myTeam == null) return;   // teams not known yet (pregame): nobody can be told apart from a teammate
@@ -364,7 +383,7 @@ public final class NicksPlugin implements Plugin {
 
     private void chat(ChatReceiveEvent e) {
         if (e.type() == ChatReceiveEvent.Type.ACTION_BAR) return;
-        if (blocks.get() && blockList.line(e.message())) {
+        if ((blocks.get() || autoBlock.get()) && blockList.line(e.message())) {
             e.cancel();
             return;
         }
