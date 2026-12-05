@@ -715,8 +715,16 @@ grep -q '"Guild"' "$C/stats.json" && fail "Guild added without asking"
 click_on "stats/tab.columns+Guild"   # cancel goes back to the list
 click_on "stats/tab.columns+Guild:ok"
 wait_for "$C/stats.json" '"tab.columns": \["WLR", "Finals", "Wins", "Stars", "Network level", "Guild"\]'
+for col in Karma "Achievement points" Quests "First login"; do   # up to 10
+  click_on "stats/tab.columns+"
+  click_on "stats/tab.columns+$col"
+  wait_for "$C/stats.json" "\"$col\"\]"
+done
 sleep 0.4
-hit "stats/tab.columns+" >/dev/null && fail "+ Add still offered with 6 columns"
+hit "stats/tab.columns+" >/dev/null && fail "+ Add still offered with 10 columns"
+sed -i 's/, "Karma", "Achievement points", "Quests", "First login"\]/]/' "$C/stats.json"   # the app takes them out again
+for _ in $(seq 1 50); do hit "stats/tab.columns+" >/dev/null && break; sleep 0.1; done
+hit "stats/tab.columns+" >/dev/null || fail "+ Add not back after columns were taken out"
 hit "stats/duels.tab+" >/dev/null && fail "Duels settings shown before Show"
 seek "stats/duels:fold"   # fully in view, not just its top
 click_on "stats/duels:fold"
