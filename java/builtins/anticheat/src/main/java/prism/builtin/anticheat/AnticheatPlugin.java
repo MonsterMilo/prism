@@ -246,6 +246,11 @@ public final class AnticheatPlugin implements Plugin {
                 barAt = (long) real;
                 if (clock == null) clock = new ReplayClock(real);
                 ReplayClock.Jump jump = clock.bar(m, real);
+                if (jump == null && clock.changed) {
+                    // Paused, played or a new speed: the bar says so up to a second late, and points from
+                    // another speed don't count at 1.0x, so the scores start again after a short gap.
+                    ac.jump(clock.t - 1500, clock.t + 1500, true);
+                }
                 if (jump != null) {
                     // Back over a bit already watched: the scores start again (or it flags only the
                     // second time through), and its flags are said again.
@@ -272,6 +277,8 @@ public final class AnticheatPlugin implements Plugin {
         boolean replay = replay();
         if (!showing(replay)) return;
         if (!replay && p.uuid != null && party.contains(p.uuid)) return;
+        if (p.gamemode == 3 || ac.engine.hidden(p)) return;   // spectating (dead or out): never flagged
+        if (replay && clock != null && !clock.normal()) return;   // paused, or not at 1.0x
         if (!repeatOk((p.uuid != null ? p.uuid : name) + "|" + check, t)) return;
 
         Adapter.Team team = ac.teamOf(name);

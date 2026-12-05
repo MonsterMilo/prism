@@ -61,10 +61,17 @@ public final class SelfTest {
         eq("null", c.bar("Playing 00:31 / 30:33 1.0x", 1000), "first bar");
         c.bar("Playing 00:32 / 30:33 2.0x", 2000);
         eq("2.0", String.valueOf(c.speed), "speed");
+        eq("true", c.changed && !c.normal(), "2x isn't normal");
         eq("4000.0", String.valueOf(c.now(3000)), "replay time at 2x");
         ReplayClock.Jump j = c.bar("Playing 00:05 / 30:33 2.0x", 3000);
         eq("true", j != null && j.back, "jump back");
         eq("00:05", c.label(), "label");
+        c.bar("Playing 00:06 / 30:33 1.0x", 4000);
+        eq("true", c.changed && c.normal(), "back to 1x");
+        c.bar("Playing 00:07 / 30:33 1.0x", 5000);
+        eq("false", c.changed, "same speed");
+        c.bar("Paused 00:07 / 30:33 1.0x", 6000);
+        eq("true", c.changed && !c.normal(), "paused");
         if (failed > 0) {
             System.err.println(failed + " failed");
             System.exit(1);

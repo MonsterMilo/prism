@@ -15,6 +15,11 @@ final class ReplayClock {
     double t, real, speed = 1;
     boolean paused;
     Double at;
+    /** The last bar paused, played or changed the speed. */
+    boolean changed;
+
+    /** Playing at 1.0x: the only time flags are said (at other speeds packets come bunched or spread out). */
+    boolean normal() { return !paused && Math.abs(speed - 1) < 0.01; }
 
     /** A jump along the timeline: the gap to leave, and whether it went back. */
     static final class Jump {
@@ -41,10 +46,13 @@ final class ReplayClock {
         Matcher m = BAR.matcher(text);
         if (!m.find()) return null;
         now(real);
+        boolean wasPaused = paused;
+        double wasSpeed = speed;
         paused = m.group(1).equals("Paused");
         double sp;
         try { sp = Double.parseDouble(m.group(3)); } catch (NumberFormatException e) { sp = 1; }
         speed = Math.max(0.05, sp > 0 ? sp : 1);
+        changed = paused != wasPaused || Math.abs(speed - wasSpeed) > 0.001;
         double pos = 0;
         for (String part : m.group(2).split(":")) pos = pos * 60 + Integer.parseInt(part);
         pos *= 1000;
