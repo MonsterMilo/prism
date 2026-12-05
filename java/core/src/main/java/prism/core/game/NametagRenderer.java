@@ -40,6 +40,10 @@ public final class NametagRenderer {
     /** Each way of drawing is logged the first time it's used. */
     private boolean saidLabel, saidWorld;
     private Class<?> player;
+    private java.lang.reflect.Method getName;
+    /** Label widths by text (the same lines come every frame), for the font they were measured with. */
+    private final java.util.Map<String, Integer> widths = new java.util.HashMap<>();
+    private Object widthFont;
     /** Players whose lines went up with their name label since the last world pass. */
     private final Set<Object> labelled = Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -127,7 +131,9 @@ public final class NametagRenderer {
     private Object teamOf(Object scoreboard, Object player) throws Exception {
         if (scoreboard == null) return null;
         Object profile = m.call("EntityPlayer#getGameProfile", player);
-        Object name = profile == null ? null : profile.getClass().getMethod("getName").invoke(profile);
+        if (profile == null) return null;
+        if (getName == null || getName.getDeclaringClass() != profile.getClass()) getName = profile.getClass().getMethod("getName");
+        Object name = getName.invoke(profile);
         return name == null ? null : m.call("Scoreboard#getPlayersTeam", scoreboard, name);
     }
 
@@ -143,6 +149,11 @@ public final class NametagRenderer {
         return true;
     }
 
+    /**
+     * The lines, each as 1.8.9's renderLivingLabel draws one: faint through walls, bright where seen.
+     * Set up once for all of a player's lines; each line one row higher in the world (worked out in
+     * the label's own turned and scaled space).
+     */
     private void draw(Object entity, List<String> lines, double x, double y, double z) throws Exception {
         drawing = true;
         try {
@@ -151,39 +162,62 @@ public final class NametagRenderer {
             Object rm = m.call("Minecraft#getRenderManager", mc);
             float yaw = (float) num(m.get("RenderManager#playerViewY", rm)), pitch = (float) num(m.get("RenderManager#playerViewX", rm));
             double top = y + num(m.get("Entity#height", entity)) + 0.5;
-            for (int i = 0; i < lines.size(); i++) label(font, lines.get(i), x, top + ROW * (i + 1), z, yaw, pitch);
+            float s = 0.016666668f * 1.6f;
+            double p = Math.toRadians(pitch);
+            // one row up in the world, in the label's space: S^-1 Rx(-pitch) (0, ROW, 0)
+            float stepY = (float) (-ROW * Math.cos(p) / s), stepZ = (float) (-ROW * Math.sin(p) / s);
+            int n = lines.size();
+            int[] w = new int[n];
+            for (int i = 0; i < n; i++) w[i] = width(font, lines.get(i)) / 2;
+            m.callStatic("GlStateManager#pushMatrix");
+            try {
+                m.callStatic("GlStateManager#translate(FFF)V", (float) x, (float) (top + ROW), (float) z);
+                m.callStatic("GlStateManager#rotate(FFFF)V", -yaw, 0f, 1f, 0f);
+                m.callStatic("GlStateManager#rotate(FFFF)V", pitch, 1f, 0f, 0f);
+                m.callStatic("GlStateManager#scale(FFF)V", -s, -s, s);
+                m.callStatic("GlStateManager#disableLighting");
+                m.callStatic("GlStateManager#depthMask", false);
+                m.callStatic("GlStateManager#disableDepth");
+                // through walls: the backgrounds and faint text
+                m.callStatic("GlStateManager#pushMatrix");
+                for (int i = 0; i < n; i++) {
+                    if (i > 0) m.callStatic("GlStateManager#translate(FFF)V", 0f, stepY, stepZ);
+                    m.callStatic("Gui#drawRect", -w[i] - 1, -1, w[i] + 1, 8, 0x40000000);   // sets its own blend, and turns it off after
+                    m.callStatic("GlStateManager#enableBlend");
+                    m.callStatic("GlStateManager#tryBlendFuncSeparate", 770, 771, 1, 0);
+                    m.callStatic("GlStateManager#enableTexture2D");
+                    m.call("FontRenderer#drawString(Ljava/lang/String;III)I", font, lines.get(i), -w[i], 0, 553648127);
+                }
+                m.callStatic("GlStateManager#popMatrix");
+                // where seen: bright
+                m.callStatic("GlStateManager#enableDepth");
+                m.callStatic("GlStateManager#depthMask", true);
+                for (int i = 0; i < n; i++) {
+                    if (i > 0) m.callStatic("GlStateManager#translate(FFF)V", 0f, stepY, stepZ);
+                    m.call("FontRenderer#drawString(Ljava/lang/String;III)I", font, lines.get(i), -w[i], 0, -1);
+                }
+                m.callStatic("GlStateManager#enableLighting");
+                m.callStatic("GlStateManager#disableBlend");
+                m.callStatic("GlStateManager#color(FFFF)V", 1f, 1f, 1f, 1f);
+            } finally {
+                m.callStatic("GlStateManager#popMatrix");
+            }
         } finally {
             drawing = false;
         }
     }
 
-    /** One label, as 1.8.9's renderLivingLabel draws it: faint through walls, bright where seen. */
-    private void label(Object font, String text, double x, double y, double z, float yaw, float pitch) {
-        float s = 0.016666668f * 1.6f;
-        m.callStatic("GlStateManager#pushMatrix");
-        try {
-            m.callStatic("GlStateManager#translate(FFF)V", (float) x, (float) y, (float) z);
-            m.callStatic("GlStateManager#rotate(FFFF)V", -yaw, 0f, 1f, 0f);
-            m.callStatic("GlStateManager#rotate(FFFF)V", pitch, 1f, 0f, 0f);
-            m.callStatic("GlStateManager#scale(FFF)V", -s, -s, s);
-            m.callStatic("GlStateManager#disableLighting");
-            m.callStatic("GlStateManager#depthMask", false);
-            m.callStatic("GlStateManager#disableDepth");
-            int w = (Integer) m.call("FontRenderer#getStringWidth", font, text) / 2;
-            m.callStatic("Gui#drawRect", -w - 1, -1, w + 1, 8, 0x40000000);   // sets its own blend, and turns it off after
-            m.callStatic("GlStateManager#enableBlend");
-            m.callStatic("GlStateManager#tryBlendFuncSeparate", 770, 771, 1, 0);
-            m.callStatic("GlStateManager#enableTexture2D");
-            m.call("FontRenderer#drawString(Ljava/lang/String;III)I", font, text, -w, 0, 553648127);
-            m.callStatic("GlStateManager#enableDepth");
-            m.callStatic("GlStateManager#depthMask", true);
-            m.call("FontRenderer#drawString(Ljava/lang/String;III)I", font, text, -w, 0, -1);
-            m.callStatic("GlStateManager#enableLighting");
-            m.callStatic("GlStateManager#disableBlend");
-            m.callStatic("GlStateManager#color(FFFF)V", 1f, 1f, 1f, 1f);
-        } finally {
-            m.callStatic("GlStateManager#popMatrix");
+    private int width(Object font, String text) {
+        if (font != widthFont || widths.size() > 512) {
+            widths.clear();
+            widthFont = font;
         }
+        Integer w = widths.get(text);
+        if (w == null) {
+            w = (Integer) m.call("FontRenderer#getStringWidth", font, text);
+            widths.put(text, w);
+        }
+        return w;
     }
 
     private double lerp(Object e, String axis, float pt) {

@@ -32,4 +32,5 @@ final class Ev {
     int bitMap;
     int[] xs, zs, bitMaps;
     byte[] data;
+    byte[][] columns;
 }

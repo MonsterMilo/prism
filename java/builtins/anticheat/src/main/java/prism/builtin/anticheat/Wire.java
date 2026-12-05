@@ -47,6 +47,8 @@ final class Wire {
         int bitMap;
         int[] xs, zs, bitMaps;
         byte[] data;
+        /** map_chunk_bulk read from the packet's fields: each column's data on its own (else in {@link #data}) */
+        byte[][] columns;
         String message;
         int position;
         int flags;

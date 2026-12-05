@@ -24,6 +24,9 @@ import prism.api.event.ConnectEvent;
 public final class Connections implements Network {
     public interface Poster {
         <E> E post(E event);
+
+        /** Whether anyone listens for this event type (packets build none for nobody). */
+        default boolean listens(Class<?> type) { return true; }
     }
 
     static final String NAME = "prism_packets";
@@ -47,6 +50,8 @@ public final class Connections implements Network {
     }
 
     <E> E post(E event) { return bus.post(event); }
+
+    boolean listens(Class<?> type) { return bus.listens(type); }
 
     /** From the hook: NetworkManager.channelActive(ctx) is starting. */
     public void onChannelActive(Object networkManager, Object ctx) {

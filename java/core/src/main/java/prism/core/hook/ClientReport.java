@@ -57,9 +57,17 @@ final class ClientReport {
                 .append(System.getProperty("java.version")).append(" (").append(System.getProperty("java.vendor")).append(")\n");
         sb.append("main ").append(mainClass()).append(", game loader ")
                 .append(game == null ? "none" : game.getClass().getName()).append('\n');
-        int placed = 0;
-        for (String r : outcome.values()) if ("ok".equals(r)) placed++;
-        sb.append("hooks ").append(placed).append(" of ").append(outcome.size()).append(" placed\n");
+        int placed = 0, unneeded = 0;
+        for (List<Hook> l : hooks.values()) {
+            for (Hook h : l) {
+                String r = outcome.get(h.id);
+                if ("ok".equals(r)) placed++;
+                else if (r != null && (r.startsWith("not needed") || (h.optional && r.equals("class not on this client")))) unneeded++;
+            }
+        }
+        sb.append("hooks ").append(placed).append(" of ").append(outcome.size() - unneeded).append(" placed");
+        if (unneeded > 0) sb.append(", ").append(unneeded).append(" not needed on this client");
+        sb.append('\n');
         for (Map.Entry<String, List<Hook>> e : hooks.entrySet()) {
             sb.append('\n');
             describe(sb, e.getKey(), classes.get(e.getKey()), e.getValue(), mappings);

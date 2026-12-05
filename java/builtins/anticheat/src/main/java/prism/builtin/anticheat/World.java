@@ -70,6 +70,13 @@ final class World {
         } catch (RuntimeException e) { /* bad chunk */ }
     }
 
+    /** S26 read from the packet's fields: each column's data on its own. */
+    void columns(int[] xs, int[] zs, int[] bitMaps, byte[][] data, boolean sky) {
+        for (int i = 0; i < xs.length; i++) {
+            try { column(xs[i], zs[i], true, bitMaps[i], data[i], 0, data[i].length, sky); } catch (RuntimeException e) { /* bad chunk */ }
+        }
+    }
+
     /** A block's state, 0 for air, -1 where we have no chunk. */
     int get(int x, int y, int z) {
         if (y < 0 || y > 255) return 0;

@@ -90,6 +90,15 @@ final class PluginManager {
     /** file name -> signature seen on the previous scan (to wait until a copy has finished) */
     private final Map<String, String> lastSeen = new HashMap<>();
     private final Set<String> disabled = new LinkedHashSet<>();
+    /**
+     * Plugins (by id) the player turned on themselves although they aren't from the Prism catalog
+     * (prism.json "trusted"), and those off for now because of it ("untrusted", which the app shows).
+     */
+    private final Set<String> trusted = new LinkedHashSet<>(), untrusted = new LinkedHashSet<>();
+    /** config/plugin-trust.txt: the SHA-256 of each jar installed from the catalog (the app writes it too). */
+    private final Path trustFile;
+    /** No trust list yet (the first start of a Prism that has one): the jars already there were in use, so they count. */
+    private boolean trustEveryone;
     private Map<String, Object> prismSettings = new LinkedHashMap<>();
     private Thread thread;
     private volatile boolean running;
@@ -108,6 +117,7 @@ final class PluginManager {
         this.configDir = home.resolve("config");
         this.actionsDir = configDir.resolve("actions");
         this.prismConfig = new ConfigFile(configDir.resolve("prism.json"));
+        this.trustFile = configDir.resolve(Catalog.TRUST_FILE);
         this.parent = new PluginParent(parent);
         this.bus = bus;
         this.game = game;
@@ -163,11 +173,17 @@ final class PluginManager {
             log.error("can't create plugin folders", e);
         }
         readPrismConfig(true);
+        trustEveryone = !Files.exists(trustFile) && !prismSettings.containsKey("trusted");
         running = true;
         List<String> first;
         synchronized (life) {
             loadBuiltins();   // part of Prism, so not named in "Loaded ..."
             first = scan();
+            if (trustEveryone) {
+                trustEveryone = false;
+                Catalog.trust(trustFile, null);   // makes the file: from now on, new jars need it or the player's yes
+                savePrismConfig();
+            }
             publish();
         }
         if (!first.isEmpty()) message("Loaded §f" + String.join("§7, §f", first));
@@ -368,6 +384,9 @@ final class PluginManager {
         if (list instanceof List) for (Object o : (List<?>) list) if (o instanceof String) now.add((String) o);
         synchronized (life) {
             prismSettings = m;
+            trusted.clear();
+            Object t = m.get("trusted");
+            if (t instanceof List) for (Object o : (List<?>) t) if (o instanceof String) trusted.add((String) o);
             if (now.equals(disabled)) return false;
             disabled.clear();
             disabled.addAll(now);
@@ -383,6 +402,8 @@ final class PluginManager {
                 if (fresh != null) prismSettings = fresh;
                 Map<String, Object> m = new LinkedHashMap<>(prismSettings);
                 m.put("disabled", new ArrayList<Object>(disabled));
+                m.put("trusted", new ArrayList<Object>(trusted));
+                m.put("untrusted", new ArrayList<Object>(untrusted));
                 if (prismConfig.writeIfUnchanged(m)) {
                     prismSettings = m;
                     return;
@@ -400,6 +421,14 @@ final class PluginManager {
         for (Entry e : entries.values()) {
             if (e.info == null) continue;
             boolean want = !disabled.contains(e.info.id());
+            if (want && e.untrusted) {
+                // the player turned it on: their yes for this plugin, from now on
+                e.untrusted = false;
+                trusted.add(e.info.id());
+                untrusted.remove(e.info.id());
+                savePrismConfig();
+                log.info(e.file + " turned on although it isn't from the Prism catalog");
+            }
             if (want && e.loaded == null && e.error == null) {
                 if (enable(e)) done.add("Enabled §f" + e.info.name());
             } else if (!want && e.loaded != null) {
@@ -430,6 +459,8 @@ final class PluginManager {
         for (String name : new ArrayList<>(entries.keySet())) {
             if (entries.get(name).source != null) continue;   // a built-in: not in the plugins folder
             if (!now.containsKey(name)) {
+                Entry gone = entries.get(name);
+                if (gone.info != null && untrusted.remove(gone.info.id())) savePrismConfig();
                 disable(entries.remove(name));
                 log.info(name + " removed");
                 // a jar turned away for using this one's id gets another look below
@@ -452,6 +483,16 @@ final class PluginManager {
             if (cur != null) disable(entries.remove(name));
             Entry e = open(name, sig);
             entries.put(name, e);
+            if (e.info != null && e.untrusted) {
+                untrusted.add(e.info.id());
+                if (disabled.add(e.info.id())) {
+                    message("§e" + e.info.name() + " isn't from the Prism catalog, so it's off. Turn it on in Plugins if you trust it.");
+                    log.warn(name + " isn't from the Prism catalog: off until the player turns it on");
+                }
+                savePrismConfig();
+                continue;
+            }
+            if (e.info != null) untrusted.remove(e.info.id());
             if (e.info == null || disabled.contains(e.info.id())) continue;
             if (enable(e)) done.add(firstScan ? e.info.name() : (reload ? "Reloaded §f" : "Loaded §f") + e.info.name());
         }
@@ -466,6 +507,8 @@ final class PluginManager {
         Entry e = new Entry(file, signature);
         try {
             e.info = readInfo(pluginsDir.resolve(file), file);
+            if (trustEveryone) trusted.add(e.info.id());
+            else e.untrusted = !trusted.contains(e.info.id()) && !Catalog.trusted(trustFile, Files.readAllBytes(pluginsDir.resolve(file)));
             for (Entry other : entries.values()) {
                 if (other.info != null && other.info.id().equals(e.info.id())) {
                     throw new IOException("id '" + e.info.id() + "' already used by "
@@ -753,6 +796,8 @@ final class PluginManager {
         PluginInfo info;
         Loaded loaded;
         String error;
+        /** In the plugins folder by hand (not from the catalog) and the player hasn't said yes yet: kept off. */
+        boolean untrusted;
 
         Entry(String file, String signature) {
             this.file = file;

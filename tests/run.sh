@@ -29,6 +29,13 @@ seek() { local y; sleep 0.3; for _ in $(seq 1 40); do y=$(hit "$1" | awk '{print
 screen_is() { for _ in $(seq 1 50); do grep "GAME SCREEN" "$W/out.txt" | tail -1 | grep -q "GAME SCREEN $1$" && return 0; sleep 0.1; done; fail "screen should be $1"; }
 TAG='§8\[§bPri§dsm§8\] §r'   # how Prism's lines start (a regex)
 wait_for() { for _ in $(seq 1 100); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 0.1; done; fail "timed out waiting for '$2' in $(basename "$1")"; }
+# what the desktop app does to config/prism.json: only "disabled" changes, the rest (like "trusted") stays
+set_disabled() { python3 - "$1" "$2" <<'PY2'
+import json, sys
+p = sys.argv[1]; m = json.load(open(p)); m["disabled"] = json.loads(sys.argv[2])
+open(p, "w").write(json.dumps(m, indent=2))
+PY2
+}
 # a card can wait behind the tag cards a new game brings (three on screen at most)
 wait_card() { for _ in $(seq 1 300); do grep -q "card shown: $1" "$L" 2>/dev/null && return 0; sleep 0.1; done; fail "no card '$1'"; }
 
@@ -138,7 +145,8 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/users/profiles/minecraft/Watcher" and __import__("os").path.exists(sys.argv[2] + "/replay"):   # RealGuy, in a replay
             code, body = 200, '{"id":"00000000000040008000000000000007","name":"Watcher"}'
         elif u.path.startswith("/users/profiles/minecraft/"): code, body = 204, ""
-        elif u.path == "/add" and key == "denkey":
+        elif u.path in ("/add", "/nick") and key: code, body = 400, '{"error":"key in the address"}'   # Denicker's key goes in a header
+        elif u.path == "/add" and self.headers.get("X-API-Key") == "denkey":
             with open(sys.argv[2] + "/api-posts", "a") as f: f.write(self.path + "\n")
             code, body = 200, '{"success":true}'
         elif u.path == "/nick" and self.headers.get("X-API-Key") == "bedkey":   # Bedlify
@@ -152,7 +160,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 else (404, '{"success":false}')
         elif u.path == "/mine/CustomNick": code, body = 200, '{"data":{"player":"CustomGuy","lastSeen":1}}'   # a source the player added
         elif u.path.startswith("/mine/"): code, body = 404, "{}"
-        elif u.path == "/nick" and key != "denkey": code, body = 401, '{"error":"Invalid API key"}'
+        elif u.path == "/nick" and self.headers.get("X-API-Key") != "denkey": code, body = 401, '{"error":"Invalid API key"}'
         elif u.path == "/nick" and q.get("nick", [""])[0] == "DbNick":
             code, body = 200, '{"success":true,"count":1,"nicks":[{"id":1,"nick":"DbNick","username":"DbGuy","updated":1735689600000}]}'
         elif u.path == "/nick": code, body = 200, '{"success":true,"count":0,"nicks":[]}'
@@ -383,7 +391,7 @@ wait_for "$O" "${TAG}§7§8├ §7Speed §8- §7§f2.0 HOVER{§7Change it with|�
 say "/prism off hooktest"
 wait_for "$O" "${TAG}§7Disabled §fHookTest"
 grep -q '"disabled": \["hooktest"\]' "$C/prism.json" || fail "off not saved"
-echo '{"disabled": []}' > "$C/prism.json"   # the desktop app turns it back on
+set_disabled "$C/prism.json" '[]'   # the desktop app turns it back on
 wait_for "$O" "${TAG}§7Enabled §fHookTest"
 wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
 say "/prism plugins"
@@ -462,12 +470,12 @@ flag hold 157   # a client that keeps the key from the game's keybinds: read fro
 screen_is prism.core.menu.PrismScreen
 flag key 1
 screen_is null
-echo '{"disabled": ["hooktest"]}' > "$C/prism.json"   # the app turns it off: only the log hears about it
+set_disabled "$C/prism.json" '["hooktest"]'   # the app turns it off: only the log hears about it
 wait_for "$L" "\] Disabled HookTest"
 [ "$(grep -c 'Disabled §fHookTest' "$O")" = 1 ] || fail "plugin messages still shown in chat when turned off"
 sed -i 's/"chat.pluginMessages": false/"chat.pluginMessages": true/' "$C/prism.settings.json"   # the app turns them back on
 sleep 1.5
-echo '{"disabled": []}' > "$C/prism.json"
+set_disabled "$C/prism.json" '[]'
 for _ in $(seq 1 50); do [ "$(grep -c 'Enabled §fHookTest' "$O")" = 2 ] && break; sleep 0.1; done
 [ "$(grep -c 'Enabled §fHookTest' "$O")" = 2 ] || fail "plugin messages not back on after the app turned them on"
 echo "ok  in-game menu: /prism beats a Forge mod's /prism, pages, switches, Esc, menu key (also when the client hides it), Prism settings, theme, drawer layout"
@@ -868,8 +876,8 @@ flag system "BED DESTRUCTION > Red Bed was bed #812 destroyed by NumNick!"
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "§c(NumGuy)" && break; sleep 0.2; done
 tabframe | grep -q "GAME TEXT NumNick§r §c(NumGuy) at" || fail "numbers didn't name NumNick"
 wait_for "$O" "${TAG}§.NumNick §7is §fNumGuy §8(numbers)"
-wait_for "$W/api-posts" "/add?nick=SkinNick&username=RealGuy&uuid=00000000000040008000000000000007&source=Prism+%28skin%29&key=denkey"
-wait_for "$W/api-posts" "/add?nick=NumNick&username=NumGuy&uuid=00000000000040008000000000000006&source=Prism+%28numbers%29&key=denkey"
+wait_for "$W/api-posts" "/add?nick=SkinNick&username=RealGuy&uuid=00000000000040008000000000000007&source=Prism+%28skin%29"
+wait_for "$W/api-posts" "/add?nick=NumNick&username=NumGuy&uuid=00000000000040008000000000000006&source=Prism+%28numbers%29"
 grep -q "/add?.*DbNick" "$W/api-posts" && fail "a name Denicker gave was sent back to it"
 flag labels 1
 for _ in $(seq 1 30); do grep -q "GAME LABEL §c(RealGuy)" "$O" && break; sleep 0.2; done
@@ -1313,6 +1321,19 @@ echo "not a jar" > "$W/home/plugins/broken.jar"
 wait_for "$W/out.txt" "broken.jar failed to load"
 echo "ok  broken plugin reported"
 rm "$W/home/plugins/broken.jar"
+
+# a jar dropped in by hand (not from the catalog) starts off until the player turns it on
+mkdir -p "$W/stranger"; (cd "$W/stranger" && unzip -oq "$W/example2.jar" && sed -i 's/^id=example/id=stranger/; s/^name=Example/name=Stranger/' plugin.properties && jar cf "$W/stranger.jar" .)
+cp "$W/stranger.jar" "$W/home/plugins/stranger.jar"
+wait_for "$O" "Stranger isn't from the Prism catalog, so it's off"
+grep -q "enabled Stranger" "$W/home/logs/prism.log" && fail "a hand-placed jar was turned on by itself"
+grep -q '"untrusted": \["stranger"\]' "$C/prism.json" || fail "untrusted not saved for the app"
+set_disabled "$C/prism.json" '[]'   # the player turns it on in the app
+wait_for "$W/home/logs/prism.log" "enabled Stranger"
+python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if "stranger" in m["trusted"] and "stranger" not in m["untrusted"] else 1)' "$C/prism.json" || fail "turning it on didn't trust it"
+rm "$W/home/plugins/stranger.jar"
+wait_for "$W/home/logs/prism.log" "disabled Stranger"
+echo "ok  plugin trust: hand-placed jars start off, turning one on trusts it"
 
 rm "$W/home/plugins/example.jar" "$W/home/plugins/hooktest.jar"
 wait_for "$W/home/logs/prism.log" "disabled Example 1.5.0"

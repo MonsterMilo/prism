@@ -7,7 +7,17 @@ next release go under "Unreleased" (main only releases when the version changes)
 ## Unreleased
 - Snipers (new page, off by default): keeps a list of snipers from your games and warns when one may be in your Bed Wars pregame (same mode and map), after Auto Dodge has had its say; /sniper add, remove, list
 - Plugins: PlayerTaggedEvent (Blacklist Tags marked a player) and PregameEvent (Pregame kept or dodged your lobby)
+
+## 0.44.0
 - Cheat checks: a row of blocks spammed in front of someone no longer flags Auto Block-In
+- Bug reports: the client report no longer counts hooks a client doesn't need as missing
+- Plugins: a jar you drop in yourself (not from the catalog) starts off until you turn it on
+- Nicks: your Denicker key is sent in a header, so it no longer shows in web addresses
+- Anticheat: the checks run on their own thread, so they never hold up the game's connection
+- Name tags: drawn with less work per frame
+- Plugin API: packet events cost nothing when no plugin listens
+- App: updates only install when signed by Prism's own publisher, once it has one
+- Anticheat: every check has tests for a cheat and a legit player, run on every build
 
 ## 0.43.0
 - Nicks: looks nicks up in Bedlify and TrickAPI too, each with your own key; the newest record wins

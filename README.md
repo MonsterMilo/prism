@@ -21,8 +21,9 @@ one-click plugin installs and updates that install themselves.
 3. Prism injects on its own (or press **Inject**). You'll see `[Prism] Loaded` in chat.
    If injecting doesn't work (Badlion, or Windows blocks it), close the launcher and press **Start** under
    **Start with Prism** instead: it opens Lunar Client or Badlion Client with Prism loaded from the game's start.
-4. Drop plugin `.jar` files into the plugins folder (**Open folder** in the app).
-   Plugins reload by themselves when a jar changes.
+4. Get plugins from **Get plugins** in the app, or drop plugin `.jar` files into the plugins folder (**Open folder** in the app).
+   A jar that isn't from **Get plugins** starts off: turn it on once if you trust where it came from (plugins can do
+   anything a program on your PC can). Plugins reload by themselves when a jar changes.
 5. Press **Right Ctrl** in game (or type `/prism`) to open the menu (a window, or a drawer on the right: Prism → Layout): switch plugins on or off and
    change their settings. Pick the menu's colours under **Prism → Theme** (Classic by default, or Frost, Neon,
    Midnight, Cozy or Mono). The app can do the same, even while the game is closed, and uses the same theme. Commands work too:
