@@ -96,6 +96,11 @@ final class Bus {
             // who a nick is: only Prism's Nicks says so (Stats and Blacklist Tags trust it)
             if (event instanceof prism.api.nicks.NickNamedEvent && !"nicks".equals(name))
                 throw new IllegalArgumentException("NickNamedEvent is posted by Prism's Nicks only");
+            // who's risky: only Prism's Blacklist Tags says so (the sniper finder trusts it)
+            if (event instanceof prism.api.tags.PlayerTaggedEvent && !"tags".equals(name))
+                throw new IllegalArgumentException("PlayerTaggedEvent is posted by Prism's Blacklist Tags only");
+            if (event instanceof prism.api.lobby.PregameEvent && !"lobby".equals(name))
+                throw new IllegalArgumentException("PregameEvent is posted by Prism's Pregame only");
             return Bus.this.post(event);
         }
 

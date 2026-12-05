@@ -48,5 +48,9 @@ processResources {
         into 'builtin'
         rename { 'visuals.plugin' }
     }
+    from(project(':builtin-snipers').tasks.named('jar')) {
+        into 'builtin'
+        rename { 'snipers.plugin' }
+    }
 }
 assemble.dependsOn shadowJar

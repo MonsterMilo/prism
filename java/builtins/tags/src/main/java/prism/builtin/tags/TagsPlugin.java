@@ -27,6 +27,7 @@ import prism.api.command.CommandException;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.LocationEvent;
 import prism.api.nicks.NickNamedEvent;
+import prism.api.tags.PlayerTaggedEvent;
 import prism.api.game.Sidebar;
 import prism.api.game.TabEntry;
 import prism.api.hypixel.Location;
@@ -123,6 +124,8 @@ public final class TagsPlugin implements Plugin {
     private static final double DC_SHOWN = 15;
     /** Players already alerted about in this game. */
     private final Set<UUID> told = ConcurrentHashMap.newKeySet();
+    /** Players already shared with other plugins in this game (PlayerTaggedEvent), with the score they had then. */
+    private final Map<UUID, Integer> shared = new ConcurrentHashMap<>();
     private final Set<UUID> labelled = new HashSet<>();
     /** Nicks that Nicks named this server: tab UUID -> real account, and the account's name. */
     private final Map<UUID, UUID> named = new ConcurrentHashMap<>();
@@ -191,6 +194,7 @@ public final class TagsPlugin implements Plugin {
             forgetOld();
             startAt = 0;
             told.clear();
+            shared.clear();
             named.clear();
             realNames.clear();
             if (asked.values().stream().mapToInt(Map::size).sum() > KEEP) {   // a long session: start over, not grow forever
@@ -608,6 +612,7 @@ public final class TagsPlugin implements Plugin {
             ctx.tab().rowColor(id, !score.get() ? 0 : points >= DARK ? DARK_ROW : points >= RED ? RED_ROW : 0);
             if (text != null || points >= RED) now.add(id);
             if (!tags.isEmpty() && told.add(account)) alert(account, tags);
+            if (!tags.isEmpty() || points >= RED) share(account, tags, points);
         }
         for (UUID id : labelled) {
             if (now.contains(id)) continue;
@@ -617,6 +622,18 @@ public final class TagsPlugin implements Plugin {
         }
         labelled.clear();
         labelled.addAll(now);
+    }
+
+    /** Tells other plugins (the sniper finder) about a risky player: once per game, again if their score rises. */
+    private void share(UUID account, List<Tag> tags, int points) {
+        Integer before = shared.get(account);
+        if (before != null && before >= points) return;
+        String name = nameOf(account);
+        if (name == null) return;
+        shared.put(account, points);
+        List<String> types = new ArrayList<>();
+        for (Tag t : tags) types.add(t.type);
+        ctx.events().post(new PlayerTaggedEvent(account, name, points, statPoints.getOrDefault(account, 0), types));
     }
 
     private void alert(UUID id, List<Tag> tags) {

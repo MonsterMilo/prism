@@ -19,6 +19,7 @@ import prism.api.chat.Style;
 import prism.api.command.Command;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.LocationEvent;
+import prism.api.lobby.PregameEvent;
 import prism.api.event.TickEvent;
 import prism.api.game.Player;
 import prism.api.game.TabEntry;
@@ -105,6 +106,8 @@ public final class LobbyPlugin implements Plugin {
     // this lobby
     private int lobbyId;
     private boolean pregame, started, dodged, openDodged, mineWaiting;
+    /** A dodge command went out for this lobby (not just decided: a non-leader or the cap doesn't leave). */
+    private boolean leaving;
     private long startAt;
     private int count, max, before;
     private final List<String> joinBurst = new ArrayList<>(), quitBurst = new ArrayList<>();
@@ -222,7 +225,7 @@ public final class LobbyPlugin implements Plugin {
         partyNicks.clear();
         realTab.clear();
         plainJoins.clear();
-        pregame = started = dodged = openDodged = false;
+        pregame = started = dodged = openDodged = leaving = false;
         startAt = 0;
         count = max = before = 0;
         asked = answered = askDone = false;
@@ -485,6 +488,7 @@ public final class LobbyPlugin implements Plugin {
         mine.addAll(named);
         mine.addAll(rest.subList(0, Math.min(more, rest.size())));
         openQueueCheck(Math.max(0, before - Math.max(here, partySize() - 1 - (mine.size() - 1))), false);
+        if (!leaving && pregame) ctx.events().post(new PregameEvent(PregameEvent.Kind.READY, null));
         spotNicks(mine, me, true);
         Group g = addGroup(mine, true, null);
         int missing = more - Math.min(more, rest.size());
@@ -771,6 +775,8 @@ public final class LobbyPlugin implements Plugin {
         capSaid = false;
         recentDodges.addLast(now);
         say("§cDodging" + Style.SEP + what);
+        leaving = true;
+        ctx.events().post(new PregameEvent(PregameEvent.Kind.DODGED, prism.api.game.Text.plain(what)));
         if (pcDodges.get() && partySize() > 1) {
             // After the dodge command (two at once can get Hypixel's slow down).
             ctx.scheduler().later(500, () -> { if (System.currentTimeMillis() >= slowUntil) ctx.game().sendChat("/pc " + partyNotice); });
