@@ -7,6 +7,10 @@ next release go under "Unreleased" (main only releases when the version changes)
 ## Unreleased
 - Stats: up to 10 tab columns (was 6)
 - Nicks: Auto block nicks blocks unnamed nicks on other teams, so the block list can name them, and unblocks them once named
+- Name tags: no lines above players whose name the game hides (everyone in a Hypixel game) on Badlion and vanilla
+- Pregame: a nicked teammate no longer counts as a nick, so Auto Dodge won't dodge your own party
+- Name tags: lines above names are drawn by Prism itself, so Badlion's badge no longer lands on top of them
+- Nicks: no Nick named alert for someone in your party
 
 ## 0.42.1
 - App: client logos are built in, so Lunar, Badlion and Minecraft show theirs right away

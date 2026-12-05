@@ -115,7 +115,7 @@ public class Minecraft {
         return renderManager;
     }
     public net.minecraft.entity.Entity getRenderViewEntity() { return thePlayer; }
-    /** This frame's name tags: 0 none, 1 the game's labels (vanilla), 2 drawn its own way (Lunar). */
+    /** This frame's name tags: 0 none, 1 the game's labels (vanilla), 2 drawn its own way (Lunar), 3 hidden (vanilla in a Hypixel game). */
     private static int labels;
 
     /** Whether this frame's labels are printed (a real game draws them every frame; tests look at one). */
@@ -127,7 +127,7 @@ public class Minecraft {
         for (net.minecraft.entity.player.EntityPlayer p : theMinecraft.theWorld.playerEntities) {
             if (p == theMinecraft.thePlayer) continue;
             if (labels == 1) theMinecraft.render.renderName(p, 0, 64, 0);
-            else theMinecraft.render.renderOwnName(p);
+            else if (labels == 2) theMinecraft.render.renderOwnName(p);
         }
     }
     public net.minecraft.world.World theWorld;
@@ -387,7 +387,7 @@ public class Minecraft {
             if (frame++ % 2 == 0) theMinecraft.runTick();
             theMinecraft.network();
             // name tags of the other players for one frame: the game's way, or the client's own
-            labels = theMinecraft.theWorld == null ? 0 : flag("labels") ? 1 : flag("ownlabels") ? 2 : 0;
+            labels = theMinecraft.theWorld == null ? 0 : flag("labels") ? 1 : flag("ownlabels") ? 2 : flag("hiddenlabels") ? 3 : 0;
             if (labels != 0) System.out.println("GAME LABELS start");
             theMinecraft.entityRenderer.renderWorldPass(2, 0.5f, System.nanoTime());
             if (labels != 0) System.out.println("GAME LABELS end");

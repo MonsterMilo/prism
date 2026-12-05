@@ -10,13 +10,16 @@ import java.util.function.Supplier;
 import prism.api.Logger;
 
 /**
- * Plugins' lines above players' name tags, drawn with the game's own label code
+ * Plugins' lines above players' name tags, drawn the way the game draws a name label
  * ({@code Render.renderLivingLabel}) so they look like the name and keep its distance and walls.
+ * It's done here rather than by calling that method, since clients add their own bits to it
+ * (Badlion puts its badge on every label, where the name's would go).
  *
  * <p>Two ways in: right after the game drew a player's name label (vanilla, Forge), each line goes one
  * row higher. Clients that draw names their own way (Lunar) never get there, so after the world is drawn
  * every player whose lines weren't drawn that frame gets them at the spot the game puts the name
- * (as the Prism mod did).
+ * (as the Prism mod did). Once the game's own labels have carried lines, that second way is off: a
+ * player the game then draws no name for has it hidden (Hypixel hides everyone's in a game).
  */
 public final class NametagRenderer {
     /** Lines for a player, bottom first; and whether any player has one. */
@@ -56,7 +59,7 @@ public final class NametagRenderer {
             if (lines.isEmpty()) return;
             // only above the name itself, not the score under it or another label
             if (!text.equals(m.call("IChatComponent#getFormattedText", m.call("Entity#getDisplayName", entity)))) return;
-            draw(render, entity, lines, x, y, z, max);
+            draw(entity, lines, x, y, z);
             labelled.add(entity);
             said("label");
         } catch (Throwable t) {
@@ -68,7 +71,8 @@ public final class NametagRenderer {
     public void world(float partialTicks, Model model) {
         if (failed || drawing) return;
         try {
-            if (!model.any()) return;
+            // this client draws names with the game's labels: no name means the game hid it
+            if (saidLabel || !model.any()) return;
             Object mc = minecraft.get();
             Object world = mc == null ? null : m.get("Minecraft#theWorld", mc);
             Object me = world == null ? null : m.get("Minecraft#thePlayer", mc);
@@ -92,10 +96,8 @@ public final class NametagRenderer {
                 double x = lerp(p, "X", partialTicks) - vx, y = lerp(p, "Y", partialTicks) - vy, z = lerp(p, "Z", partialTicks) - vz;
                 double d = x * x + y * y + z * z;
                 if (d > MAX_DIST * MAX_DIST) continue;
-                Object render = m.call("RenderManager#getEntityRenderObject", rm, p);
-                if (render == null) continue;
                 // where the name goes: one row up when the score under it shows
-                draw(render, p, lines, x, y + (score && d < SCORE_DIST_SQ ? ROW : 0), z, (int) MAX_DIST);
+                draw(p, lines, x, y + (score && d < SCORE_DIST_SQ ? ROW : 0), z);
                 drew = true;
                 said("world");
             }
@@ -141,12 +143,46 @@ public final class NametagRenderer {
         return true;
     }
 
-    private void draw(Object render, Object entity, List<String> lines, double x, double y, double z, int max) throws Exception {
+    private void draw(Object entity, List<String> lines, double x, double y, double z) throws Exception {
         drawing = true;
         try {
-            for (int i = 0; i < lines.size(); i++) m.call("Render#renderLivingLabel", render, entity, lines.get(i), x, y + ROW * (i + 1), z, max);
+            Object mc = minecraft.get();
+            Object font = m.get("Minecraft#fontRendererObj", mc);
+            Object rm = m.call("Minecraft#getRenderManager", mc);
+            float yaw = (float) num(m.get("RenderManager#playerViewY", rm)), pitch = (float) num(m.get("RenderManager#playerViewX", rm));
+            double top = y + num(m.get("Entity#height", entity)) + 0.5;
+            for (int i = 0; i < lines.size(); i++) label(font, lines.get(i), x, top + ROW * (i + 1), z, yaw, pitch);
         } finally {
             drawing = false;
+        }
+    }
+
+    /** One label, as 1.8.9's renderLivingLabel draws it: faint through walls, bright where seen. */
+    private void label(Object font, String text, double x, double y, double z, float yaw, float pitch) {
+        float s = 0.016666668f * 1.6f;
+        m.callStatic("GlStateManager#pushMatrix");
+        try {
+            m.callStatic("GlStateManager#translate(FFF)V", (float) x, (float) y, (float) z);
+            m.callStatic("GlStateManager#rotate(FFFF)V", -yaw, 0f, 1f, 0f);
+            m.callStatic("GlStateManager#rotate(FFFF)V", pitch, 1f, 0f, 0f);
+            m.callStatic("GlStateManager#scale(FFF)V", -s, -s, s);
+            m.callStatic("GlStateManager#disableLighting");
+            m.callStatic("GlStateManager#depthMask", false);
+            m.callStatic("GlStateManager#disableDepth");
+            int w = (Integer) m.call("FontRenderer#getStringWidth", font, text) / 2;
+            m.callStatic("Gui#drawRect", -w - 1, -1, w + 1, 8, 0x40000000);   // sets its own blend, and turns it off after
+            m.callStatic("GlStateManager#enableBlend");
+            m.callStatic("GlStateManager#tryBlendFuncSeparate", 770, 771, 1, 0);
+            m.callStatic("GlStateManager#enableTexture2D");
+            m.call("FontRenderer#drawString(Ljava/lang/String;III)I", font, text, -w, 0, 553648127);
+            m.callStatic("GlStateManager#enableDepth");
+            m.callStatic("GlStateManager#depthMask", true);
+            m.call("FontRenderer#drawString(Ljava/lang/String;III)I", font, text, -w, 0, -1);
+            m.callStatic("GlStateManager#enableLighting");
+            m.callStatic("GlStateManager#disableBlend");
+            m.callStatic("GlStateManager#color(FFFF)V", 1f, 1f, 1f, 1f);
+        } finally {
+            m.callStatic("GlStateManager#popMatrix");
         }
     }
 
