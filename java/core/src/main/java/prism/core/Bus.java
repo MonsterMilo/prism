@@ -99,6 +99,8 @@ final class Bus {
             // who's risky: only Prism's Blacklist Tags says so (the sniper finder trusts it)
             if (event instanceof prism.api.tags.PlayerTaggedEvent && !"tags".equals(name))
                 throw new IllegalArgumentException("PlayerTaggedEvent is posted by Prism's Blacklist Tags only");
+            if (event instanceof prism.api.lobby.PregameEvent && !"lobby".equals(name))
+                throw new IllegalArgumentException("PregameEvent is posted by Prism's Pregame only");
             return Bus.this.post(event);
         }
 

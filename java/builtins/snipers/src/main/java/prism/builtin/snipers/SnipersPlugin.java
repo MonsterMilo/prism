@@ -27,6 +27,7 @@ import prism.api.event.ChatReceiveEvent;
 import prism.api.event.LocationEvent;
 import prism.api.hypixel.Location;
 import prism.api.json.Json;
+import prism.api.lobby.PregameEvent;
 import prism.api.settings.Section;
 import prism.api.settings.Setting;
 import prism.api.source.Reply;
@@ -47,8 +48,11 @@ public final class SnipersPlugin implements Plugin {
     private static final long SHMEADO_PAUSE = 60_000;
     /** A failed check is tried again after this long. */
     private static final long RETRY = 30_000;
-    /** Pregame check rounds: the first soon after you join, then every few seconds while snipers queue in. */
-    private static final long FIRST_ROUND = 1_500, ROUND_EVERY = 15_000;
+    /**
+     * Pregame check rounds: the first once Pregame says the lobby stays (not dodged for being open),
+     * or after {@link #READY_WAIT} without word (Pregame off), then every few seconds while snipers queue in.
+     */
+    private static final long READY_WAIT = 2_500, ROUND_EVERY = 15_000;
     private static final int ROUNDS = 6;
     /** At most this many Hypixel status checks in one pregame. */
     private static final int HYPIXEL_PER_PREGAME = 40;
@@ -87,7 +91,7 @@ public final class SnipersPlugin implements Plugin {
             this.mode = mode;
             this.map = map;
             this.at = at;
-            this.nextRound = at + FIRST_ROUND;
+            this.nextRound = at + READY_WAIT;
         }
     }
 
@@ -110,6 +114,7 @@ public final class SnipersPlugin implements Plugin {
         load();
 
         ctx.events().on(PlayerTaggedEvent.class, this::onTagged);
+        ctx.events().on(PregameEvent.class, this::onPregame);
         ctx.events().on(LocationEvent.class, e -> ctx.scheduler().runOnClientThread(() -> onLocation(e.location())));
         ctx.events().on(ChatReceiveEvent.class, e -> {
             if (e.type() != ChatReceiveEvent.Type.ACTION_BAR && pregame != null && e.message().trim().equals(START_LINE)) pregame.started = true;
@@ -251,8 +256,26 @@ public final class SnipersPlugin implements Plugin {
         boolean bw = loc != null && loc.is("BEDWARS") && loc.inGame() && loc.map() != null && loc.mode() != null;
         if (bw && pregame != null && loc.mode().equals(pregame.mode) && loc.map().equals(pregame.map) && !pregame.started
                 && System.currentTimeMillis() - pregame.at < 5_000) return;   // the same server told twice
-        pregame = bw ? new Pregame(loc.mode(), loc.map(), System.currentTimeMillis()) : null;
+        long now = System.currentTimeMillis();
+        pregame = bw ? new Pregame(loc.mode(), loc.map(), now) : null;
+        if (pregame != null && now - readyAt < 3_000) pregame.nextRound = now;   // Pregame already said it stays
         urgent.clear();
+    }
+
+    /** When Pregame last said a lobby stays: its word can come just before the new location does. */
+    private long readyAt;
+
+    /** Auto Dodge's word: check at once if the lobby stays, stop if it's left. */
+    private void onPregame(PregameEvent e) {
+        long now = System.currentTimeMillis();
+        Pregame p = pregame;
+        if (e.kind() == PregameEvent.Kind.DODGED) {
+            if (p != null) p.started = p.noneSaid = true;   // leaving: no more lookups, no "none found"
+            urgent.clear();
+            return;
+        }
+        readyAt = now;
+        if (p != null && p.rounds == 0) p.nextRound = now;
     }
 
     private void pregameRound(long now) {
