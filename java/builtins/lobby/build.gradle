@@ -7,3 +7,11 @@ processResources {
     inputs.property 'version', project.version
     filesMatching('plugin.properties') { expand(version: project.version) }
 }
+// SnipersSelfTest (src/test) checks the sniper list's scheduling and pregame matching; it runs on every build
+dependencies { testImplementation project(':api') }
+tasks.named('test') { enabled = false }
+tasks.register('selfTest', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'prism.builtin.lobby.SnipersSelfTest'
+}
+tasks.named('check') { dependsOn 'selfTest' }

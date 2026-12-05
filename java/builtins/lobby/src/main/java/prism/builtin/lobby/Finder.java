@@ -1,4 +1,4 @@
-package prism.builtin.snipers;
+package prism.builtin.lobby;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -111,6 +111,18 @@ final class Finder {
     }
 
     void clear() { entries.clear(); }
+
+    /** Takes off everyone but the shared Urchin list's snipers (those come from Urchin, not you); returns how many went. */
+    int clearOwn() {
+        int n = 0;
+        for (java.util.Iterator<Entry> it = entries.values().iterator(); it.hasNext(); ) {
+            Entry e = it.next();
+            if (e.why != null && e.why.startsWith(URCHIN) && !e.manual) continue;
+            it.remove();
+            n++;
+        }
+        return n;
+    }
 
     /** When this sniper is next due for a status check (Long.MAX_VALUE: never). */
     static long due(Entry e) {

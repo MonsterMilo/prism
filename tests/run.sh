@@ -396,9 +396,8 @@ wait_for "$O" "${TAG}§7Enabled §fHookTest"
 wait_for "$L" "settings at enable speed=2.0 mode=Slow count=10 flag=true name=alex"
 say "/prism plugins"
 wait_for "$O" "Plugins §8(2) §8» §7§aExample"
-grep -q "Built in §8» §7§aStats§7, §aNicks§7, §aBlacklist Tags§7, §aPregame§7, §aAnticheat§7, §aHelpers§7, §aVisuals§7, §aSnipers$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Pregame, Anticheat, Helpers, Visuals, Snipers) on their own line"
-# built-in Snipers: an empty sniper list says how to fill it
-grep -q "enabled Snipers " "$L" || fail "built-in Snipers not enabled"
+grep -q "Built in §8» §7§aStats§7, §aNicks§7, §aBlacklist Tags§7, §aPregame§7, §aAnticheat§7, §aHelpers§7, §aVisuals$" "$O" || fail "/prism list didn't show the built-ins (Stats, Nicks, Blacklist Tags, Pregame, Anticheat, Helpers, Visuals) on their own line"
+# Pregame's sniper finder: an empty sniper list says how to fill it
 say "/sniper"
 wait_for "$O" "${TAG}§7No snipers yet"
 echo "ok  settings: schema, /prism set, clamping, saving, app edits and buttons, plugins on/off, values kept"

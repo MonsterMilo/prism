@@ -28,7 +28,8 @@ import prism.api.settings.Section;
 import prism.api.settings.Setting;
 
 /**
- * Pregame: the parties that join your Bed Wars pregame lobby, nicks among them, and Auto Dodge.
+ * Pregame: the parties that join your Bed Wars pregame lobby, nicks among them, Auto Dodge, and the
+ * sniper finder ({@link Snipers}).
  *
  * <p>How parties are told apart (from Party Counter's recorded lobbies): a party's join lines come
  * a few ms apart, separate parties 50 ms or more. Pregame names are scrambled and every pregame
@@ -135,6 +136,9 @@ public final class LobbyPlugin implements Plugin {
     }
     private static final class PartyWait { int missing; final Group group; final long until; PartyWait(int m, Group g, long u) { missing = m; group = g; until = u; } }
 
+    /** The sniper finder (its own class: it keeps its own list and checks). */
+    private final Snipers snipers = new Snipers();
+
     @Override
     public void onEnable(PluginContext ctx) {
         this.ctx = ctx;
@@ -155,6 +159,8 @@ public final class LobbyPlugin implements Plugin {
         split = d.toggle("split", "Party didn't all get in", false).describe("Dodges when your party doesn't all make it in").needs(dodgeOn);
         command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge").needs(dodgeOn);
 
+        snipers.start(ctx, ctx.settings().section("snipers", "Sniper finder").describe("Known snipers on your mode and map"));
+
         Section pc = ctx.settings().section("partychat", "Party chat").describe("Only while you're in a party");
         pcDodges = pc.toggle("dodges", "Dodge notices", false).describe("Says why you dodged in party chat").needs(dodgeOn);
         pcCount = pc.toggle("count", "Dodge count", false).describe("Says how many dodges it took once a game starts").needs(dodgeOn);
@@ -172,6 +178,7 @@ public final class LobbyPlugin implements Plugin {
 
     @Override
     public void onDisable() {
+        snipers.stop();
         cancel(joinTimer);
         cancel(quitTimer);
         cancel(partyTimer);
