@@ -15,6 +15,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Stats: no bold numbers in tab
 - Nicks and Blacklist Tags: add your own sources by pasting a URL under the built-in ones
 - Menu: long source lists fold away under Show
+- Anticheat: never flags spectators, and in replays only flags at 1.0x while playing (not paused or sped up or slowed down)
 - Cheat checks: falling through a cobweb no longer flags Stasis or Timer
 - Bug reports: `/prism clientreport` saves how your client changed the game code Prism hooks, and Report a bug sends it
 
