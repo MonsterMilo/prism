@@ -502,7 +502,10 @@ final class Engine {
             // else's updates is a reload, not their movement.
             case "selfTeleport": addStall(t, t + 1500, true); break;
             case "chunk": world.chunk(d.chunkX, d.chunkZ, d.groundUp, d.bitMap, d.data); break;
-            case "bulk": world.bulk(d.xs, d.zs, d.bitMaps, d.data, d.sky); break;
+            case "bulk":
+                if (d.columns != null) world.columns(d.xs, d.zs, d.bitMaps, d.columns, d.sky);
+                else world.bulk(d.xs, d.zs, d.bitMaps, d.data, d.sky);
+                break;
             case "spawn": spawn(d, t); break;
             case "move": move(d, false, t); break;
             case "teleport": move(d, true, t); break;

@@ -106,7 +106,7 @@ public final class NicksPlugin implements Plugin {
         aurora = ctx.sources().source("aurora", "Aurora", "Number denicker", "bordic.xyz")
                 .key("?key").test("/api/v2/resources/lookup/finals?value=1000&range=0&max=1");
         denickerApi = ctx.sources().source("denicker", "Denicker", "Nick lookups", "http://denicker.ignorelist.com:5025")
-                .key("?key").test("/nick?sources=GAME&nick=Technoblade");
+                .key("X-API-Key").test("/nick?sources=GAME&nick=Technoblade");   // no https there: a header keeps the key out of logged addresses
         Section ext = ctx.settings().section("sources", "External sources").describe("Each needs your key");
         // each source's key first, then what uses it
         ext.source(aurora);

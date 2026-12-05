@@ -21,7 +21,7 @@ import prism.core.net.Connections;
  */
 public final class Prism {
 
-    public static final String VERSION = "0.43.0";
+    public static final String VERSION = "0.44.0";
 
     private static final AtomicBoolean running = new AtomicBoolean();
     /** Set while any Prism core runs in this game, so a second copy (another class loader) never starts. */
@@ -70,6 +70,8 @@ public final class Prism {
             Bus b = bus;
             connections = new Connections(new Connections.Poster() {
                 public <E> E post(E event) { return b.post(event); }
+
+                public boolean listens(Class<?> type) { return b.hasListeners(type); }
             }, CoreLog.forSource("network"), mappings);
             Connections conns = connections;
             CommandRegistry commands = new CommandRegistry(game);

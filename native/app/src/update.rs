@@ -296,12 +296,21 @@ pub fn swap(exe: &Path, new: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Once Prism.exe is code signed, an update must be signed by the same publisher: someone who
-/// could change a release on GitHub still can't get a build through the signing service.
-/// An unsigned exe (all builds before signing started) accepts the first signed one.
-pub fn check_signer(exe: &Path, new: &Path) -> Result<(), String> {
-    let Some(mine) = signer(exe) else { return Ok(()) };
-    match signer(new) {
+/// The publisher Prism's releases are code signed as, once they are (set it here then). Until
+/// then only the Ed25519 signature above vouches for an update.
+pub const PUBLISHER: Option<&str> = None;
+
+/// Once Prism is code signed, an update must be signed by that publisher: someone who could change
+/// a release on GitHub still can't get a build through the signing service. The publisher is the
+/// one built in (`PUBLISHER`), never whoever signed the running exe or the first signed update
+/// to come along (that would let one bad update decide who signs the next ones).
+pub fn check_signer(_exe: &Path, new: &Path) -> Result<(), String> {
+    check_signer_as(PUBLISHER.map(String::from), signer(new))
+}
+
+fn check_signer_as(want: Option<String>, theirs: Option<String>) -> Result<(), String> {
+    let Some(mine) = want else { return Ok(()) };
+    match theirs {
         Some(theirs) if theirs == mine => Ok(()),
         Some(theirs) => Err(format!("the new version is signed by {theirs}, not {mine}")),
         None => Err(format!("the new version isn't signed by {mine}")),
@@ -593,6 +602,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn signer_is_the_built_in_publisher() {
+        // not signed yet: nothing to match
+        assert_eq!(check_signer_as(None, Some("Someone".into())), Ok(()));
+        assert_eq!(check_signer_as(None, None), Ok(()));
+        // signed: only that publisher
+        assert_eq!(check_signer_as(Some("Prism".into()), Some("Prism".into())), Ok(()));
+        assert!(check_signer_as(Some("Prism".into()), Some("Someone".into())).is_err());
+        assert!(check_signer_as(Some("Prism".into()), None).is_err());
+    }
+
     /// Windows only, run by CI: a signed file names its publisher, a fresh build has none.
     #[test]
     #[ignore]
@@ -610,7 +630,6 @@ mod tests {
         let me = std::env::current_exe().unwrap();
         assert_eq!(signer(&me), None);
         assert_eq!(check_signer(&me, &me), Ok(()));
-        assert!(check_signer(edge, &me).is_err() || !edge.exists());
     }
 
     #[test]

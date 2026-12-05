@@ -112,6 +112,7 @@ struct Snapshot {
     games: Vec<GameProcess>,
     plugins: Vec<files::PluginFile>,
     disabled: Vec<String>,
+    untrusted: Vec<String>,
     schemas: HashMap<String, Vec<files::SectionSchema>>,
     values: HashMap<String, Map<String, Value>>,
     sources: Option<Vec<files::SourceState>>,
@@ -156,6 +157,7 @@ impl Snapshot {
         let mut plugins = files::builtins();
         plugins.extend(files::plugins(home));
         let disabled = files::disabled(home);
+        let untrusted = files::untrusted(home);
         let mut schemas = HashMap::new();
         let mut values = HashMap::new();
         let ids = plugins.iter().filter_map(|p| p.id.clone());
@@ -183,7 +185,7 @@ impl Snapshot {
             }
         }
         let icons = icon_cache.iter().filter_map(|(pid, (icon, _))| icon.clone().map(|i| (*pid, i))).collect();
-        Snapshot { taken, games, plugins, disabled, schemas, values, sources, log, app_log, agent, icons }
+        Snapshot { taken, games, plugins, disabled, untrusted, schemas, values, sources, log, app_log, agent, icons }
     }
 }
 
@@ -270,6 +272,8 @@ struct App {
     plugins: Vec<files::PluginFile>,
     /// plugin ids switched off
     disabled: Vec<String>,
+    /// plugin ids kept off since they aren't from the catalog
+    untrusted: Vec<String>,
     /// plugin id -> settings layout and values (from config\)
     schemas: HashMap<String, Vec<files::SectionSchema>>,
     values: HashMap<String, Map<String, Value>>,
@@ -378,6 +382,7 @@ impl App {
             logo_textures: HashMap::new(),
             plugins: Vec::new(),
             disabled: Vec::new(),
+            untrusted: Vec::new(),
             schemas: HashMap::new(),
             values: HashMap::new(),
             sources: None,
@@ -535,6 +540,7 @@ impl App {
         self.icons = snap.icons;
         self.plugins = snap.plugins;
         self.disabled = snap.disabled;
+        self.untrusted = snap.untrusted;
         self.schemas = snap.schemas;
         self.values = snap.values;
         self.sources = snap.sources;

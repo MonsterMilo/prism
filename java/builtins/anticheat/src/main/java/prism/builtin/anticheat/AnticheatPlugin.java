@@ -72,7 +72,15 @@ public final class AnticheatPlugin implements Plugin {
     private static final java.util.Set<String> ALWAYS = new java.util.HashSet<>(java.util.Arrays.asList(
             "S01PacketJoinGame", "S07PacketRespawn", "S38PacketPlayerListItem", "S3EPacketTeams"));
 
-    private volatile Location where;
+    /**
+     * Packets are read and checked on this thread, in the order they came, so the network thread
+     * only hands them over (chunks are big, and the checks take a moment).
+     */
+    private java.util.concurrent.ThreadPoolExecutor worker;
+    /** Packets waiting at most: past this they're dropped (and it says so once). */
+    private static final int QUEUE = 20_000;
+
+        private volatile Location where;
     private volatile Set<String> party = Collections.emptySet();   // your party's uuids, you too
 
     @Override
@@ -83,6 +91,15 @@ public final class AnticheatPlugin implements Plugin {
         alert = ctx.alerts().kind("cheat", "Cheat", 0xFFAA00AA, Route.CARD, Route.CHAT, Route.SOUND).priority(1);
 
         packets = new Packets(ctx.game());
+        worker = new java.util.concurrent.ThreadPoolExecutor(1, 1, 0, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.ArrayBlockingQueue<>(QUEUE), r -> {
+                    Thread t = new Thread(r, "Prism Anticheat");
+                    t.setDaemon(true);
+                    t.setPriority(Thread.NORM_PRIORITY - 1);
+                    return t;
+                }, (r, ex) -> {
+                    if (!ex.isShutdown() && firstTime("queue")) ctx.log().warn("checks fell behind: some packets skipped (said once)");
+                });
         ac = new Adapter(new Cfg(), this::flag);
         ac.onError = (type, e) -> {
             if (firstTime("check:" + type)) ctx.log().error("check failed on " + type + " (said once)", e);
@@ -103,9 +120,26 @@ public final class AnticheatPlugin implements Plugin {
 
     @Override
     public void onDisable() {
+        java.util.concurrent.ThreadPoolExecutor w = worker;
+        worker = null;
+        if (w != null) {
+            w.shutdownNow();
+            try {
+                w.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         synchronized (lock) {
             ac.world();
         }
+        packets.close();
+    }
+
+    /** Runs on the checks' thread, after everything handed over before it. */
+    private void queue(Runnable r) {
+        java.util.concurrent.ThreadPoolExecutor w = worker;
+        if (w != null) w.execute(r);
     }
 
     // ------------------------------------------------------------------ where you are
@@ -114,13 +148,17 @@ public final class AnticheatPlugin implements Plugin {
         where = loc;
         party = Collections.emptySet();
         boolean feed = loc == null || (loc.is("BEDWARS") && loc.inGame()) || replay();
-        synchronized (lock) {
-            if (feeding && !feed) ac.world();   // a lobby or another game: nothing to check, drop the last world
-            feeding = feed;
-            said.clear();
-            seen.clear();
-            partySaid.clear();
-        }
+        boolean drop = feeding && !feed;
+        feeding = feed;
+        // after the packets already handed over, which belong to the last place
+        queue(() -> {
+            synchronized (lock) {
+                if (drop) ac.world();   // a lobby or another game: nothing to check, drop the last world
+                said.clear();
+                seen.clear();
+                partySaid.clear();
+            }
+        });
         if (loc != null && loc.is("BEDWARS") && loc.inGame()) {
             ctx.hypixel().party().thenAccept(this::partyIs).exceptionally(e -> null);
         }
@@ -160,21 +198,27 @@ public final class AnticheatPlugin implements Plugin {
         return false;
     }
 
-    // ------------------------------------------------------------------ packets (network thread)
+    // ------------------------------------------------------------------ packets (handed over on the network thread)
 
     private void onPacket(PacketReceiveEvent e) {
         Integer id = Packets.SERVER.get(e.name());
         if (id == null) return;
         boolean checking = anyOn() && feeding;
         if (!checking && !ALWAYS.contains(e.name())) return;   // not read at all: chunks are big
-        Wire.Pk p = read(e.packet(), id);
+        Object packet = e.packet();
+        double real = System.currentTimeMillis();
+        queue(() -> received(packet, id, checking, real));
+    }
+
+    /** The checks' thread. */
+    private void received(Object packet, int id, boolean checking, double real) {
+        Wire.Pk p = read(packet, id);
         if (p == null) return;
         synchronized (lock) {
             ac.track(p);
             boolean newWorld = p.name.equals("login") || p.name.equals("respawn");
             if (newWorld) feeding = true;   // until its location says otherwise
             if (!checking && !newWorld) return;
-            double real = System.currentTimeMillis();
             ac.packet(p, time(real), real);
         }
     }
@@ -183,18 +227,25 @@ public final class AnticheatPlugin implements Plugin {
         Integer id = Packets.CLIENT.get(e.name());
         if (id == null) return;
         if (!feeding || !anyOn()) return;
+        Object packet = e.packet();
+        double real = System.currentTimeMillis();
+        queue(() -> sent(packet, id, real));
+    }
+
+    /** The checks' thread. */
+    private void sent(Object packet, int id, double real) {
         Wire.Pk p;
         try {
             if (!packets.ready()) return;
-            p = Wire.client(id, packets.bytes(e.packet()));
+            p = Wire.client(id, packets.bytes(packet));
         } catch (Exception ex) {
-            failed(e.name(), ex);
+            failed(packet.getClass().getSimpleName(), ex);
             return;
         }
         if (p == null) return;
         synchronized (lock) {
             if (!anyOn()) return;
-            double t = time(System.currentTimeMillis());
+            double t = time(real);
             if (p.name.equals("position")) ac.self(p.x, p.y, p.z, t);
             else if (p.flags != 255) ac.selfPlace(t);
         }
@@ -203,6 +254,10 @@ public final class AnticheatPlugin implements Plugin {
     private Wire.Pk read(Object packet, int id) {
         try {
             if (!packets.ready()) return null;
+            if (id == 0x21 || id == 0x26) {
+                Wire.Pk p = packets.chunk(packet, id);
+                if (p != null) return p;
+            }
             byte[] b = packets.bytes(packet);
             return Wire.parse(id, b, 0, b.length, true);
         } catch (Exception ex) {
