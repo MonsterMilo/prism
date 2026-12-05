@@ -12,6 +12,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Name tags: lines above names are drawn by Prism itself, so Badlion's badge no longer lands on top of them
 - Nicks: no Nick named alert for someone in your party
 - Nicks: looks nicks up in Bedlify and TrickAPI too, each with your own key; the newest record wins
+- Stats: no bold numbers in tab
 - Nicks and Blacklist Tags: add your own sources by pasting a URL under the built-in ones
 - Menu: long source lists fold away under Show
 - Bug reports: `/prism clientreport` saves how your client changed the game code Prism hooks, and Report a bug sends it

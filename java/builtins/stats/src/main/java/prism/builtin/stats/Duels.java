@@ -80,7 +80,7 @@ final class Duels {
         "Godlike", "Celestial", "Divine", "Ascended"};
     private static final String COLOURS = "8f6324e5bdc";
 
-    /** "§6Gold III", bold from Legend up; "" below Rookie. */
+    /** "§6Gold III"; "" below Rookie. */
     String title() {
         long w = groupWins / (overall ? 2 : 1);
         int div = -1;
@@ -88,7 +88,7 @@ final class Duels {
         if (div < 0) return "";
         long step = div + 1 < AT.length ? (AT[div + 1] - AT[div]) / 5 : 10000;
         int level = (int) Math.min(div + 1 < AT.length ? 5 : 50, 1 + (w - AT[div]) / step);
-        return "§" + COLOURS.charAt(div) + (div >= 5 ? "§l" : "") + NAMES[div] + (level > 1 ? " " + roman(level) : "");
+        return "§" + COLOURS.charAt(div) + NAMES[div] + (level > 1 ? " " + roman(level) : "");
     }
 
     /** The division's rank, for sorting (wins in the title's group). */

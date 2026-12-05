@@ -43,7 +43,7 @@ enum Stat {
         return NONE;
     }
 
-    // colour steps, best first: dark purple (bold), pink, dark red (bold), red, gold, yellow, dark green, green, white
+    // colour steps, best first: dark purple, pink, dark red, red, gold, yellow, dark green, green, white
     private static final char[] TIER = {'5', 'd', '4', 'c', '6', 'e', '2', 'a', 'f'};
     private static final double[] T_FKDR = {100, 50, 30, 20, 10, 7, 5, 3, 1};
     private static final double[] T_WLR = {30, 15, 9, 6, 3, 2.1, 1.5, 0.9, 0.3};
@@ -100,11 +100,10 @@ enum Stat {
         return code(v, steps, colours) + text;
     }
 
-    /** A value's colour code: its step's colour, the dark top ones bold so they read on the tab's dark background. */
+    /** A value's colour code: its step's colour (never bold). */
     static String code(double v, double[] steps, boolean colours) {
         if (!colours) return "§7";
-        char c = tier(v, steps);
-        return c == '5' || c == '4' ? "§" + c + "§l" : "§" + c;
+        return "§" + tier(v, steps);
     }
 
     static char tier(double v, double[] steps) {
