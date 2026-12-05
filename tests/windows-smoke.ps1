@@ -23,10 +23,20 @@ function WaitFor($what, $seconds, [scriptblock]$ok) {
 function AgentLoaded { (Get-Process -Id $game.Id).Modules | Where-Object { $_.ModuleName -like 'prism_agent*' } }
 
 # the fake game, as tests/run.sh builds it
-$netty = Get-ChildItem "$env:USERPROFILE\.gradle\caches\modules-2" -Recurse -Filter 'netty-all-4.0.23.Final.jar' -ErrorAction SilentlyContinue | Select-Object -First 1
+# Gradle's cache (CI sets GRADLE_USER_HOME), else Maven Central, tried a few times
+$gradleHome = if ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { "$env:USERPROFILE\.gradle" }
+$netty = Get-ChildItem "$gradleHome\caches\modules-2" -Recurse -Filter 'netty-all-4.0.23.Final.jar' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($netty) { $netty = $netty.FullName } else {
     $netty = "$w\netty.jar"
-    Invoke-WebRequest -UseBasicParsing -Uri 'https://repo1.maven.org/maven2/io/netty/netty-all/4.0.23.Final/netty-all-4.0.23.Final.jar' -OutFile $netty
+    for ($try = 1; ; $try++) {
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://repo1.maven.org/maven2/io/netty/netty-all/4.0.23.Final/netty-all-4.0.23.Final.jar' -OutFile $netty
+            break
+        } catch {
+            if ($try -ge 4) { throw }
+            Start-Sleep -Seconds (5 * $try)
+        }
+    }
 }
 $src = Join-Path $root 'tests\fake-game\src'
 $files = Get-ChildItem "$src\net", "$src\org", "$src\com" -Recurse -Filter *.java | ForEach-Object { $_.FullName }
