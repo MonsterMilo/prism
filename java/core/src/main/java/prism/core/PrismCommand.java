@@ -14,7 +14,8 @@ final class PrismCommand {
     private PrismCommand() {}
 
     static void register(CommandRegistry registry, PluginManager plugins, Catalog catalog, String version, String mappings,
-                         java.util.function.Consumer<String> openMenu, Runnable openHudEditor) {
+                         java.util.function.Consumer<String> openMenu, Runnable openHudEditor,
+                         java.util.function.Supplier<String> clientReport) {
         registry.owned("prism", "Prism").register(Command.builder("prism")
                 .description("Prism itself")
                 .usage("[menu|hud|help|plugins|browse|install|on|off|settings|set|version]")
@@ -31,6 +32,7 @@ final class PrismCommand {
                         case "off": case "disable": toggle(call, plugins, false); break;
                         case "settings": settings(call, plugins); break;
                         case "set": set(call, plugins); break;
+                        case "clientreport": call.reply(clientReport.get()); break;   // unlisted: for bug reports
                         case "version": call.reply("Prism §f" + version + Style.source(mappings + " names")); break;
                         default: throw CommandException.usage();
                     }

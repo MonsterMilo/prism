@@ -470,6 +470,8 @@ pub enum Kind {
     Columns,
     /// a web source's switch and key box, the same as on Sources and keys
     Source,
+    /// the player's own sources: a box to paste a URL into (each URL added shows as a Source row)
+    Sources,
 }
 
 /// One option of a columns setting: its heading, the group it's listed under, its cells for the
@@ -499,6 +501,9 @@ pub struct SettingSchema {
     pub columns: Vec<ColumnSchema>,
     /// source settings: the source's id
     pub source: String,
+    /// a source the player added: the key of the list it's in ("" for others) and its URL
+    pub removes: String,
+    pub url: String,
     /// greyed out while this toggle (a key of the same plugin) is off; "" for none
     pub needs: String,
     /// greyed out while this source is turned off; "" for none
@@ -543,6 +548,7 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
                 "picks" => Kind::Picks,
                 "columns" => Kind::Columns,
                 "source" => Kind::Source,
+                "sources" => Kind::Sources,
                 _ => continue, // from a newer Prism: skip what we can't show
             };
             let num = |k: &str| st.get(k).and_then(Value::as_f64).unwrap_or(0.0);
@@ -556,7 +562,7 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
                 max: num("max"),
                 step: num("step"),
                 decimal: st.get("decimal").and_then(Value::as_bool).unwrap_or(false),
-                options: strings(st, "options"),
+                options: if kind == Kind::Sources { strings(st, "placeholders") } else { strings(st, "options") },
                 labels: strings(st, "labels"),
                 columns: st
                     .get("columns")
@@ -573,6 +579,8 @@ pub fn schema(home: &Path, id: &str) -> Option<Vec<SectionSchema>> {
                     })
                     .unwrap_or_default(),
                 source: str_of(st, "source"),
+                removes: str_of(st, "removes"),
+                url: str_of(st, "url"),
                 needs: str_of(st, "needs"),
                 needs_source: str_of(st, "needsSource"),
             });

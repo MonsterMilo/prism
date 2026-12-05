@@ -21,7 +21,12 @@ public enum SettingType {
     /** Tab list columns: picks shown as an example tab list to drag around. Value: List of String. */
     COLUMNS,
     /** A web source's on switch and key box: the same ones as on Sources and keys. Has no value. */
-    SOURCE;
+    SOURCE,
+    /**
+     * The player's own web sources: a box to paste a URL into, and a source row (with a Remove
+     * button) for each one added. Value: List of String, the URLs.
+     */
+    SOURCES;
 
     /** Buttons and sources hold nothing to save. */
     public boolean valueless() { return this == BUTTON || this == SOURCE; }

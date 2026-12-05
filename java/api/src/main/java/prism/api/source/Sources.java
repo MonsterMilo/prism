@@ -35,4 +35,23 @@ public interface Sources {
      * ({@code /v2/player?uuid=}) are shared by every plugin for 10 minutes, so asking again is free.
      */
     Source hypixel();
+
+    /**
+     * The source for a URL the player added ({@link prism.api.settings.Section#customSources}):
+     * named after its site, with a key box when the URL has {@code {key}} in it. The same URL gives the
+     * same source (and key) to every plugin.
+     */
+    Source custom(String url, String what);
+
+    /** What to pass to {@link Source#get} for a URL the player added: its path and query, placeholders left in. */
+    static String path(String url) {
+        int from = url.indexOf("://");
+        from = from < 0 ? 0 : from + 3;
+        for (int i = from; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c == '/') return url.substring(i);
+            if (c == '?') return "/" + url.substring(i);
+        }
+        return "/";
+    }
 }

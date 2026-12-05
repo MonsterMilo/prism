@@ -806,6 +806,11 @@ final class PluginManager {
             this.alertKinds = a == null ? null : a.owned(info.id(), info.name(), settings);
             SourceService src = sources;
             this.webSources = src == null ? null : src.owned(info.name());
+            SourceService.Owned own = webSources;
+            if (own != null) settings.customHost(new PluginSettings.CustomHost() {
+                public prism.api.source.Source custom(String url, String what) { return own.custom(url, what); }
+                public void forget(String url) { own.forget(url); }
+            });
             TabService tb = tab;
             this.tabList = tb == null ? null : tb.owned(info.name());
             NametagService nt = nametags;

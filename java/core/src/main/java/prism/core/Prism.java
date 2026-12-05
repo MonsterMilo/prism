@@ -234,7 +234,8 @@ public final class Prism {
                 if (e.type() == prism.api.event.ChatReceiveEvent.Type.ACTION_BAR && !e.isCancelled()) chatBox.serverActionBar();
             });
             own.on(prism.api.event.RenderOverlayEvent.class, e -> hudService.drawOverlay(e.width(), e.height()));
-            PrismCommand.register(commands, plugins, catalog, VERSION, mappings, m::open, hudService::openEditorLater);   // before plugins can claim /prism
+            PrismCommand.register(commands, plugins, catalog, VERSION, mappings, m::open, hudService::openEditorLater,
+                    () -> hooks.writeReport(dir.resolve("logs"), VERSION));   // before plugins can claim /prism
             plugins.start();
             shutdownHook = new Thread(Prism::exit, "Prism Shutdown");
             Runtime.getRuntime().addShutdownHook(shutdownHook);

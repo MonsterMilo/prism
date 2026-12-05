@@ -103,6 +103,16 @@ pub fn show(
                         ui.vertical(|ui| {
                             ui.set_max_width(ui.available_width() - 8.0);
                             source(ui, &st.source);
+                            // one the player added: a Remove button under it
+                            if !st.removes.is_empty() && Btn::secondary("Remove").small().show(ui).clicked() {
+                                let list = values.get(&st.removes).and_then(Value::as_array).cloned().unwrap_or_default();
+                                let rest: Vec<Value> = list.into_iter().filter(|u| u.as_str() != Some(st.url.as_str())).collect();
+                                actions.push(Action::Save {
+                                    id: id.to_string(),
+                                    key: st.removes.clone(),
+                                    value: Value::Array(rest),
+                                });
+                            }
                         });
                     });
                     ui.add_space(4.0);
@@ -110,6 +120,7 @@ pub fn show(
                     // greyed out while a switch it needs is off, like in the game
                     ui.add_enabled_ui(live(st), |ui| match st.kind {
                         Kind::Picks => picks_row(ui, id, st, current, &mut actions),
+                        Kind::Sources => sources_row(ui, edit, id, st, current, &mut actions),
                         Kind::Columns => columns_row(ui, id, st, current, &mut actions),
                         _ => row(ui, edit, id, st, current, game_running, compact, &mut actions),
                     });
@@ -350,7 +361,7 @@ fn control_width(st: &SettingSchema) -> f32 {
         Kind::Key => 200.0,
         Kind::Color => 50.0,
         Kind::Button => st.label.chars().count() as f32 * 8.0 + 30.0,
-        Kind::Picks | Kind::Columns | Kind::Source => 0.0,
+        Kind::Picks | Kind::Columns | Kind::Source | Kind::Sources => 0.0,
     }
 }
 
@@ -392,6 +403,83 @@ fn picks_row(ui: &mut egui::Ui, id: &str, st: &SettingSchema, current: &Value, a
         let value = Value::Array(next.into_iter().map(|i| Value::String(st.options[i].clone())).collect());
         actions.push(save(value));
     }
+}
+
+/// The player's own sources: a box to paste a URL into and an Add button. The URL then shows as a
+/// source row under this one (the game adds it), with its key box.
+fn sources_row(ui: &mut egui::Ui, edit: &mut EditState, id: &str, st: &SettingSchema, current: &Value, actions: &mut Vec<Action>) {
+    let t = widgets::t(ui);
+    widgets::row(ui, &st.label, &st.description, 0.0, |_| ());
+    let me = (id.to_string(), st.key.clone());
+    let list = current.as_array().cloned().unwrap_or_default();
+    let mut add = false;
+    let mut problem = None;
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        let buf = edit.texts.entry(me.clone()).or_default();
+        let resp = ui.add(
+            egui::TextEdit::singleline(buf)
+                .hint_text("Paste a URL")
+                .desired_width((ui.available_width() - 80.0).max(120.0))
+                .margin(egui::vec2(10.0, 7.0)),
+        );
+        let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if Btn::secondary("Add").show(ui).clicked() || entered {
+            add = true;
+        }
+        let url = buf.trim().to_string();
+        if add && !url.is_empty() {
+            problem = url_problem(&url, &st.options, &list, st.max as usize);
+        }
+    });
+    let key = egui::Id::new(("sources-problem", id, &st.key));
+    if add {
+        let url = edit.texts.get(&me).map(|s| s.trim().to_string()).unwrap_or_default();
+        if !url.is_empty() {
+            match problem {
+                Some(p) => ui.data_mut(|d| d.insert_temp(key, p)),
+                None => {
+                    let mut next = list.clone();
+                    next.push(Value::String(url));
+                    actions.push(Action::Save {
+                        id: id.to_string(),
+                        key: st.key.clone(),
+                        value: Value::Array(next),
+                    });
+                    edit.texts.remove(&me);
+                    ui.data_mut(|d| d.remove::<String>(key));
+                }
+            }
+        }
+    }
+    if let Some(p) = ui.data(|d| d.get_temp::<String>(key)) {
+        ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            ui.label(RichText::new(p).size(12.5).color(t.bad));
+        });
+    }
+    ui.add_space(8.0);
+}
+
+/// Why a pasted URL can't be added (the game checks it again), or None.
+fn url_problem(url: &str, placeholders: &[String], list: &[Value], max: usize) -> Option<String> {
+    let lower = url.to_lowercase();
+    if !lower.starts_with("https://") && !lower.starts_with("http://") {
+        return Some("A URL starts with https://".into());
+    }
+    if url.chars().any(char::is_whitespace) {
+        return Some("That isn't a URL".into());
+    }
+    if !placeholders.is_empty() && !placeholders.iter().any(|p| url.contains(p.as_str())) {
+        return Some(format!("The URL needs {} in it", placeholders.join(" or ")));
+    }
+    if list.iter().any(|u| u.as_str() == Some(url)) {
+        return Some("Already added".into());
+    }
+    if max > 0 && list.len() >= max {
+        return Some(format!("At most {max} of your own sources"));
+    }
+    None
 }
 
 /// The example players' names in a columns editor (each column shows its cell for them).
@@ -962,7 +1050,7 @@ fn control(
                 });
             }
         }
-        Kind::Picks | Kind::Columns | Kind::Source => {} // drawn by picks_row / columns_row / the page
+        Kind::Picks | Kind::Columns | Kind::Source | Kind::Sources => {} // drawn by picks_row / columns_row / sources_row / the page
     }
     None
 }
@@ -1018,6 +1106,8 @@ mod search_tests {
             source: String::new(),
             needs: String::new(),
             needs_source: String::new(),
+            removes: String::new(),
+            url: String::new(),
         }
     }
 

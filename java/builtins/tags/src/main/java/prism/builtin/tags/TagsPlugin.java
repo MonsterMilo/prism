@@ -57,6 +57,40 @@ public final class TagsPlugin implements Plugin {
     private PluginContext ctx;
     private Setting<Boolean> icons, above, score, verified, dcStart;
     private Source urchin, aurora, tricklist, xadia, zumo, aubrey, winstreak, caramel, hypixel;
+    private Setting<List<String>> mine;
+
+    private volatile Map<String, Object[]> customCache = java.util.Collections.emptyMap();
+
+    /** The player's own blacklists (Cubelify-style URLs): source id -> {source, URL path}. */
+    private Map<String, Object[]> customs() { return customCache; }
+
+    private void loadCustoms() {
+        Map<String, Object[]> out = new java.util.LinkedHashMap<>();
+        for (String url : mine == null ? java.util.Collections.<String>emptyList() : mine.get()) {
+            try {
+                Source s = ctx.sources().custom(url, "Blacklist tags");
+                out.put(s.id(), new Object[] {s, prism.api.source.Sources.path(url)});
+            } catch (RuntimeException e) {
+                // a URL Prism turned down: its row says so
+            }
+        }
+        customCache = out;
+    }
+
+    /** Every blacklist's id: the built-in ones, then the player's own. */
+    private List<String> allLists() {
+        List<String> all = new ArrayList<>(java.util.Arrays.asList(LISTS));
+        all.addAll(customs().keySet());
+        return all;
+    }
+
+    /** A custom URL's path for one player: {uuid}/{id} dashed, {name} as in tab (Cubelify's {{...}} too). */
+    private String fill(String path, UUID id) {
+        String name = nameOf(id);
+        String dashed = id.toString(), n = name == null ? "" : name;
+        return path.replace("{{uuid}}", dashed).replace("{{id}}", dashed).replace("{{name}}", n)
+                .replace("{uuid}", dashed).replace("{id}", dashed).replace("{name}", n);
+    }
     /** The blacklists, in the order their tags show. */
     private static final String[] LISTS = {"urchin", "aurora", "tricklist", "xadia", "zumo", "aubrey", "winstreak", "caramel"};
     private static final String NOTCH = "069a79f444e94726a5befca90e38aaf5";
@@ -103,7 +137,7 @@ public final class TagsPlugin implements Plugin {
         urchin = ctx.sources().source("urchin", "Urchin", "Blacklist tags", "api.urchin.gg")
                 .key("X-API-Key").test("/v3/player/tags?name=Notch");
         aurora = ctx.sources().source("aurora", "Aurora", "Blacklist tags", "api.bordic.xyz").key("?key").optionalKey();
-        tricklist = ctx.sources().source("tricklist", "Tricklist", "Blacklist tags", "trickapi.duckdns.org")
+        tricklist = ctx.sources().source("tricklist", "TrickAPI", "Blacklist tags", "trickapi.duckdns.org")
                 .key("API-Key").test("/api/tricklist/view-tags?search=Notch");
         xadia = ctx.sources().source("xadia", "Xadia", "Blacklist tags", "xadia.club").key("?key").test("/v1/key");
         zumo = ctx.sources().source("zumo", "Zumo", "Blacklist tags", "zed.fusion.ac").key("API-Key").test("/blacklist/tags/" + NOTCH);
@@ -131,6 +165,11 @@ public final class TagsPlugin implements Plugin {
         src.source(aubrey);
         src.source(winstreak);
         src.source(caramel);
+        mine = src.customSources("custom", "Your sources", "Blacklist tags", "{uuid}", "{name}")
+                .describe("Paste a Cubelify-style URL with {uuid} or {name}, and {key} where your key goes");
+        src.fold();
+        loadCustoms();
+        mine.onChange(v -> loadCustoms());
 
         tagged = ctx.alerts().kind("tagged", "Tagged", 0xFFFF5555, Route.CARD, Route.CHAT).priority(5);   // before nick cards
         tagLine = ctx.nametags().line("tags");
@@ -214,6 +253,11 @@ public final class TagsPlugin implements Plugin {
         each(zumo, "Zumo", players, now, id -> "/blacklist/tags/" + Tag.plain(id), Tag::zumo);
         each(winstreak, "Winstreak", players, now, id -> "/v1/player/blacklist/tags?player=" + Tag.plain(id), Tag::winstreak);
         each(caramel, "Caramel", players, now, id -> "/api/v1/{key}/cubelify?id=" + id, b -> Tag.cubelify("Caramel", b));
+        for (Object[] c : customs().values()) {
+            Source cs = (Source) c[0];
+            String path = (String) c[1];
+            each(cs, cs.label(), players, now, id -> fill(path, id), b -> Tag.cubelify(cs.label(), b));
+        }
         if (score.get() && hypixel.hasKey()) {
             for (UUID id : due("hypixel", players, now, Integer.MAX_VALUE)) {
                 hypixel.get("/v2/player?uuid=" + Tag.plain(id)).thenAccept(r -> {
@@ -275,14 +319,18 @@ public final class TagsPlugin implements Plugin {
             case "zumo": return zumo;
             case "aubrey": return aubrey;
             case "winstreak": return winstreak;
-            default: return caramel;
+            case "caramel": return caramel;
+            default: {
+                Object[] c = customs().get(id);
+                return c == null ? caramel : (Source) c[0];
+            }
         }
     }
 
     /** Every player looked up by Hypixel and each blacklist in use. */
     private boolean looked(List<UUID> players) {
         if (players.isEmpty()) return false;
-        List<String> all = new ArrayList<>(java.util.Arrays.asList(LISTS));
+        List<String> all = allLists();
         all.add(0, "hypixel");
         for (String s : all) {
             if (!s.equals("hypixel") && !usable(list(s))) continue;
@@ -363,7 +411,7 @@ public final class TagsPlugin implements Plugin {
     /** At each new server: untagged players are asked again, and tags older than two hours too. */
     private void forgetOld() {
         long now = System.currentTimeMillis();
-        for (String s : LISTS) {
+        for (String s : allLists()) {
             Map<UUID, List<Tag>> f = found.get(s);
             Map<UUID, Long> at = foundAt.get(s), a = asked.get(s);
             if (f == null) continue;
@@ -389,7 +437,8 @@ public final class TagsPlugin implements Plugin {
             long now = System.currentTimeMillis();
             Map<String, Object> lists = Json.obj(root, "lists");
             if (lists == null) return;
-            for (String s : LISTS) {
+            for (String s : lists.keySet()) {
+                if (!java.util.Arrays.asList(LISTS).contains(s) && !s.startsWith("my-")) continue;
                 Map<String, Object> players = Json.obj(lists, s);
                 if (players == null) continue;
                 for (Map.Entry<String, Object> e : players.entrySet()) {
@@ -423,7 +472,7 @@ public final class TagsPlugin implements Plugin {
         cacheDirty = false;
         long now = System.currentTimeMillis();
         Map<String, Object> lists = new LinkedHashMap<>();
-        for (String s : LISTS) {
+        for (String s : allLists()) {
             Map<UUID, List<Tag>> f = found.get(s);
             Map<UUID, Long> at = foundAt.get(s);
             if (f == null || at == null) continue;
@@ -530,7 +579,7 @@ public final class TagsPlugin implements Plugin {
     List<Tag> tagsOf(UUID id) {
         List<Tag> out = new ArrayList<>();
         boolean onlyChecked = verified.get();
-        for (String s : LISTS) {
+        for (String s : allLists()) {
             Map<UUID, List<Tag>> m = found.get(s);
             List<Tag> l = m == null ? null : m.get(id);
             if (l != null) for (Tag t : l) if (t.checked || !onlyChecked) out.add(t);

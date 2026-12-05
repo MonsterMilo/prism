@@ -85,6 +85,25 @@ public interface Section {
     Setting<Void> source(prism.api.source.Source source);
 
     /**
+     * Lets the player add their own web sources under the built-in ones: a box to paste a URL into,
+     * then a source row for each URL added (its switch and key box, and a Remove button). The URL says
+     * what to ask with {@code placeholders} (e.g. {@code "{nick}"}), and {@code {key}} where the key
+     * pasted for it goes. Get each URL's source with {@link prism.api.source.Sources#custom}.
+     *
+     * <pre>{@code
+     * Setting<List<String>> mine = section.customSources("custom", "Your sources", "Nick lookups", "{nick}");
+     * for (String url : mine.get()) {
+     *     Source s = ctx.sources().custom(url, "Nick lookups");
+     *     s.get(Sources.path(url).replace("{nick}", nick)).thenAccept(...);
+     * }
+     * }</pre>
+     *
+     * @param what         what they're used for, one short line (shown on each source's row)
+     * @param placeholders what a URL may ask with; it needs at least one of them
+     */
+    Setting<List<String>> customSources(String key, String label, String what, String... placeholders);
+
+    /**
      * Up to {@code max} of {@code options}, in the order the player picked them: shown as one row of
      * chips (click to add at the end, click again to take out) instead of a choice per slot.
      */

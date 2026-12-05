@@ -1,4 +1,4 @@
-//! The small "Report a bug" button: the player's note and the end of each log, with their own API
+//! The small "Report a bug" button: the player's note and the end of each log (and the client report), with their own API
 //! keys and Windows user name taken out, go to the Prism website's backend, whose bot DMs them to
 //! Prism's maker on Discord. Nothing else is sent.
 
@@ -10,7 +10,7 @@ const URL: &str = "https://bedwars-backend.onrender.com/prism/bug-report";
 /// The end of each log, at most this many bytes.
 const LOG_TAIL: usize = 250 * 1024;
 pub const NOTE_MAX: usize = 1000;
-const LOGS: [&str; 3] = ["app.log", "agent.log", "prism.log"];
+const LOGS: [&str; 4] = ["app.log", "agent.log", "prism.log", "client.log"];
 
 /// Sends the report; Err is a sentence for the player.
 pub fn send(home: &Path, note: &str) -> Result<(), String> {

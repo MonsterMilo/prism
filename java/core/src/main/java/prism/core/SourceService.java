@@ -165,6 +165,39 @@ final class SourceService {
         }
     }
 
+    /** A URL the player added as a source: its source's id, name and host. */
+    static final class CustomUrl {
+        final String id, label, host;
+        final boolean key;
+
+        private CustomUrl(String id, String label, String host, boolean key) {
+            this.id = id;
+            this.label = label;
+            this.host = host;
+            this.key = key;
+        }
+
+        /** Checks a URL the player pasted (http or https, a real host); throws with what's wrong. */
+        static CustomUrl of(String url) {
+            if (url == null) throw new IllegalArgumentException("no URL");
+            String u = url.trim(), lower = u.toLowerCase(Locale.ROOT);
+            boolean http = lower.startsWith("http://");
+            if (!http && !lower.startsWith("https://")) throw new IllegalArgumentException("a URL starts with https://");
+            if (u.length() > 300 || u.matches(".*\\s.*")) throw new IllegalArgumentException("that isn't a URL");
+            String rest = u.substring(http ? 7 : 8);
+            int end = rest.length();
+            for (int i = 0; i < rest.length(); i++) if (rest.charAt(i) == '/' || rest.charAt(i) == '?') { end = i; break; }
+            String authority = rest.substring(0, end).toLowerCase(Locale.ROOT);
+            if (!authority.matches(HOST)) throw new IllegalArgumentException("'" + authority + "' isn't a web address");
+            String name = authority.replaceFirst(":[0-9]+$", "");
+            String[] parts = name.split("\\.");
+            String site = name.matches("[0-9.]+") ? name : parts[Math.max(0, parts.length - 2)];
+            String label = Character.toUpperCase(site.charAt(0)) + site.substring(1);
+            String id = "my-" + site.replaceAll("[^a-z0-9]", "") + "-" + String.format("%08x", u.hashCode());
+            return new CustomUrl(id, label, (http ? "http://" : "") + authority, u.contains(IN_PATH));
+        }
+    }
+
     /** One plugin's sources; {@link #close()} when it's disabled. */
     Owned owned(String pluginName) { return new Owned(pluginName); }
 
@@ -206,6 +239,32 @@ final class SourceService {
                 Def d = defs.get(HYPIXEL);
                 use(d);
                 return new Handle(d, true, d.host);
+            }
+        }
+
+        @Override
+        public Source custom(String url, String what) {
+            CustomUrl c = CustomUrl.of(url);
+            Source s = source(c.id, c.label, what, c.host);
+            if (c.key) s.key(IN_PATH);
+            return s;
+        }
+
+        /** A URL the player took out again: this plugin stops using its source, and it goes once nobody does. */
+        void forget(String url) {
+            CustomUrl c;
+            try {
+                c = CustomUrl.of(url);
+            } catch (IllegalArgumentException e) {
+                return;
+            }
+            synchronized (SourceService.this) {
+                Def d = defs.get(c.id);
+                if (d == null || !used.remove(c.id)) return;
+                d.users.remove(name);
+                d.whats.remove(name);
+                if (d.users.isEmpty()) defs.remove(c.id);
+                stateDirty = true;
             }
         }
 

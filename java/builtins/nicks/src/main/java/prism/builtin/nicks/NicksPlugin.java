@@ -43,9 +43,24 @@ public final class NicksPlugin implements Plugin {
     private static final String[] RANGES = {"100", "200", "500", "1000"};
 
     private PluginContext ctx;
-    private Setting<Boolean> skins, blocks, autoBlock, labels, tags, numbers, denicker, submit;
+    private Setting<Boolean> skins, blocks, autoBlock, labels, tags, numbers, denicker, submit, bedlify, trick;
     private Setting<String> range;
-    private Source aurora, denickerApi, mojang;
+    private Source aurora, denickerApi, bedlifyApi, trickApi, mojang;
+    private Setting<List<String>> mine;
+    private NickLists lists;
+
+    /** The player's own nick sources, each with its URL's path. */
+    private List<NickLists.Custom> customs() {
+        List<NickLists.Custom> out = new java.util.ArrayList<>();
+        for (String url : mine.get()) {
+            try {
+                out.add(new NickLists.Custom(ctx.sources().custom(url, "Nick lookups"), prism.api.source.Sources.path(url)));
+            } catch (RuntimeException e) {
+                // a URL Prism turned down: its row says so
+            }
+        }
+        return out;
+    }
     private AlertKind spotted, named;
     private NametagLine tagLine;
     private final Skins skinList = new Skins();
@@ -65,6 +80,8 @@ public final class NicksPlugin implements Plugin {
         volatile String real, source;
         /** Waiting on the Denicker database. */
         volatile boolean asking;
+        /** Times the lists were asked again after one couldn't say. */
+        int tries;
         volatile boolean told;
         /** When it showed up in tab, and whether auto block has looked at it. */
         final long spottedAt = System.currentTimeMillis();
@@ -98,6 +115,20 @@ public final class NicksPlugin implements Plugin {
         ext.source(denickerApi);
         denicker = ext.toggle("denicker", "Denicker API", true).describe("Looks nicks up in the Denicker database").needs(denickerApi);
         submit = ext.toggle("submit", "Submit to Denicker", false).describe("Sends nicks named from skins and numbers, if your key can add nicks").needs(denicker);
+        bedlifyApi = ctx.sources().source("bedlify", "Bedlify", "Nick lookups", "api.bedlify.xyz")
+                .key("X-API-Key").test("/nick?nick=Technoblade&limit=1");
+        ext.source(bedlifyApi);
+        bedlify = ext.toggle("bedlify", "Bedlify", true).describe("Looks nicks up in Bedlify's game tracker").needs(bedlifyApi);
+        // the same key as Blacklist Tags' Tricklist
+        trickApi = ctx.sources().source("tricklist", "TrickAPI", "Nick lookups", "trickapi.duckdns.org")
+                .key("API-Key").test("/api/tricklist/view-tags?search=Notch");
+        ext.source(trickApi);
+        trick = ext.toggle("trick", "TrickAPI", true).describe("Looks nicks up in TrickAPI's queue records").needs(trickApi);
+        mine = ext.customSources("custom", "Your sources", "Nick lookups", "{nick}")
+                .describe("Paste a URL with {nick} where the nick goes, and {key} where your key goes");
+        ext.fold();
+        lists = new NickLists(denickerApi, denicker::get, bedlifyApi, bedlify::get, trickApi, trick::get, this::customs, ctx.log());
+        lists.scheduler(ctx.scheduler());
         mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
 
         spotted = ctx.alerts().kind("nick", "Nick", 0xFFFF5555, Route.CARD);
@@ -257,35 +288,33 @@ public final class NicksPlugin implements Plugin {
         }
         Long miss = unknown.get(n.name.toLowerCase(Locale.ROOT));
         boolean askedLately = miss != null && now - miss < KEEP_MISS;
-        if (!askedLately && denicker.get() && denickerApi.enabled() && denickerApi.hasKey()) {
+        List<NickLists.Ask> asks = askedLately ? java.util.Collections.emptyList() : lists.asks(n.name);
+        if (!asks.isEmpty()) {
             n.asking = true;
-            denickerApi.get("/nick?sources=GAME&nick=" + enc(n.name)).thenAccept(r ->
-                    ctx.scheduler().runOnClientThread(() -> fromDenicker(n, r)));
+            NickLists.all(asks, ctx.scheduler()).thenAccept(found -> ctx.scheduler().runOnClientThread(() -> fromLists(n, found)));
             return;
         }
         unnamed(n);
     }
 
-    private void fromDenicker(Nick n, Reply r) {
+    /** Every nick list's answer is in (or out of time): the newest record names the nick. */
+    private void fromLists(Nick n, List<NickLists.Found> found) {
         n.asking = false;
         if (stopped || current(n) != n || n.real != null) return;
-        String real = null;
-        if (r.ok()) {
-            try {
-                Object body = Json.parse(r.body());
-                Object list = Json.at(body, "nicks");
-                if (list instanceof List && !((List<?>) list).isEmpty()) real = Json.str(((List<?>) list).get(0), "username");
-            } catch (RuntimeException e) {
-                ctx.log().warn("Denicker sent an answer that couldn't be read");
-            }
-        } else if (r.status() != 404) {
-            ctx.log().info("Denicker: " + (r.error().isEmpty() ? "HTTP " + r.status() : r.error()));
+        NickLists.Found best = NickLists.newest(found);
+        if (best != null) {
+            name(n, best.real, best.source, false);
+            return;
         }
-        if (real != null) name(n, real, "Denicker", false);
-        else {
-            if (r.ok() || r.status() == 404) unknown.put(n.name.toLowerCase(Locale.ROOT), System.currentTimeMillis());
-            unnamed(n);
+        boolean allSaid = true;
+        for (NickLists.Found f : found) if (!f.answered) allSaid = false;
+        if (allSaid) unknown.put(n.name.toLowerCase(Locale.ROOT), System.currentTimeMillis());
+        else if (n.tries++ < 2) {   // a list couldn't say yet (TrickAPI's turn was taken): ask again
+            ctx.scheduler().later(NickLists.AGAIN, () -> ctx.scheduler().runOnClientThread(() -> {
+                if (!stopped && current(n) == n && n.real == null && !n.asking) spot(n, null);
+            }));
         }
+        unnamed(n);
     }
 
     /** Nobody could name them (yet): one alert. */

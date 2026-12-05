@@ -274,6 +274,15 @@ final class MenuService implements MenuModel {
         }
 
         @Override
+        public void addSource(String key, String url) {
+            if (s.settings == null) throw new IllegalArgumentException("the plugin is off");
+            s.settings.addCustom(key, url);
+        }
+
+        @Override
+        public Runnable remover(String key) { return s.settings == null ? null : s.settings.remover(key); }
+
+        @Override
         public void reset() {
             if (s.settings != null) s.settings.reset();
         }
