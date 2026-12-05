@@ -38,8 +38,9 @@ import prism.api.tags.PlayerTaggedEvent;
  * Sniper finder: keeps a list of snipers (players Blacklist Tags marked in your games, and anyone
  * added with /sniper add), checks where they are in the background, and when you join a Bed Wars
  * pregame warns if one of them is on your mode and map. Status comes from shmeado.club (no key,
- * slow: a check every few seconds), and in pregame from your Hypixel key when you have one, so the
- * check is quick. Players who hide their online status can't be found and are skipped.
+ * a check every few seconds; pregame snipers go first). Never from the player's Hypixel key:
+ * Hypixel's API policy forbids session tracking and tracking specific players, so a key used this
+ * way could be terminated. Players who hide their online status can't be found and are skipped.
  */
 public final class SnipersPlugin implements Plugin {
     /** Shmeado answers about 20 checks a minute before it starts refusing. */
@@ -55,17 +56,16 @@ public final class SnipersPlugin implements Plugin {
     private static final long READY_WAIT = 2_500, ROUND_EVERY = 15_000;
     private static final int ROUNDS = 6;
     /** At most this many Hypixel status checks in one pregame. */
-    private static final int HYPIXEL_PER_PREGAME = 40;
     /** "No snipers found" waits this long for the first round's answers. */
-    private static final long NONE_WAIT = 12_000;
+    private static final long NONE_WAIT = 20_000;
     private static final String START_LINE = "Protect your bed and destroy the enemy beds.";
     /** A Blacklist Tags score this high puts a player on the list (Tags shades the row from here). */
     private static final int SCORE_MIN = 50;
 
     private PluginContext ctx;
     private final Finder finder = new Finder();
-    private Setting<Boolean> on, addTagged, fast, sayNone;
-    private Source shmeado, hypixel, mojang;
+    private Setting<Boolean> on, addTagged, sayNone;
+    private Source shmeado, mojang;
     private AlertKind sniperAlert;
     private Scheduler.Task timer;
     private Path file;
@@ -82,7 +82,7 @@ public final class SnipersPlugin implements Plugin {
         final String mode, map;
         final long at;
         long nextRound;
-        int rounds, hypixelUsed;
+        int rounds;
         boolean started, noneSaid;
         final Set<UUID> firstRound = new HashSet<>(), answered = new HashSet<>(), alerted = new HashSet<>();
         long firstRoundAt;
@@ -101,12 +101,10 @@ public final class SnipersPlugin implements Plugin {
         Section s = ctx.settings().section("finder", "Sniper finder").describe("Known snipers on your mode and map");
         on = s.toggle("on", "Sniper finder", false).describe("Warns when a known sniper may be in your pregame");
         addTagged = s.toggle("tagged", "Add tagged players", true).describe("Adds players Blacklist Tags marks in your games").needs(on);
-        fast = s.toggle("fast", "Quick pregame check", true).describe("Uses your Hypixel key in pregame").needs(on);
         sayNone = s.toggle("none", "Say when none", true).describe("Says when no sniper was found").needs(on);
         s.button("clear", "Clear list", () -> ctx.scheduler().runOnClientThread(this::clearList));
 
         shmeado = ctx.sources().source("shmeado", "Shmeado", "Snipers' online status", "www.shmeado.club").optionalKey();
-        hypixel = ctx.sources().hypixel();
         mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
         sniperAlert = ctx.alerts().kind("sniper", "Sniper", 0xFFFF5555, Route.CARD, Route.CHAT, Route.SOUND).priority(6);
 
@@ -288,17 +286,11 @@ public final class SnipersPlugin implements Plugin {
             p.firstRoundAt = now;
             for (Finder.Entry e : list) p.firstRound.add(e.id);
         }
-        boolean quick = fast.get() && hypixel.usable();
         for (Finder.Entry e : list) {
             if (p.alerted.contains(e.id)) continue;
             // after the first round, only those who could still queue in: in a lobby, or in your mode
             if (p.rounds > 1 && e.mode != null && !e.mode.equalsIgnoreCase(p.mode) && !e.mode.equalsIgnoreCase("LOBBY")) continue;
-            if (quick && p.hypixelUsed < HYPIXEL_PER_PREGAME) {
-                p.hypixelUsed++;
-                ask(e, hypixel, "/v2/status?uuid=" + plain(e.id), p);
-            } else {
-                urgent.add(e.id);   // shmeado gets to them first, a few seconds apart
-            }
+            urgent.add(e.id);   // shmeado gets to them before anyone else, a few seconds apart
         }
     }
 
