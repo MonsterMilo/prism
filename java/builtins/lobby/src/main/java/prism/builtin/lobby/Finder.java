@@ -180,13 +180,17 @@ final class Finder {
     /** A failed check: tried again a little later. */
     void failed(Entry e, long now, long wait) { e.retryAt = now + wait; }
 
-    /** Snipers to check when you join a pregame: in Bed Wars recently, most recently seen first. */
+    /**
+     * Snipers to check while you're in a pregame: online recently (in Bed Wars or anywhere else, since
+     * someone in the main lobby can queue in a few seconds later), Bed Wars first, then most recently seen.
+     */
     List<Entry> candidates(long now) {
         List<Entry> out = new ArrayList<>();
         for (Entry e : entries.values()) {
-            if (e.state == State.BEDWARS && now - e.onlineAt < RECENT) out.add(e);
+            if ((e.state == State.BEDWARS || e.state == State.ONLINE) && now - e.onlineAt < RECENT) out.add(e);
         }
-        out.sort(Comparator.comparingLong((Entry e) -> e.onlineAt).reversed());
+        out.sort(Comparator.comparingInt((Entry e) -> e.state == State.BEDWARS ? 0 : 1)
+                .thenComparing(Comparator.comparingLong((Entry e) -> e.onlineAt).reversed()));
         return out.size() > PREGAME_MAX ? new ArrayList<>(out.subList(0, PREGAME_MAX)) : out;
     }
 

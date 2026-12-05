@@ -51,11 +51,10 @@ final class Snipers {
     private static final long RETRY = 30_000;
     /**
      * Pregame check rounds: the first once Pregame says the lobby stays (not dodged for being open),
-     * or after {@link #READY_WAIT} without word (Pregame off), then every few seconds while snipers queue in.
+     * or after {@link #READY_WAIT} without word (Pregame off), then every {@link #ROUND_EVERY} until the
+     * game starts, and at once when someone joins (at most every {@link #JOIN_ROUND_GAP}).
      */
-    private static final long READY_WAIT = 2_500, ROUND_EVERY = 15_000;
-    private static final int ROUNDS = 6;
-    /** At most this many Hypixel status checks in one pregame. */
+    private static final long READY_WAIT = 2_500, ROUND_EVERY = 15_000, JOIN_ROUND_GAP = 3_000;
     /** "No snipers found" waits this long for the first round's answers. */
     private static final long NONE_WAIT = 20_000;
     private static final String START_LINE = "Protect your bed and destroy the enemy beds.";
@@ -93,7 +92,7 @@ final class Snipers {
         int rounds;
         boolean started, noneSaid;
         final Set<UUID> firstRound = new HashSet<>(), answered = new HashSet<>(), alerted = new HashSet<>();
-        long firstRoundAt;
+        long firstRoundAt, lastRound;
 
         Pregame(String mode, String map, long at) {
             this.mode = mode;
@@ -293,7 +292,7 @@ final class Snipers {
             if (e.state == Finder.State.BEDWARS) bw++;
             if (e.state == Finder.State.HIDDEN) hidden++;
         }
-        ctx.game().say("Snipers" + Style.SEP + Style.NUMBER + list.size() + Style.TEXT + " listed, " + Style.NUMBER + bw + Style.TEXT + " in Bed Wars"
+        ctx.game().say("Snipers" + Style.SEP + Style.NUMBER + list.size() + Style.TEXT + " listed, " + Style.NUMBER + bw + Style.TEXT + " online"
                 + (hidden > 0 ? ", " + Style.NUMBER + hidden + Style.TEXT + " hidden" : ""));
         int shown = 0;
         for (Finder.Entry e : list) {
@@ -353,8 +352,9 @@ final class Snipers {
 
     private void pregameRound(long now) {
         Pregame p = pregame;
-        if (p == null || p.started || p.rounds >= ROUNDS || now < p.nextRound) return;
+        if (p == null || p.started || now < p.nextRound) return;
         p.rounds++;
+        p.lastRound = now;
         p.nextRound = now + ROUND_EVERY;
         List<Finder.Entry> list = finder.candidates(now);
         if (p.rounds == 1) {
@@ -367,6 +367,15 @@ final class Snipers {
             if (p.rounds > 1 && e.mode != null && !e.mode.equalsIgnoreCase(p.mode) && !e.mode.equalsIgnoreCase("LOBBY")) continue;
             urgent.add(e.id);   // shmeado gets to them before anyone else, a few seconds apart
         }
+    }
+
+    /** Pregame saw someone join your lobby: a sniper may have just queued in, so check again now. */
+    void joined() {
+        Pregame p = pregame;
+        if (p == null || p.started || p.rounds == 0) return;   // the first round comes on its own
+        long now = System.currentTimeMillis();
+        if (now - p.lastRound >= JOIN_ROUND_GAP) p.nextRound = now;
+        else p.nextRound = Math.min(p.nextRound, p.lastRound + JOIN_ROUND_GAP);
     }
 
     /** After a status answer in pregame: alert if they're on your mode and map. */
@@ -392,7 +401,7 @@ final class Snipers {
         if (!p.alerted.isEmpty()) return;
         int checked = 0;
         for (UUID id : p.firstRound) if (p.answered.contains(id)) checked++;
-        String hover = Style.TEXT + "Checked " + Style.NUMBER + checked + Style.TEXT + " in Bed Wars"
+        String hover = Style.TEXT + "Checked " + Style.NUMBER + checked + Style.TEXT + " online"
                 + (checked < p.firstRound.size() ? ", " + Style.NUMBER + (p.firstRound.size() - checked) + Style.TEXT + " still waiting" : "")
                 + "\n" + Style.NUMBER + finder.size() + Style.TEXT + " on your list";
         ctx.game().say(Style.GOOD + "No snipers found", hover);
