@@ -140,7 +140,7 @@ final class Blocks {
     boolean autoBlock(String nick) {
         String key = nick.toLowerCase(Locale.ROOT);
         Long left = leaveAlone.get(key);
-        if (!auto || !Boolean.FALSE.equals(blocked(nick)) || autoAdding.contains(key) || (left != null && left > System.currentTimeMillis())) return false;
+        if (!auto || Boolean.TRUE.equals(blocked(nick)) || autoAdding.contains(key) || (left != null && left > System.currentTimeMillis())) return false;
         autoAdding.add(key);
         command("/block add " + nick, key);
         return true;

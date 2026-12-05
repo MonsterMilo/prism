@@ -83,7 +83,7 @@ public final class NicksPlugin implements Plugin {
         Section gen = ctx.settings().section("general", "General");
         skins = gen.toggle("skins", "Skin check", true).describe("Finds who a nick is from their skin");
         blocks = gen.toggle("blocks", "Block list", false).describe("Reads your /block list now and then to name nicks you blocked");
-        autoBlock = gen.toggle("autoBlock", "Auto block nicks", false).describe("Blocks nicks on other teams nobody could name, and unblocks them once named").needs(blocks);
+        autoBlock = gen.toggle("autoBlock", "Auto block nicks", false).describe("Blocks nicks on other teams nobody could name, and unblocks them once named");
         labels = gen.toggle("labels", "Labels in tab", true).describe("[NICK], or their real name once found");
         tags = gen.toggle("tags", "Labels above names", false).describe("The same label over their head");
         aurora = ctx.sources().source("aurora", "Aurora", "Number denicker", "bordic.xyz")
@@ -112,9 +112,8 @@ public final class NicksPlugin implements Plugin {
                         .party("Blocked nicks " + String.join(", ", old) + " are " + String.join(", ", now)).send();
             }
         });
-        blockList.auto = blocks.get() && autoBlock.get();
-        blocks.onChange(v -> blockList.auto = v && autoBlock.get());
-        autoBlock.onChange(v -> blockList.auto = v && blocks.get());
+        blockList.auto = autoBlock.get();
+        autoBlock.onChange(v -> blockList.auto = v);
         labels.onChange(v -> relabel());
         tags.onChange(v -> relabel());
         ctx.events().on(LocationEvent.class, e -> {
@@ -364,7 +363,7 @@ public final class NicksPlugin implements Plugin {
 
     private void chat(ChatReceiveEvent e) {
         if (e.type() == ChatReceiveEvent.Type.ACTION_BAR) return;
-        if (blocks.get() && blockList.line(e.message())) {
+        if ((blocks.get() || autoBlock.get()) && blockList.line(e.message())) {
             e.cancel();
             return;
         }

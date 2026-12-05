@@ -864,7 +864,7 @@ flag system "$(printf '%s\n' "Blocked Players (Page 1 of 1)" "1. Friend" "2. Rea
 wait_for "$O" "${TAG}§.SevOne§7, §.SevTwo §7are §fAnn§7, §fBob §8(block list, can't tell which)"
 grep "GAME CHAT" "$O" | grep -q "Blocked Players" && fail "the hidden block list showed in chat"
 # auto block: in a game, an unnamed nick on another team is blocked (never a teammate); named, it's unblocked
-say "/prism set nicks general.autoBlock true"
+say "/prism set nicks general.blocks false" "/prism set nicks general.autoBlock true"   # works without Block list
 flag team "$(printf '%s\n' "AutoNick Blue §9§lB §9" "MateNick Red §c§lR §c")"
 flag location "mini20 BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"
 flag tabadd "$(printf '%s\n' "00000000-0000-1000-8000-0000000000a7 AutoNick -" "00000000-0000-1000-8000-0000000000a8 MateNick -")"
@@ -874,6 +874,7 @@ flag system "Blocked AutoNick."
 sleep 1.5
 [ "$(sent "/block add MateNick")" -gt 0 ] && fail "a teammate was auto-blocked"
 grep "GAME CHAT" "$O" | grep -q "Blocked AutoNick\." && fail "the auto block's Blocked line showed in chat"
+say "/prism set nicks general.blocks true"   # Block list reads the list: the rename names it
 wait_sent "/block list" "mini21 BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"
 flag system "$(printf '%s\n' "Blocked Players (Page 1 of 1)" "1. Friend" "2. RealBlock" "3. Pal" "4. Ann" "5. Bob" "6. RealAuto")"
 wait_for "$O" "${TAG}§.AutoNick §7is §fRealAuto §8(block list)"
