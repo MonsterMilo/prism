@@ -1027,7 +1027,7 @@ flag location "mini7F BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
 wait_for "$L" "location .*mini7F"
 flag system "Tester has joined (1/12)!"
 sleep 2.5
-flag tabadd "00000000-0000-1000-8000-0000000000d1 MateNicked -"   # your nicked teammate shows up; their join line has a name of its own, unscrambled
+flag tabadd "00000000-0000-2000-8000-0000000000d1 MateNicked -"   # your nicked teammate shows up; their join line has a name of its own, unscrambled
 sleep 0.05
 flag system "Mn4 has joined (2/12)!"
 sleep 1
@@ -1038,7 +1038,7 @@ flag system "§kYy2§r§e has joined (3/12)!"
 wait_for "$O" "§cDodging §8» .*A §enick §7joined"
 flag location "mini7G BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
 wait_for "$L" "location .*mini7G"
-flag tabremove "$(printf '%s\n' 00000000-0000-1000-8000-0000000000d1 00000000-0000-2000-8000-0000000000d2)"
+flag tabremove "$(printf '%s\n' 00000000-0000-2000-8000-0000000000d1 00000000-0000-2000-8000-0000000000d2)"
 grep -q '"key": "dodge.parties"' "$C/lobby.schema.json" || fail "no Auto Dodge settings in the Pregame schema"
 echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change, §k names aren't nicks, open queue, nicks (never your nicked teammates)"
 
