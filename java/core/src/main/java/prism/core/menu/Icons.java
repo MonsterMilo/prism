@@ -89,6 +89,7 @@ final class Icons {
             case "anticheat": return "shield";
             case "helpers": return "clock";
             case "visuals": return "eye";
+            case "snipers": return "crosshair";
             default: return "block";
         }
     }
@@ -220,6 +221,13 @@ final class Icons {
                 g.fill(circle(0, 0, 1.5));
                 break;
             }
+            case "crosshair":
+                g.draw(circle(0, 0, 3.6));
+                g.draw(new Line2D.Float(0, -5, 0, -2));
+                g.draw(new Line2D.Float(0, 2, 0, 5));
+                g.draw(new Line2D.Float(-5, 0, -2, 0));
+                g.draw(new Line2D.Float(2, 0, 5, 0));
+                break;
             default:
                 g.draw(new RoundRectangle2D.Float(-4, -4, 8, 8, 4, 4));
                 g.fill(circle(0, 0, 1.2));

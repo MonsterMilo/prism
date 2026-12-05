@@ -5,6 +5,8 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Snipers (new page, off by default): keeps a list of snipers from your games and warns when one may be in your Bed Wars pregame (same mode and map); /sniper add, remove, list
+- Plugins: PlayerTaggedEvent tells other plugins when Blacklist Tags marks a player
 - Cheat checks: a row of blocks spammed in front of someone no longer flags Auto Block-In
 
 ## 0.43.0
