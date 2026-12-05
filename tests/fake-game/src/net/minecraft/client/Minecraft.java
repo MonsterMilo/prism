@@ -455,6 +455,14 @@ public class Minecraft {
                     theMinecraft.theWorld.loadedEntityList.add(e);
                 }
             }
+            String teams = readFlag("team");   // scoreboard teams: "name team prefix" per line
+            if (teams != null && theMinecraft.theWorld != null) {
+                for (String line : teams.split("\n")) {
+                    String[] f = line.trim().split(" ", 3);
+                    if (f.length < 3) continue;
+                    theMinecraft.theWorld.getScoreboard().teams.put(f[0], new net.minecraft.scoreboard.ScorePlayerTeam(f[1], f[2], ""));
+                }
+            }
             String gone = readFlag("tabremove");   // players leaving: a uuid per line
             if (gone != null && theMinecraft.theWorld != null) {
                 for (String line : gone.split("\n")) {
