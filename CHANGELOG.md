@@ -4,6 +4,9 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- Visuals: Mute lobby sounds silences the server's sounds in main lobbies (off by default)
+
 ## 0.48.0
 - Sniper finder: also checks snipers who were online outside Bed Wars, keeps checking until the game starts, and checks again whenever someone joins your lobby
 

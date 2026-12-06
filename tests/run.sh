@@ -1261,7 +1261,22 @@ wait_for "$O" "GAME BOX 255 85 85"   # Alice (red team)
 grep -q "GAME BOX 85 85 255" "$O" || fail "Bob's hitbox isn't blue"
 grep -q "GAME BOX 255 0 0" "$O" || fail "the eye line lost its own colour"
 grep -q "\[visuals\].*\(failed\|error\)\|chat faces failed\|chat filter failed\|hotbar slide failed\|hitbox colours failed\|gradient not available" "$L" && fail "visuals errors in the log"
-echo "ok  visuals: shorter channels, hidden joins, chat tabs, search, faces (and hover past them), hotbar slide, team hitboxes, the [Prism] tag's gradient"
+# Mute lobby sounds: the server's sounds dropped in a main lobby only
+say "/prism set visuals game.lobbymute on"
+wait_for "$C/visuals.json" '"game.lobbymute": true'
+flag location "lobby12 BEDWARS lobby12 LOBBY -"
+wait_for "$L" "location .*lobby12"
+sleep 0.3
+SL=$(wc -l < "$O")
+flag packets "S29PacketSoundEffect 00"
+sleep 0.5
+tail -n +$((SL+1)) "$O" | grep -q "GAME RECV CLIENTBOUND S29PacketSoundEffect" && fail "a lobby sound got through with Mute lobby sounds on"
+flag location "mini12C BEDWARS - BEDWARS_EIGHT_ONE Lighthouse"
+wait_for "$L" "location .*mini12C"
+sleep 0.3
+flag packets "S29PacketSoundEffect 00"
+wait_for "$O" "GAME RECV CLIENTBOUND S29PacketSoundEffect"
+echo "ok  visuals: shorter channels, hidden joins, chat tabs, search, faces (and hover past them), hotbar slide, team hitboxes, the [Prism] tag's gradient, lobby sounds muted"
 
 # built-in Anticheat: the game's packets written back to bytes and read like a recording. Cheater
 # blocks right after every hit (Auto Block-Hit, reason on hover, card); Mate does too but is on your team.
