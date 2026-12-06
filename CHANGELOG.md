@@ -4,7 +4,7 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
+## 0.49.0
 - Visuals: Mute lobby sounds silences the server's sounds in main lobbies (off by default)
 - Snipers: /sniper list has pages; /sniper 2 shows the next 12
 
