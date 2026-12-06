@@ -89,6 +89,12 @@ public class HookTestPlugin implements Plugin {
             String text = text(e.packet(), "getText");
             ctx.log().info("recv " + e.name() + " " + text);
             if (text.equals("secret")) e.cancel();
+            // a book opened (MC|BOpen): the held book's pages, read on the client thread before the server's next packets
+            if (e.name().equals("S3FPacketCustomPayload")) ctx.scheduler().runOnClientThread(() -> {
+                prism.api.game.LocalPlayer me = ctx.game().player();
+                prism.api.game.Item held = me == null ? null : me.heldItem();
+                if (held != null && held.id().endsWith("written_book")) ctx.log().info("data book " + held.pages());
+            });
             if (text.equals("hello")) {
                 try {
                     e.replace(e.packet().getClass().getConstructor(String.class).newInstance("replaced"));
@@ -108,6 +114,8 @@ public class HookTestPlugin implements Plugin {
                     call.reply("Hello " + String.join("|", call.args()) + " (as " + call.label() + ")");
                 }).build());
         ctx.commands().register("fail", "Always fails", call -> { throw new RuntimeException("boom"); });
+        ctx.commands().register("buttons", "Says a line with two buttons", call -> ctx.game().say("Pick one", "§7the line",
+                prism.api.chat.Button.of("§a[Yes]", "§7Click for yes", "/hello yes"), prism.api.chat.Button.of("§c[No]", null, "/hello no")));
         ctx.commands().register("relay", "Sends /hello raw to the server", call -> ctx.game().sendChat("/hello raw"));
         ctx.commands().register("gamedata", "Logs what the game data API sees", call -> {
             try {   // the game's own names, the same code on every client

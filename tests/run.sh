@@ -142,8 +142,8 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path in ("/users/profiles/minecraft/RealGuy", "/users/profiles/minecraft/NumGuy"):
             n = u.path.rsplit("/", 1)[1]
             code, body = 200, '{"id":"0000000000004000800000000000%04x","name":"%s"}' % (len(n), n)
-        elif u.path == "/users/profiles/minecraft/Watcher" and __import__("os").path.exists(sys.argv[2] + "/replay"):   # RealGuy, in a replay
-            code, body = 200, '{"id":"00000000000040008000000000000007","name":"Watcher"}'
+        elif u.path == "/users/profiles/minecraft/Replayer" and __import__("os").path.exists(sys.argv[2] + "/replay"):   # RealGuy, in a replay
+            code, body = 200, '{"id":"00000000000040008000000000000007","name":"Replayer"}'
         elif u.path.startswith("/users/profiles/minecraft/"): code, body = 204, ""
         elif u.path in ("/add", "/nick") and key: code, body = 400, '{"error":"key in the address"}'   # Denicker's key goes in a header
         elif u.path == "/add" and self.headers.get("X-API-Key") == "denkey":
@@ -312,13 +312,24 @@ grep -q "data player Bob team=Blue/9 sneaking=false health=6.0 held=null" "$L" |
 grep -q "data item minecraft:diamond_sword name=§bBlade enchanted=true lore=\[§7Sharp, §7Shiny\]" "$L" || fail "wrong item"
 grep -q "data tab 5991968j5u 1 | k3j9x0q2m1 30 | §9§lB §9Bob §7\[1\] 80 | §6Alice the Great 40 | §c§lR §cTester 25 | Watcher 9 | " "$L" || fail "wrong tab list"
 grep -q "data sidebar §e§lBED WARS \[§7Map: Lighthouse, §fDiamonds, §c§lR §cTester\]" "$L" || fail "wrong sidebar"
+# a written book's pages: Hypixel's nick book is in your hand for a moment, opened by MC|BOpen, then your item is back
+flag book "$(printf '%s\n' '{"text":"Page one"}' '{"text":"Two","clickEvent":{"action":"run_command","value":"/x y"}}')"
+wait_for "$L" 'data book \[{"text":"Page one"}, {"text":"Two","clickEvent":{"action":"run_command","value":"/x y"}}\]'
+HELD="data me Tester .* held=1x minecraft:stone_sword"
+N=$(grep -c "$HELD" "$L")
+say "/gamedata"
+for _ in $(seq 1 50); do [ "$(grep -c "$HELD" "$L")" -gt "$N" ] && break; sleep 0.1; done
+[ "$(grep -c "$HELD" "$L")" -gt "$N" ] || fail "the book stayed in your hand"
+# a chat line with two buttons, each with its own hover (or none) and command
+say "/buttons"
+wait_for "$O" "Pick one §a\[Yes\] §c\[No\] HOVER{§7the line} BUTTON{§a\[Yes\]|§7Click for yes|RUN_COMMAND /hello yes} BUTTON{§c\[No\]||RUN_COMMAND /hello no}"
 say "/nearby"   # the example plugin, sorted by distance, in team colours
 wait_for "$O" "§cAlice §8- §7§e5 §7blocks, §e20 §7hp"
 wait_for "$O" "§9Bob §8- §7§e29 §7blocks, §e6 §7hp"
 grep -q "x8f2ka91 §8-" "$O" && fail "/nearby listed a server NPC"
 grep -q "5991968j5u §8-" "$O" && fail "/nearby listed a Hypixel NPC that was in the tab list"
 grep -q "k3j9x0q2m1 §8- §7§e" "$O" || fail "/nearby skipped a real player whose name looks random"
-echo "ok  game data: names API, you, inventory, players, entities, blocks, items, tab list order, sidebar, client thread only, example /nearby"
+echo "ok  game data: names API, you, inventory, players, entities, blocks, items, book pages, chat buttons, tab list order, sidebar, client thread only, example /nearby"
 
 # tab list: the game draws it until a plugin column has a cell; then Prism draws it, with the column and the sort
 tabframe() { awk '/GAME TAB start/{b=""; on=1; next} /GAME TAB end/{last=b; on=0; next} on{b=b $0 "\n"} END{printf "%s", last}' "$O"; }
@@ -832,19 +843,25 @@ flag location "lobby7 BEDWARS lobby7 LOBBY -"
 wait_for "$L" "location .*lobby7"
 echo "ok  monthly columns: Aurora in batches, Urchin one by one, this month or 30 days, a hint with no key, keys kept out of the log"
 
-# replays: no stats in tab unless In replays is on; then the replay's players are found by name (not version 4 UUIDs there)
+# replays: no stats in tab unless In replays is on; then the replay's players are found by name (version 2 UUIDs there,
+# names ending in §r), and the people watching ([Viewer]) get none
 touch "$W/replay"
 flag location "replay1 REPLAY - - -"
 wait_for "$L" "location .*replay1"
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "GAME TEXT §7Lvl at" || break; sleep 0.2; done
 tabframe | grep -q "GAME TEXT §7Lvl at" && fail "stats in a replay with In replays off: $(tabframe)"
+flag team "k3j9x0q2m1 Viewers §7[Viewer] "   # you, watching: not in the game, no stats
+flag tabadd "00000000-0000-2000-8000-0000000000c1 Replayer§r -"   # how Hypixel's replays name their players
 say "/prism set stats tab.replays true"
 for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §f777 at" && break; sleep 0.2; done
 F=$(tabframe)
 echo "$F" | grep -q "GAME TEXT §7Lvl at" || fail "no Stats columns in a replay with In replays on: $F"
 echo "$F" | grep -q "GAME TEXT §f777 at" || fail "a replay player wasn't found by name: $F"
+echo "$F" | grep -q "GAME TEXT §.3.00 at\|GAME TEXT §.300 at" && fail "a replay's viewer got stats: $F"
 say "/prism set stats tab.replays false"
 rm -f "$W/replay"
+flag team "k3j9x0q2m1 - -"
+flag tabremove "00000000-0000-2000-8000-0000000000c1"
 flag location "lobby8 BEDWARS lobby8 LOBBY -"
 wait_for "$L" "location .*lobby8"
 echo "ok  replays: stats in tab only with In replays on, players found by name"

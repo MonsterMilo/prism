@@ -91,10 +91,11 @@ between a name and its detail, and `RULE` plus `row(text, last)` for lists. Put 
 ctx.game().say(ctx.game().name("Kalamari_42") + " is a " + Style.BAD + "Sniper" + Style.source("Urchin"));
 ```
 
-A line can end with a button that runs a command when clicked (yours or a server one), with its own hover:
+A line can end with buttons (`prism.api.chat.Button`) that run a command when clicked (yours or a server one), each with its own hover:
 
 ```java
-ctx.game().say("Auto-blocked " + ctx.game().name(nick), "Why it was blocked", "§a[Unblock]", "Click to unblock", "/unblock " + nick);
+ctx.game().say("Auto-blocked " + ctx.game().name(nick), "Why it was blocked",
+        Button.of("§a[Unblock]", "Click to unblock", "/unblock " + nick));
 ```
 
 ## 5. Events

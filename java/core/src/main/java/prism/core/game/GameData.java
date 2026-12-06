@@ -309,16 +309,22 @@ public final class GameData {
         Object item = m.call("ItemStack#getItem", stack);
         if (item == null) return null;
         Object id = m.call("RegistryNamespaced#getNameForObject", m.getStatic("Item#itemRegistry"), item);
-        List<String> lore = new ArrayList<>();
+        List<String> lore = new ArrayList<>(), pages = new ArrayList<>();
         Object tag = m.call("ItemStack#getTagCompound", stack);
         if (tag != null) {
-            Object list = m.call("NBTTagCompound#getTagList", m.call("NBTTagCompound#getCompoundTag", tag, "display"), "Lore", 8);
-            int n = list == null ? 0 : (Integer) m.call("NBTTagList#tagCount", list);
-            for (int i = 0; i < n; i++) lore.add((String) m.call("NBTTagList#getStringTagAt", list, i));
+            strings(m.call("NBTTagCompound#getTagList", m.call("NBTTagCompound#getCompoundTag", tag, "display"), "Lore", 8), lore);
+            String name = String.valueOf(id);
+            // a book's pages: a list of strings (type 8) under "pages"
+            if (name.endsWith("written_book") || name.endsWith("writable_book")) strings(m.call("NBTTagCompound#getTagList", tag, "pages", 8), pages);
         }
         return new ItemSnap(String.valueOf(id), (Integer) m.get("ItemStack#stackSize", stack),
                 (Integer) m.call("ItemStack#getMetadata", stack), (String) m.call("ItemStack#getDisplayName", stack),
-                (Boolean) m.call("ItemStack#isItemEnchanted", stack), lore);
+                (Boolean) m.call("ItemStack#isItemEnchanted", stack), lore, pages);
+    }
+
+    private void strings(Object list, List<String> out) {
+        int n = list == null ? 0 : (Integer) m.call("NBTTagList#tagCount", list);
+        for (int i = 0; i < n; i++) out.add((String) m.call("NBTTagList#getStringTagAt", list, i));
     }
 
     private Team team(Object t) {

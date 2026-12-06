@@ -326,6 +326,22 @@ public class Minecraft {
             }
             channel.writeInbound(new net.minecraft.network.play.server.S3FPacketCustomPayload("hyevent:location", b));
         }
+        String book = readFlag("book");   // Hypixel's nick book: a written book in your hand, opened by MC|BOpen; a page per line
+        if (book != null && channel != null && thePlayer != null) {
+            final net.minecraft.entity.player.InventoryPlayer inv = thePlayer.inventory;
+            final int slot = inv.currentItem;
+            final net.minecraft.item.ItemStack before = inv.mainInventory[slot];
+            net.minecraft.nbt.NBTTagList pages = new net.minecraft.nbt.NBTTagList();
+            for (String page : book.split("\n")) if (!page.trim().isEmpty()) pages.add(page.trim());
+            inv.mainInventory[slot] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item("written_book"), 1, 0)
+                    .withTag(new net.minecraft.nbt.NBTTagCompound().set("pages", pages));
+            // like the server: the book, MC|BOpen, then your own item back (S2F), each on the network thread
+            Thread net = new Thread(() -> channel.writeInbound(new net.minecraft.network.play.server.S3FPacketCustomPayload("MC|BOpen",
+                    new net.minecraft.network.PacketBuffer(io.netty.buffer.Unpooled.buffer()))), "Netty Client IO #0");
+            net.start();
+            try { net.join(); } catch (InterruptedException e) { throw new RuntimeException(e); }
+            synchronized (scheduledTasks) { scheduledTasks.add(() -> inv.mainInventory[slot] = before); }
+        }
         String title = readFlag("title");   // a title in the middle of the screen
         if (title != null && channel != null) channel.writeInbound(new net.minecraft.network.play.server.S45PacketTitle(
                 net.minecraft.network.play.server.S45PacketTitle.Type.TITLE, new net.minecraft.util.ChatComponentText(title.trim())));
@@ -460,7 +476,8 @@ public class Minecraft {
                 for (String line : teams.split("\n")) {
                     String[] f = line.trim().split(" ", 3);
                     if (f.length < 3) continue;
-                    theMinecraft.theWorld.getScoreboard().teams.put(f[0], new net.minecraft.scoreboard.ScorePlayerTeam(f[1], f[2], ""));
+                    if (f[1].equals("-")) theMinecraft.theWorld.getScoreboard().teams.remove(f[0]);   // "name - -": off their team
+                    else theMinecraft.theWorld.getScoreboard().teams.put(f[0], new net.minecraft.scoreboard.ScorePlayerTeam(f[1], f[2], ""));
                 }
             }
             String gone = readFlag("tabremove");   // players leaving: a uuid per line

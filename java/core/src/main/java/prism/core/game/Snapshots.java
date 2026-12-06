@@ -24,15 +24,16 @@ final class Snapshots {
         final String id, name;
         final int count, damage;
         final boolean enchanted;
-        final List<String> lore;
+        final List<String> lore, pages;
 
-        ItemSnap(String id, int count, int damage, String name, boolean enchanted, List<String> lore) {
+        ItemSnap(String id, int count, int damage, String name, boolean enchanted, List<String> lore, List<String> pages) {
             this.id = id;
             this.count = count;
             this.damage = damage;
             this.name = name;
             this.enchanted = enchanted;
             this.lore = Collections.unmodifiableList(lore);
+            this.pages = Collections.unmodifiableList(pages);
         }
 
         @Override public String id() { return id; }
@@ -41,6 +42,7 @@ final class Snapshots {
         @Override public String name() { return name; }
         @Override public boolean enchanted() { return enchanted; }
         @Override public List<String> lore() { return lore; }
+        @Override public List<String> pages() { return pages; }
         @Override public String toString() { return count + "x " + id + (damage != 0 ? ":" + damage : "") + " " + Text.plain(name); }
     }
 

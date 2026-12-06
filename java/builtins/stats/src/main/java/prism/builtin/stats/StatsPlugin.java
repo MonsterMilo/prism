@@ -228,11 +228,13 @@ public final class StatsPlugin implements Plugin {
         Map<UUID, Bedwars> next = new ConcurrentHashMap<>();
         for (TabEntry e : ctx.game().tabList()) {
             UUID id = e.uuid();
-            if (id == null) continue;
+            if (id == null || (replay && viewer(e))) continue;   // people watching the replay aren't in the game
             // Hypixel's NPCs and nicks aren't real accounts; a nick Nicks named shows its player's stats
             UUID account = id.version() == 4 ? id : named.get(id);
-            // a replay's players aren't their real accounts: found by name (Hypixel's NPCs have random ones)
-            if (account == null && replay && !NPC_NAME.matcher(e.name()).matches()) account = accounts.peek(e.name());
+            // a replay's players aren't their real accounts (version 2 UUIDs, names ending in §r): found by
+            // name (Hypixel's NPCs have random ones)
+            String name = plain(e.name());
+            if (account == null && replay && !NPC_NAME.matcher(name).matches()) account = accounts.peek(name);
             if (account == null) continue;
             Looked l = lookUp(account, time);
             boolean known = l != null && l.player != null;
@@ -461,6 +463,12 @@ public final class StatsPlugin implements Plugin {
 
     /** Hypixel's NPCs: a random name of ten lower-case letters and digits. */
     private static final java.util.regex.Pattern NPC_NAME = java.util.regex.Pattern.compile("[a-z0-9]{10}");
+
+    /** Someone watching a replay: Hypixel puts "[Viewer]" before their name in tab. */
+    static boolean viewer(TabEntry e) {
+        String shown = (e.team() == null ? "" : e.team().prefix()) + " " + (e.displayName() == null ? "" : e.displayName());
+        return shown.replaceAll("§.", "").contains("[Viewer]");
+    }
 
     /** Watching a Hypixel replay: its Mod API location, or the sidebar's REPLAY title. */
     boolean replay() {
