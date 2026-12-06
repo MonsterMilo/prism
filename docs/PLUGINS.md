@@ -91,6 +91,12 @@ between a name and its detail, and `RULE` plus `row(text, last)` for lists. Put 
 ctx.game().say(ctx.game().name("Kalamari_42") + " is a " + Style.BAD + "Sniper" + Style.source("Urchin"));
 ```
 
+A line can end with a button that runs a command when clicked (yours or a server one), with its own hover:
+
+```java
+ctx.game().say("Auto-blocked " + ctx.game().name(nick), "Why it was blocked", "§a[Unblock]", "Click to unblock", "/unblock " + nick);
+```
+
 ## 5. Events
 
 `ctx.events().on(Type.class, handler)` returns a `Subscription` you can `cancel()`.

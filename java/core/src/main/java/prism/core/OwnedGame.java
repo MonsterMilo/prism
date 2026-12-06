@@ -155,6 +155,8 @@ final class OwnedGame implements Game {
     @Override public void chat(String message, String hover) { game.chat(message, hover); }
     @Override public void say(String message) { game.say(message); }
     @Override public void say(String message, String hover) { game.say(message, hover); }
+    @Override public void chat(String message, String hover, String button, String buttonHover, String command) { game.chat(message, hover, button, buttonHover, command); }
+    @Override public void say(String message, String hover, String button, String buttonHover, String command) { game.say(message, hover, button, buttonHover, command); }
     @Override public String name(String player) { return game.name(player); }
     @Override public void sendChat(String message) { game.sendChat(message); }
     @Override public Draw draw() { return game.draw(); }

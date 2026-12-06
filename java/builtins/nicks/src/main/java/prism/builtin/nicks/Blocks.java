@@ -59,6 +59,9 @@ final class Blocks {
 
         /** Auto block blocked this nick (Hypixel said "Blocked X."). */
         default void autoBlocked(String nick) {}
+
+        /** {@link #unblock} took them off (Hypixel said "Unblocked X."). */
+        default void unblocked(String name) {}
     }
 
     /** One blocked player. */
@@ -115,7 +118,7 @@ final class Blocks {
     boolean auto;
     private final java.util.ArrayDeque<String> commands = new java.util.ArrayDeque<>();
     private final Map<String, Long> ours = new HashMap<>(), leaveAlone = new HashMap<>();
-    private final Set<String> autoAdding = new HashSet<>();
+    private final Set<String> autoAdding = new HashSet<>(), unblocking = new HashSet<>();
     private String lastCommand;
     private long lastCommandAt, nextCommandAt;
     private boolean retried, sending;
@@ -147,6 +150,23 @@ final class Blocks {
         autoAdding.add(key);
         command("/block add " + nick, key);
         return true;
+    }
+
+    /**
+     * You asked to unblock someone (/unblock, the button on an auto block line): a block of ours not
+     * sent yet is dropped, else /block remove goes, and auto block leaves them alone for a day.
+     */
+    void unblock(String name) {
+        String key = name.toLowerCase(Locale.ROOT);
+        leaveAlone.put(key, System.currentTimeMillis() + LEAVE_ALONE);
+        if (commands.remove("/block add " + name)) {   // not sent yet: nothing to undo
+            autoAdding.remove(key);
+            ours.remove(key);
+            listener.unblocked(name);
+            return;
+        }
+        unblocking.add(key);
+        command("/block remove " + name, key);
     }
 
     /** A nick was named: if it's on the list as a nick (blocked by hand or auto), it comes off. */
@@ -255,7 +275,7 @@ final class Blocks {
     boolean line(String message) {
         long now = System.currentTimeMillis();
         String[] lines = message.split("\n");
-        boolean header = false, allOurs = true;
+        boolean header = false, allOurs = true, ourReply = false;
         for (String raw : lines) {
             String l = raw.trim();
             Matcher m;
@@ -264,14 +284,15 @@ final class Blocks {
                 boolean auto = autoAdding.remove(m.group(1).toLowerCase(Locale.ROOT));
                 added(m.group(1), now, auto);
                 if (auto) listener.autoBlocked(m.group(1));
-                if (mine && lines.length == 1) return true;
-                allOurs = false;
+                if (mine) ourReply = true;
+                else allOurs = false;
             } else if ((m = REMOVED.matcher(l)).matches()) {
                 boolean mine = ours(m.group(1));
                 if (!mine) leaveAlone.put(m.group(1).toLowerCase(Locale.ROOT), now + LEAVE_ALONE);   // you unblocked them yourself
                 removed(m.group(1), now);
-                if (mine && lines.length == 1) return true;
-                allOurs = false;
+                if (mine && unblocking.remove(m.group(1).toLowerCase(Locale.ROOT))) listener.unblocked(m.group(1));
+                if (mine) ourReply = true;
+                else allOurs = false;
             } else if (COOLDOWN.matcher(l).find() && lastCommand != null && now - lastCommandAt < 3000 && lines.length == 1) {
                 if (retried) {   // twice: it's dropped
                     retried = false;
@@ -300,6 +321,7 @@ final class Blocks {
                 allOurs = false;
             }
         }
+        if (ourReply && allOurs && !header) return true;   // the reply to a /block of ours (dividers and all)
         boolean hide = now < hideUntil && (header || (allOurs && reading != null && reading.ours));
         if (hide) hideUntil = now + HIDE;
         return hide;

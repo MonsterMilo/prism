@@ -15,6 +15,8 @@ import prism.api.PluginContext;
 import prism.api.alert.AlertKind;
 import prism.api.alert.Route;
 import prism.api.chat.Style;
+import prism.api.command.Command;
+import prism.api.command.CommandException;
 import prism.api.event.ChatReceiveEvent;
 import prism.api.event.ConnectEvent;
 import prism.api.event.LocationEvent;
@@ -139,19 +141,28 @@ public final class NicksPlugin implements Plugin {
             @Override public void renamed(String old, String now) { fromBlocks(old, now); }
 
             @Override public void autoBlocked(String nick) {
-                if (autoBlockedAt == 0 || System.currentTimeMillis() - autoBlockedAt > SHOW_BLOCKED) autoBlockedNames.clear();
-                autoBlockedNames.add(nick);
-                autoBlockedAt = System.currentTimeMillis();
+                ctx.game().say("Auto-blocked " + ctx.game().name(nick), AUTO_BLOCKED,
+                        "§a[Unblock]", "§7Click to unblock §f" + nick, "/unblock " + nick);
             }
+
+            @Override public void unblocked(String name) { ctx.game().say("Unblocked " + ctx.game().name(name)); }
 
             @Override public void several(List<String> old, List<String> now) {
                 named.alert().player(String.join(", ", old)).text("are §f" + String.join("§7, §f", now) + " §8(block list, can't tell which)")
                         .party("Blocked nicks " + String.join(", ", old) + " are " + String.join(", ", now)).send();
             }
         });
-        if (ctx.game().visuals() != null) ctx.game().visuals().actionBar(this::autoBlockedLine);
         blockList.auto = autoBlock.get();
         autoBlock.onChange(v -> blockList.auto = v);
+        ctx.commands().register(Command.builder("unblock")
+                .description("Unblocks a player (auto block leaves them alone for a day)")
+                .usage("<name>")
+                .executes(call -> {
+                    String name = call.arg(0);
+                    if (!name.matches("[A-Za-z0-9_]{1,16}")) throw new CommandException("Usage: /unblock <name>");
+                    blockList.unblock(name);
+                })
+                .build());
         labels.onChange(v -> relabel());
         tags.onChange(v -> relabel());
         ctx.events().on(LocationEvent.class, e -> {
@@ -218,17 +229,8 @@ public final class NicksPlugin implements Plugin {
     /** Sources get this long to name a nick before auto block blocks it. */
     private static final long BLOCK_AFTER = Long.getLong("prism.nicks.blockAfter", 5000L);
 
-    /** "Auto-blocked A, B" in the action bar for a few seconds, one line for the lot (as the proxy does). */
-    private static final long SHOW_BLOCKED = 6000;
-    private final List<String> autoBlockedNames = new java.util.ArrayList<>();
-    private long autoBlockedAt;
-
-    private String autoBlockedLine() {
-        if (autoBlockedNames.isEmpty() || System.currentTimeMillis() - autoBlockedAt > SHOW_BLOCKED) return null;
-        int n = autoBlockedNames.size();
-        String shown = String.join("§7, §f", autoBlockedNames.subList(0, Math.min(n, 3)));
-        return "§7Auto-blocked §f" + shown + (n > 3 ? " §7+" + (n - 3) : "");
-    }
+    /** The hover on an auto block line. */
+    private static final String AUTO_BLOCKED = "§7Nobody could name this nick, so it was blocked.\n§7It's unblocked once it's named.";
 
     /** In a Bed Wars game: nicks on other teams that nothing named in BLOCK_AFTER are blocked. */
     private void autoBlock(List<TabEntry> tab, LocalPlayer me) {

@@ -971,6 +971,21 @@ for _ in $(seq 1 50); do [ "$(sent "/block remove RealAuto")" -gt 0 ] && break; 
 flag system "Unblocked RealAuto."
 sleep 1
 grep "GAME CHAT" "$O" | grep -q "Unblocked RealAuto\." && fail "the auto unblock's line showed in chat"
+# an auto block says so in chat with an Unblock button (/unblock): Hypixel's lines hidden, even wrapped in dividers
+grep -q "${TAG}§7Auto-blocked §.AutoNick §a\[Unblock\] HOVER{§7Nobody could name this nick.* BUTTON{§a\[Unblock\]|§7Click to unblock §fAutoNick|RUN_COMMAND /unblock AutoNick}" "$O" || fail "no Auto-blocked line with an Unblock button"
+flag team "UndoNick Blue §9§lB §9"
+flag tabadd "00000000-0000-1000-8000-0000000000a9 UndoNick -"
+for _ in $(seq 1 100); do [ "$(sent "/block add UndoNick")" -gt 0 ] && break; sleep 0.1; done
+[ "$(sent "/block add UndoNick")" -gt 0 ] || fail "UndoNick wasn't auto-blocked"
+flag system "$(printf '%s\n' "-----------------------------" "Blocked UndoNick." "-----------------------------")"
+wait_for "$O" "${TAG}§7Auto-blocked §.UndoNick"
+say "/unblock UndoNick"
+for _ in $(seq 1 50); do [ "$(sent "/block remove UndoNick")" -gt 0 ] && break; sleep 0.1; done
+[ "$(sent "/block remove UndoNick")" -gt 0 ] || fail "/unblock didn't unblock"
+flag system "Unblocked UndoNick."
+wait_for "$O" "${TAG}§7Unblocked §.UndoNick"
+sleep 0.5
+grep "GAME CHAT" "$O" | grep -q "Blocked UndoNick\.\|Unblocked UndoNick\." && fail "Hypixel's block lines showed for an auto block or /unblock"
 grep -q '"key": "general.autoBlock"' "$C/nicks.schema.json" || fail "no Auto block setting in the schema"
 say "/prism set nicks general.autoBlock false"
 flag location "lobby12 BEDWARS lobby12 LOBBY -"

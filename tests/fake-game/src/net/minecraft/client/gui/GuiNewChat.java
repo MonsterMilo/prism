@@ -26,6 +26,11 @@ public class GuiNewChat extends Gui {
     public void printChatMessage(IChatComponent c) {
         net.minecraft.event.HoverEvent h = c.getChatStyle().getChatHoverEvent();
         String hover = h == null ? "" : " HOVER{" + h.getValue().getFormattedText().replace("\n", "|") + "}";
+        for (IChatComponent s : c.getSiblings()) {   // buttons: their text, hover and command
+            net.minecraft.event.ClickEvent k = s.getChatStyle().getChatClickEvent();
+            net.minecraft.event.HoverEvent sh = s.getChatStyle().getChatHoverEvent();
+            if (k != null) hover += " BUTTON{" + s.getFormattedText().trim() + "|" + (sh == null ? "" : sh.getValue().getFormattedText()) + "|" + k.getAction() + " " + k.getValue() + "}";
+        }
         System.out.println("CHAT[" + Thread.currentThread().getName() + "]: " + c.getFormattedText() + hover);
         printChatMessageWithOptionalDeletion(c, 0);
     }
