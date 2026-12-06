@@ -244,8 +244,9 @@ impl App {
                 let id = egui::Id::new("nav-bottom");
                 let h = ui.ctx().data(|d| d.get_temp::<f32>(id)).unwrap_or(80.0);
                 let own = self.plugins.iter().filter(|p| !p.builtin).count();
-                egui::ScrollArea::vertical()
-                    .max_height((ui.available_height() - h - 6.0).max(60.0))
+                let sp = ui.spacing().item_spacing.y;
+                let scroll = egui::ScrollArea::vertical()
+                    .max_height((ui.available_height() - h - FOOT_GAP - sp).max(60.0))
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         nav(ui, clicks, Page::Home, Lead::Icon(Icon::Home), "Home", None);
@@ -287,8 +288,21 @@ impl App {
                             });
                         }
                     });
-                ui.add_space((ui.available_height() - h).max(6.0));
+                // the list scrolls; the footer below it stays put, so a line splits them and a soft
+                // shade at the list's foot says there is more under it
+                // (the list draws a little past its rect: egui's clip margin)
+                let list = scroll.inner_rect.expand2(vec2(0.0, ui.visuals().clip_rect_margin));
+                let full = ui.max_rect().expand2(vec2(12.0, 0.0));
+                let more = scroll.content_size.y - scroll.state.offset.y - scroll.inner_rect.height() > 1.0;
+                if more {
+                    // what the sidebar looks like there: its colour over the window's
+                    let shade = over(t.sidebar, t.window);
+                    fade_up(ui.painter(), Rect::from_x_y_ranges(full.x_range(), (list.bottom() - 28.0)..=list.bottom()), shade);
+                }
+                ui.add_space((ui.available_height() - h).max(FOOT_GAP));
                 let top = ui.cursor().top();
+                let y = ui.painter().round_to_pixel(top - (FOOT_GAP + sp) / 2.0);
+                ui.painter().hline(full.x_range(), y, theme::stroke(widgets::hairline(ui.ctx()), t.text.gamma_multiply(0.1)));
                 let n = updates.len();
                 nav(
                     ui,
@@ -327,15 +341,8 @@ impl App {
             });
         // a hairline between the sidebar and the page
         let r = panel.response.rect;
-        let line = if t.light {
-            Color32::from_black_alpha(16)
-        } else if t.border != Color32::TRANSPARENT {
-            t.border.gamma_multiply(0.45)
-        } else {
-            Color32::from_white_alpha(10)
-        };
         let p = ctx.layer_painter(egui::LayerId::background());
-        p.vline(p.round_to_pixel(r.right()), r.y_range(), theme::stroke(widgets::hairline(ctx), line));
+        p.vline(p.round_to_pixel(r.right()), r.y_range(), theme::stroke(widgets::hairline(ctx), divider(&t)));
     }
 
     /// Gem, name and version (click the version to look for an update).
@@ -1845,6 +1852,44 @@ fn nav_item(
 }
 
 /// The update on offer, in the sidebar while another page is shown. True when Update is clicked.
+/// Space between the sidebar's scrolling list and its footer (the divider sits in the middle).
+const FOOT_GAP: f32 = 16.0;
+
+/// The hairline between the sidebar and the page.
+fn divider(t: &Theme) -> Color32 {
+    if t.light {
+        Color32::from_black_alpha(16)
+    } else if t.border != Color32::TRANSPARENT {
+        t.border.gamma_multiply(0.45)
+    } else {
+        Color32::from_white_alpha(10)
+    }
+}
+
+/// `top` over `bottom`, both premultiplied.
+fn over(top: Color32, bottom: Color32) -> Color32 {
+    let k = 255 - top.a() as u32;
+    let m = |t: u8, b: u8| (t as u32 + (b as u32 * k + 127) / 255).min(255) as u8;
+    Color32::from_rgba_premultiplied(m(top.r(), bottom.r()), m(top.g(), bottom.g()), m(top.b(), bottom.b()), m(top.a(), bottom.a()))
+}
+
+/// `color` at the bottom of `rect`, fading to nothing at its top.
+fn fade_up(p: &egui::Painter, rect: Rect, color: Color32) {
+    let mut mesh = egui::Mesh::default();
+    let clear = Color32::TRANSPARENT;
+    for (pos, c) in [
+        (rect.left_top(), clear),
+        (rect.right_top(), clear),
+        (rect.left_bottom(), color),
+        (rect.right_bottom(), color),
+    ] {
+        mesh.colored_vertex(pos, c);
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 3, 2);
+    p.add(egui::Shape::mesh(mesh));
+}
+
 fn update_nudge(ui: &mut Ui, t: &Theme, version: &str, downloading: bool) -> bool {
     let mut go = false;
     let frame = egui::Frame::none()

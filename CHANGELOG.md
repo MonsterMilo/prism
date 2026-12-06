@@ -4,6 +4,9 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- App: Get plugins, Log and Report a bug sit below a line, apart from the scrolling list, which fades out at the bottom when there's more
+
 ## 0.50.0
 - Nicks: auto block says "Auto-blocked X" in chat with an Unblock button, instead of the action bar; Hypixel's own block lines stay hidden
 - Nicks: /unblock <name> unblocks someone quietly, and auto block leaves them alone for a day
