@@ -4,7 +4,7 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
+## 0.51.0
 - Plugin API: Game.controls() turns the camera smoothly, picks a hotbar slot, uses the held item, clicks an entity, and keeps a server menu off the screen to read and click (for helpers the player starts, like /req)
 - Plugin API: a source whose key goes in the path takes a whole pasted link on its site (like a Discord webhook link) and uses the part where {key} is
 - App: Get plugins, Log and Report a bug sit below a line, apart from the scrolling list, which fades out at the bottom when there's more
