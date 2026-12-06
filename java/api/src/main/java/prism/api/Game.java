@@ -46,6 +46,16 @@ public interface Game {
     void chat(String message, String hover);
 
     /**
+     * {@link #chat(String, String)} followed by a button: {@code button} (e.g. {@code "§a[Unblock]"}),
+     * {@code buttonHover} shown when the mouse is over it (null: none), and {@code command} run when
+     * it's clicked, as if the player typed it (a Prism command runs, anything else goes to the
+     * server). Safe to call from any thread.
+     */
+    default void chat(String message, String hover, String button, String buttonHover, String command) {
+        chat(message + " " + button, hover);
+    }
+
+    /**
      * Shows a line in Prism's chat style: {@link prism.api.chat.Style#TAG}, then {@code message} in grey
      * (colour codes in it still work). Safe to call from any thread.
      */
@@ -54,6 +64,11 @@ public interface Game {
     /** {@link #say(String)} with {@code hover} shown when the mouse is over the line (null: none). */
     default void say(String message, String hover) {
         chat(prism.api.chat.Style.TAG + prism.api.chat.Style.TEXT + message, hover);
+    }
+
+    /** {@link #say(String, String)} followed by a button, as {@link #chat(String, String, String, String, String)}. */
+    default void say(String message, String hover, String button, String buttonHover, String command) {
+        chat(prism.api.chat.Style.TAG + prism.api.chat.Style.TEXT + message, hover, button, buttonHover, command);
     }
 
     /**

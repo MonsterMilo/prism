@@ -208,15 +208,20 @@ final class GameImpl implements Game {
 
     @Override
     public void chat(String message) {
-        ClientThread.run(() -> printNow(message, null));
+        ClientThread.run(() -> printNow(message, null, null, null, null));
     }
 
     @Override
     public void chat(String message, String hover) {
-        ClientThread.run(() -> printNow(message, hover));
+        ClientThread.run(() -> printNow(message, hover, null, null, null));
     }
 
-    private void printNow(String message, String hover) {
+    @Override
+    public void chat(String message, String hover, String button, String buttonHover, String command) {
+        ClientThread.run(() -> printNow(message, hover, button, buttonHover, command));
+    }
+
+    private void printNow(String message, String hover, String button, String buttonHover, String command) {
         if (!resolve()) {
             log.info("(chat) " + message);
             return;
@@ -230,6 +235,7 @@ final class GameImpl implements Game {
             }
             Object line = textComponent.newInstance(message);
             if (hover != null && !hover.isEmpty()) hover(line, hover);
+            if (button != null) line = button(line, message, hover, button, buttonHover, command);
             printChat.invoke(getChat.invoke(gui), line);
         } catch (Exception e) {
             log.error("chat failed", e);
@@ -250,10 +256,7 @@ final class GameImpl implements Game {
         try {
             if (hoverNew == null) {
                 Class<?> component = printChat.getParameterTypes()[0];
-                for (Method m : component.getMethods()) {
-                    if (m.getParameterTypes().length == 0 && !m.getReturnType().isPrimitive() && m.getReturnType().getName().equals(styleName())) getStyle = m;
-                }
-                if (getStyle == null) throw new NoSuchMethodException("getChatStyle");
+                if (getStyle == null) getStyle = findGetStyle(component);
                 Class<?> style = getStyle.getReturnType();
                 for (Method m : style.getMethods()) {
                     Class<?>[] p = m.getParameterTypes();
@@ -275,6 +278,68 @@ final class GameImpl implements Game {
             hoverBroken = true;
             log.error("chat hover text not available", t);
         }
+    }
+
+    /** IChatComponent.getChatStyle(), by its return type. */
+    private Method findGetStyle(Class<?> component) throws NoSuchMethodException {
+        for (Method m : component.getMethods()) {
+            if (m.getParameterTypes().length == 0 && !m.getReturnType().isPrimitive() && m.getReturnType().getName().equals(styleName())) return m;
+        }
+        throw new NoSuchMethodException("getChatStyle");
+    }
+
+    private Method appendSibling, setClick;
+    private Constructor<?> clickNew;
+    private Object runCommand;
+    private boolean clickBroken;
+
+    /**
+     * line.appendSibling(" " + button), the button with its own hover and
+     * setChatClickEvent(new ClickEvent(RUN_COMMAND, command)). Found by their types, so it's the same
+     * on every client; without them the button shows as plain text.
+     */
+    private Object button(Object line, String message, String hover, String button, String buttonHover, String command) throws Exception {
+        Object part = textComponent.newInstance(" " + button);
+        // a sibling takes on the line's hover unless it has its own
+        if (buttonHover != null && !buttonHover.isEmpty()) hover(part, buttonHover);
+        if (!clickBroken) {
+            try {
+                if (clickNew == null) {
+                    Class<?> component = printChat.getParameterTypes()[0];
+                    for (Method m : component.getMethods()) {
+                        Class<?>[] p = m.getParameterTypes();
+                        if (p.length == 1 && p[0] == component && m.getReturnType() == component) appendSibling = m;
+                    }
+                    if (appendSibling == null) throw new NoSuchMethodException("appendSibling");
+                    if (getStyle == null) getStyle = findGetStyle(component);
+                    Class<?> style = getStyle.getReturnType();
+                    for (Method m : style.getMethods()) {
+                        Class<?>[] p = m.getParameterTypes();
+                        if (p.length != 1 || m.getReturnType() != style) continue;
+                        for (Constructor<?> c : p[0].getConstructors()) {
+                            Class<?>[] cp = c.getParameterTypes();
+                            if (cp.length != 2 || !cp[0].isEnum() || cp[1] != String.class) continue;
+                            for (Object k : cp[0].getEnumConstants()) if (((Enum<?>) k).name().equals("RUN_COMMAND")) {
+                                runCommand = k;
+                                clickNew = c;
+                                setClick = m;
+                            }
+                        }
+                    }
+                    if (clickNew == null) throw new NoSuchMethodException("ClickEvent(RUN_COMMAND, command)");
+                }
+                setClick.invoke(getStyle.invoke(part), clickNew.newInstance(runCommand, command));
+                appendSibling.invoke(line, part);
+                return line;
+            } catch (Throwable t) {
+                clickBroken = true;
+                log.error("chat buttons not available", t);
+            }
+        }
+        // no buttons on this client: the button's text is still on the line
+        Object plain = textComponent.newInstance(message + " " + button);
+        if (hover != null && !hover.isEmpty()) hover(plain, hover);
+        return plain;
     }
 
     private String styleName() { return "notch".equals(mappings) ? "ez" : "net.minecraft.util.ChatStyle"; }
