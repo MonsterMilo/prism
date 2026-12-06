@@ -481,6 +481,19 @@ flag hold 157   # a client that keeps the key from the game's keybinds: read fro
 screen_is prism.core.menu.PrismScreen
 flag key 1
 screen_is null
+# another tool reloading the game's main class drops Prism's tick hook (no menu key, no /prism menu):
+# Prism sees frames without ticks, puts its hooks back, and the menu opens again
+mkdir -p "$W/ragent"; javac -d "$W/ragent" "$ROOT/tests/retransform-agent/RetransformAgent.java"
+(cd "$W/ragent" && jar cfm "$W/retransform.jar" "$ROOT/tests/retransform-agent/MANIFEST.MF" .)
+jcmd $GAME JVMTI.agent_load "$W/retransform.jar" net.minecraft.client.Minecraft >/dev/null
+wait_for "$O" "RETRANSFORMED net.minecraft.client.Minecraft"
+wait_for "$L" "the tick hook stopped"
+wait_for "$L" "hook tick: put back"
+wait_for "$L" "put [1-9][0-9]* hook(s) back"
+flag type "/prism"
+screen_is prism.core.menu.PrismScreen
+flag key 1
+screen_is null
 set_disabled "$C/prism.json" '["hooktest"]'   # the app turns it off: only the log hears about it
 wait_for "$L" "\] Disabled HookTest"
 [ "$(grep -c 'Disabled §fHookTest' "$O")" = 1 ] || fail "plugin messages still shown in chat when turned off"
@@ -489,7 +502,7 @@ sleep 1.5
 set_disabled "$C/prism.json" '[]'
 for _ in $(seq 1 50); do [ "$(grep -c 'Enabled §fHookTest' "$O")" = 2 ] && break; sleep 0.1; done
 [ "$(grep -c 'Enabled §fHookTest' "$O")" = 2 ] || fail "plugin messages not back on after the app turned them on"
-echo "ok  in-game menu: /prism beats a Forge mod's /prism, pages, switches, Esc, menu key (also when the client hides it), Prism settings, theme, drawer layout"
+echo "ok  in-game menu: /prism beats a Forge mod's /prism, pages, switches, Esc, menu key (also when the client hides it), hooks put back after another tool reloads the game's class, Prism settings, theme, drawer layout"
 
 # HUD editor: /prism hud, the example plugin's piece, hide, drag, Done; the menu's Edit HUD button
 say "/prism hud"

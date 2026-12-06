@@ -91,14 +91,18 @@ public final class Prism {
             prism.core.game.ChatBoxImpl chatBox = new prism.core.game.ChatBoxImpl(mappings, minecraft.getClassLoader(),
                     ClientThread::minecraft, ClientThread::run, CoreLog.forSource("chat"));
             game.chatBox(chatBox);
+            HookWatch watch = new HookWatch(hooks, CoreLog.forSource("hooks"));
             GameHooks.register(hooks, new GameHooks.Target() {
                 public <E> E post(E event) { return b.post(event); }
                 public int[] screenSize(float partialTicks) { return game.drawImpl().screenSize(); }
                 public void channelActive(Object manager, Object ctx) { conns.onChannelActive(manager, ctx); }
                 public void tick() {
+                    watch.ticked();
                     ClientThread.markTick();
                     chatBox.tick();
                 }
+
+                public void frame() { watch.frame(); }
                 public boolean chatReceived(Object packet) { return chat.received(packet); }
                 public boolean chatSending(Object[] args) { return chat.sending(args); }
                 public boolean chatTyped(Object screen, String message, boolean addToChat) {

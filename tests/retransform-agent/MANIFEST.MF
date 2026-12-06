@@ -1,0 +1,2 @@
+Agent-Class: RetransformAgent
+Can-Retransform-Classes: true

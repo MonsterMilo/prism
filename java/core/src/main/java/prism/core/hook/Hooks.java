@@ -67,88 +67,108 @@ public final class Hooks {
     /** Whether the hook with this id was placed by {@link #install}. */
     public boolean placed(String id) { return placedIds.contains(id); }
 
+    /** The hooks by the class they go in (internal name), from {@link #install}. */
+    private final Map<String, List<Hook>> byClass = new LinkedHashMap<>();
+
     /** Patches every class that has hooks. Returns how many hooks were placed. */
-    public int install() {
+    public synchronized int install() {
         table = BootTable.open(bootDir, log);
-        Map<String, List<Hook>> byClass = new LinkedHashMap<>();
+        byClass.clear();
         for (Hook h : hooks) byClass.computeIfAbsent(h.owner(mappings), k -> new ArrayList<>()).add(h);
         int placed = 0;
+        for (Map.Entry<String, List<Hook>> e : byClass.entrySet()) placed += installClass(e.getKey(), e.getValue(), false);
+        return placed;
+    }
+
+    /**
+     * Patches the class hook {@code id} is in again, with all its hooks: something else (another
+     * agent, a client's own transformer) retransformed it, which starts from the class file and drops
+     * Prism's patch without a word. Returns how many hooks went back in.
+     */
+    public synchronized int repair(String id) {
+        if (report == null) return 0;   // uninstalled
         for (Map.Entry<String, List<Hook>> e : byClass.entrySet()) {
-            List<Hook> list = e.getValue();
-            Class<?> cls;
-            try {
-                cls = Class.forName(e.getKey().replace('/', '.'), false, gameLoader);
-            } catch (Throwable t) {
-                for (Hook h : list) {
-                    if (h.optional) log.info("hook " + h.id + ": skipped (" + e.getKey() + " not on this client)");
-                    else log.warn("hook " + h.id + ": class " + e.getKey() + " not found");
-                    outcome(e.getKey(), h, "class not on this client");
-                }
-                continue;
+            for (Hook h : e.getValue()) if (h.id.equals(id)) return installClass(e.getKey(), e.getValue(), true);
+        }
+        return 0;
+    }
+
+    private int installClass(String owner, List<Hook> all, boolean again) {
+        List<Hook> list = all;
+        int placed = 0;
+        Class<?> cls;
+        try {
+            cls = Class.forName(owner.replace('/', '.'), false, gameLoader);
+        } catch (Throwable t) {
+            for (Hook h : list) {
+                if (h.optional) log.info("hook " + h.id + ": skipped (" + owner + " not on this client)");
+                else log.warn("hook " + h.id + ": class " + owner + " not found");
+                outcome(owner, h, "class not on this client");
             }
-            boolean useTable = table != null && BootTable.visibleFrom(cls.getClassLoader());
-            for (Hook h : list) {   // before any patched code can run
-                if (useTable) {
-                    table.put(h.key(), guarded(h));
-                } else {
-                    System.getProperties().put(h.key(), guarded(h));
-                    inProperties.add(h);
-                }
+            return 0;
+        }
+        boolean useTable = table != null && BootTable.visibleFrom(cls.getClassLoader());
+        for (Hook h : list) {   // before any patched code can run
+            if (useTable) {
+                table.put(h.key(), guarded(h));
+            } else {
+                System.getProperties().put(h.key(), guarded(h));
+                if (!inProperties.contains(h)) inProperties.add(h);
             }
-            if (table != null && !useTable) log.info("hooks in " + e.getKey() + ": using system properties");
-            Try t = place(cls, list, useTable, null);
-            if (t.code != 0 && t.code != -1) {
-                // the game's class failed verification with our frames (Badlion): let ASM work them out again
-                log.info("hooks in " + e.getKey() + ": JVMTI " + t.code + ", trying again with frames worked out again");
-                t = place(cls, list, useTable, gameLoader);
+        }
+        if (table != null && !useTable && !again) log.info("hooks in " + owner + ": using system properties");
+        Try t = place(cls, list, useTable, null);
+        if (t.code != 0 && t.code != -1) {
+            // the game's class failed verification with our frames (Badlion): let ASM work them out again
+            log.info("hooks in " + owner + ": JVMTI " + t.code + ", trying again with frames worked out again");
+            t = place(cls, list, useTable, gameLoader);
+        }
+        Map<Hook, String> problems = new java.util.HashMap<>();
+        if (t.code != 0 && t.code != -1 && list.size() > 1) {
+            // one hook may break the class: try each alone, then place the ones that work together
+            List<Hook> good = new ArrayList<>();
+            for (Hook h : list) {
+                Try one = place(cls, java.util.Collections.singletonList(h), useTable, gameLoader);
+                if (one.code == 0 && one.result != null && one.result.problems[0] == null) good.add(h);
+                else problems.put(h, one.code != 0 ? "not placed (breaks the class: JVMTI " + one.code + ")"
+                        : one.result == null ? "not placed (patching failed)" : one.result.problems[0]);
             }
-            Map<Hook, String> problems = new java.util.HashMap<>();
-            if (t.code != 0 && t.code != -1 && list.size() > 1) {
-                // one hook may break the class: try each alone, then place the ones that work together
-                List<Hook> good = new ArrayList<>();
-                for (Hook h : list) {
-                    Try one = place(cls, java.util.Collections.singletonList(h), useTable, gameLoader);
-                    if (one.code == 0 && one.result != null && one.result.problems[0] == null) good.add(h);
-                    else problems.put(h, one.code != 0 ? "not placed (breaks the class: JVMTI " + one.code + ")"
-                            : one.result == null ? "not placed (patching failed)" : one.result.problems[0]);
-                }
-                list = good;
-                t = good.isEmpty() ? t : place(cls, good, useTable, gameLoader);
-                if (good.isEmpty()) {
-                    Native.retransform(cls, null);   // the last single try may have left a hook in
-                }
+            list = good;
+            t = good.isEmpty() ? t : place(cls, good, useTable, gameLoader);
+            if (good.isEmpty()) {
+                Native.retransform(cls, null);   // the last single try may have left a hook in
             }
-            for (Map.Entry<Hook, String> p : problems.entrySet()) {
-                if (covered(p.getKey(), list)) notNeeded(e.getKey(), p.getKey());
-                else {
-                    log.warn("hook " + p.getKey().id + ": " + p.getValue());
-                    outcome(e.getKey(), p.getKey(), p.getValue());
-                }
+        }
+        for (Map.Entry<Hook, String> p : problems.entrySet()) {
+            if (covered(p.getKey(), list)) notNeeded(owner, p.getKey());
+            else {
+                log.warn("hook " + p.getKey().id + ": " + p.getValue());
+                outcome(owner, p.getKey(), p.getValue());
             }
-            if (list.isEmpty()) continue;
-            if (t.code != 0 || t.result == null) {
-                for (Hook h : list) {
-                    log.warn("hook " + h.id + ": not placed (JVMTI " + t.code + ")");
-                    outcome(e.getKey(), h, "not placed (JVMTI " + t.code + ")");
-                }
-                continue;
+        }
+        if (list.isEmpty()) return 0;
+        if (t.code != 0 || t.result == null) {
+            for (Hook h : list) {
+                log.warn("hook " + h.id + ": not placed (JVMTI " + t.code + ")");
+                outcome(owner, h, "not placed (JVMTI " + t.code + ")");
             }
-            if (t.result.bytes != null) patched.add(cls);
-            List<Hook> in = new ArrayList<>();
-            for (int i = 0; i < list.size(); i++) if (t.result.problems[i] == null) in.add(list.get(i));
-            for (int i = 0; i < list.size(); i++) {
-                String problem = t.result.problems[i];
-                if (problem != null && covered(list.get(i), in)) {
-                    notNeeded(e.getKey(), list.get(i));
-                } else if (problem == null) {
-                    placed++;
-                    placedIds.add(list.get(i).id);
-                    log.info("hook " + list.get(i).id + ": ok");
-                    outcome(e.getKey(), list.get(i), "ok");
-                } else {
-                    log.warn("hook " + list.get(i).id + ": " + problem);
-                    outcome(e.getKey(), list.get(i), problem);
-                }
+            return 0;
+        }
+        if (t.result.bytes != null && !patched.contains(cls)) patched.add(cls);
+        List<Hook> in = new ArrayList<>();
+        for (int i = 0; i < list.size(); i++) if (t.result.problems[i] == null) in.add(list.get(i));
+        for (int i = 0; i < list.size(); i++) {
+            String problem = t.result.problems[i];
+            if (problem != null && covered(list.get(i), in)) {
+                notNeeded(owner, list.get(i));
+            } else if (problem == null) {
+                placed++;
+                placedIds.add(list.get(i).id);
+                log.info("hook " + list.get(i).id + (again ? ": put back" : ": ok"));
+                outcome(owner, list.get(i), "ok");
+            } else {
+                log.warn("hook " + list.get(i).id + ": " + problem);
+                outcome(owner, list.get(i), problem);
             }
         }
         return placed;
@@ -210,7 +230,7 @@ public final class Hooks {
     }
 
     /** Puts every patched class back the way the game had it. */
-    public void uninstall() {
+    public synchronized void uninstall() {
         boolean allRestored = true;
         for (Class<?> cls : patched) {
             int code = Native.retransform(cls, null);
