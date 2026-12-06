@@ -211,7 +211,8 @@ public class HookTestPlugin implements Plugin {
                     c.turn(Float.parseFloat(call.args().get(1)), Float.parseFloat(call.args().get(2)), 150).thenAccept(done -> {
                         prism.api.game.LocalPlayer me = ctx.game().player();
                         ctx.log().info(String.format(java.util.Locale.ROOT, "ctl turned %s yaw=%.1f pitch=%.1f after>=%s",
-                                done, me.yaw(), me.pitch(), System.currentTimeMillis() - t0 >= 140));
+                                done, Math.round(me.yaw() * 10) / 10f + 0f, Math.round(me.pitch() * 10) / 10f + 0f,
+                                System.currentTimeMillis() - t0 >= 140));
                     });
                     break;
                 case "stop":
