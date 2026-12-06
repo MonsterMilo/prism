@@ -126,7 +126,7 @@ final class Snipers {
         ctx.commands().register(Command.builder("sniper")
                 .alias("snipers")
                 .description("Your sniper list: add, remove, clear")
-                .usage("[add|remove <name> | clear]")
+                .usage("[page | add|remove <name> | clear]")
                 .executes(this::command)
                 .build());
         timer = ctx.scheduler().every(500, this::tick);
@@ -208,9 +208,14 @@ final class Snipers {
     private void command(CommandCall call) throws CommandException {
         List<String> args = call.args();
         String sub = args.isEmpty() ? "list" : args.get(0).toLowerCase(Locale.ROOT);
+        if (sub.matches("\\d{1,4}")) {
+            showList(Integer.parseInt(sub));
+            return;
+        }
         switch (sub) {
             case "list":
-                showList();
+                if (args.size() > 1 && !args.get(1).matches("\\d{1,4}")) throw new CommandException("Usage: /sniper list [page]");
+                showList(args.size() > 1 ? Integer.parseInt(args.get(1)) : 1);
                 return;
             case "clear":
                 clearList();
@@ -222,7 +227,7 @@ final class Snipers {
                 else removeByName(args.get(1));
                 return;
             default:
-                throw new CommandException("Usage: /sniper [add|remove <name> | clear]");
+                throw new CommandException("Usage: /sniper [page | add|remove <name> | clear]");
         }
     }
 
@@ -279,7 +284,9 @@ final class Snipers {
         ctx.game().say("Cleared your snipers" + Style.DASH + Style.NUMBER + n);
     }
 
-    private void showList() {
+    private static final int PAGE = 12;
+
+    private void showList(int page) {
         List<Finder.Entry> list = new ArrayList<>(finder.all());
         if (list.isEmpty()) {
             ctx.game().say("No snipers yet" + Style.DASH + "players Blacklist Tags marks are added, or /sniper add <name>");
@@ -292,16 +299,15 @@ final class Snipers {
             if (e.state == Finder.State.BEDWARS) bw++;
             if (e.state == Finder.State.HIDDEN) hidden++;
         }
+        int pages = (list.size() + PAGE - 1) / PAGE;
+        page = Math.max(1, Math.min(page, pages));
         ctx.game().say("Snipers" + Style.SEP + Style.NUMBER + list.size() + Style.TEXT + " listed, " + Style.NUMBER + bw + Style.TEXT + " online"
-                + (hidden > 0 ? ", " + Style.NUMBER + hidden + Style.TEXT + " hidden" : ""));
-        int shown = 0;
-        for (Finder.Entry e : list) {
-            if (shown++ == 12) {
-                ctx.game().say(Style.DIM + "and " + (list.size() - 12) + " more");
-                break;
-            }
+                + (hidden > 0 ? ", " + Style.NUMBER + hidden + Style.TEXT + " hidden" : "")
+                + (pages > 1 ? Style.DIM + " · page " + page + "/" + pages : ""));
+        for (Finder.Entry e : list.subList((page - 1) * PAGE, Math.min(list.size(), page * PAGE))) {
             ctx.game().say(Style.VALUE + e.name + Style.DASH + where(e, now), e.why == null ? null : Style.TEXT + e.why);
         }
+        if (page < pages) ctx.game().say(Style.DIM + "/sniper " + (page + 1) + " for the next page");
     }
 
     private static String where(Finder.Entry e, long now) {
