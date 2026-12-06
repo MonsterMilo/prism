@@ -108,6 +108,12 @@ public interface Game {
     /** The chest-like menu that's open (a server's shop or menu), or null when there's none. */
     default prism.api.screen.Container container() { return null; }
 
+    /**
+     * Doing things as the player (turning, the hotbar, using, clicking, menus kept off the screen),
+     * or null on a client where Prism can't. See {@link prism.api.game.Controls}.
+     */
+    default prism.api.game.Controls controls() { return null; }
+
     /** The chat box: filters, faces and what's typed. */
     default prism.api.chat.ChatBox chatBox() { return null; }
 

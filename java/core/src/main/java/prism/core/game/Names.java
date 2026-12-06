@@ -60,6 +60,16 @@ final class Names {
         {"GuiChat", "net.minecraft.client.gui.GuiChat", "awv"},
         {"GuiTextField", "net.minecraft.client.gui.GuiTextField", "avw"},
         {"ScaledResolution", "net.minecraft.client.gui.ScaledResolution", "avr"},
+        {"S2DPacketOpenWindow", "net.minecraft.network.play.server.S2DPacketOpenWindow", "gc"},
+        {"S30PacketWindowItems", "net.minecraft.network.play.server.S30PacketWindowItems", "gd"},
+        {"S2FPacketSetSlot", "net.minecraft.network.play.server.S2FPacketSetSlot", "gf"},
+        {"S2EPacketCloseWindow", "net.minecraft.network.play.server.S2EPacketCloseWindow", "gb"},
+        {"C0EPacketClickWindow", "net.minecraft.network.play.client.C0EPacketClickWindow", "ik"},
+        {"C0DPacketCloseWindow", "net.minecraft.network.play.client.C0DPacketCloseWindow", "il"},
+        {"MovingObjectPosition", "net.minecraft.util.MovingObjectPosition", "auh"},
+        {"Vec3", "net.minecraft.util.Vec3", "aui"},
+        {"S32PacketConfirmTransaction", "net.minecraft.network.play.server.S32PacketConfirmTransaction", "ga"},
+        {"C0FPacketConfirmTransaction", "net.minecraft.network.play.client.C0FPacketConfirmTransaction", "ii"},
     };
 
     /** key, MCP, SRG, vanilla */
@@ -73,6 +83,8 @@ final class Names {
         {"Entity#posZ", "posZ", "field_70161_v", "u"},
         {"Entity#rotationYaw", "rotationYaw", "field_70177_z", "y"},
         {"Entity#rotationPitch", "rotationPitch", "field_70125_A", "z"},
+        {"Entity#prevRotationYaw", "prevRotationYaw", "field_70126_B", "A"},
+        {"Entity#prevRotationPitch", "prevRotationPitch", "field_70127_C", "B"},
         {"Entity#onGround", "onGround", "field_70122_E", "C"},
         {"EntityPlayer#inventory", "inventory", "field_71071_by", "bi"},
         {"EntityPlayer#experienceLevel", "experienceLevel", "field_71068_ca", "bB"},
@@ -120,11 +132,16 @@ final class Names {
         {"FontRenderer#locationFontTexture", "locationFontTexture", "field_111273_g", "g"},
         {"RenderManager#playerViewX", "playerViewX", "field_78732_j", "f"},
         {"RenderManager#playerViewY", "playerViewY", "field_78735_i", "e"},
+        {"S2EPacketCloseWindow#windowId", "windowId", "field_148896_a", "a"},
     };
 
     /** key, descriptor (MCP and Forge), MCP, SRG, vanilla, vanilla descriptor */
     static final String[][] METHODS = {
         {"PlayerControllerMP#getCurrentGameType", "()Lnet/minecraft/world/WorldSettings$GameType;", "getCurrentGameType", "func_178889_l", "l", "()Ladp$a;"},
+        {"PlayerControllerMP#sendUseItem", "(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;)Z", "sendUseItem", "func_78769_a", "a", "(Lwn;Ladm;Lzx;)Z"},
+        {"PlayerControllerMP#attackEntity", "(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/entity/Entity;)V", "attackEntity", "func_78764_a", "a", "(Lwn;Lpk;)V"},
+        {"PlayerControllerMP#interactWithEntitySendPacket", "(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/entity/Entity;)Z", "interactWithEntitySendPacket", "func_78768_b", "b", "(Lwn;Lpk;)Z"},
+        {"PlayerControllerMP#isPlayerRightClickingOnEntity", "(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/entity/Entity;Lnet/minecraft/util/MovingObjectPosition;)Z", "isPlayerRightClickingOnEntity", "func_178894_a", "a", "(Lwn;Lpk;Lauh;)Z"},
         {"Entity#getEntityId", "()I", "getEntityId", "func_145782_y", "F", "()I"},
         {"Entity#getUniqueID", "()Ljava/util/UUID;", "getUniqueID", "func_110124_au", "aK", "()Ljava/util/UUID;"},
         {"Entity#getDisplayName", "()Lnet/minecraft/util/IChatComponent;", "getDisplayName", "func_145748_c_", "f_", "()Leu;"},
@@ -135,10 +152,12 @@ final class Names {
         {"EntityLivingBase#getMaxHealth", "()F", "getMaxHealth", "func_110138_aP", "bu", "()F"},
         {"EntityLivingBase#getAbsorptionAmount", "()F", "getAbsorptionAmount", "func_110139_bj", "bN", "()F"},
         {"EntityLivingBase#getHeldItem", "()Lnet/minecraft/item/ItemStack;", "getHeldItem", "func_70694_bm", "bA", "()Lzx;"},
+        {"EntityLivingBase#swingItem", "()V", "swingItem", "func_71038_i", "bw", "()V"},
         {"EntityPlayer#getGameProfile", "()Lcom/mojang/authlib/GameProfile;", "getGameProfile", "func_146103_bH", "cd", "()Lcom/mojang/authlib/GameProfile;"},
         {"EntityPlayer#getFoodStats", "()Lnet/minecraft/util/FoodStats;", "getFoodStats", "func_71024_bL", "cl", "()Lxg;"},
         {"FoodStats#getFoodLevel", "()I", "getFoodLevel", "func_75116_a", "a", "()I"},
         {"FoodStats#getSaturationLevel", "()F", "getSaturationLevel", "func_75115_e", "e", "()F"},
+        {"World#getEntityByID", "(I)Lnet/minecraft/entity/Entity;", "getEntityByID", "func_73045_a", "a", "(I)Lpk;"},
         {"World#getWorldTime", "()J", "getWorldTime", "func_72820_D", "L", "()J"},
         {"World#getScoreboard", "()Lnet/minecraft/scoreboard/Scoreboard;", "getScoreboard", "func_96441_U", "Z", "()Lauo;"},
         {"WorldProvider#getDimensionId", "()I", "getDimensionId", "func_177502_q", "q", "()I"},
@@ -245,5 +264,17 @@ final class Names {
         {"GlStateManager#enableDepth", "()V", "enableDepth", "func_179126_j", "j", "()V"},
         {"GlStateManager#disableBlend", "()V", "disableBlend", "func_179084_k", "k", "()V"},
         {"FontRenderer#drawString(Ljava/lang/String;III)I", "(Ljava/lang/String;III)I", "drawString", "func_78276_b", "a", "(Ljava/lang/String;III)I"},
+        {"S2DPacketOpenWindow#getWindowId", "()I", "getWindowId", "func_148901_c", "a", "()I"},
+        {"S2DPacketOpenWindow#getGuiId", "()Ljava/lang/String;", "getGuiId", "func_148902_e", "b", "()Ljava/lang/String;"},
+        {"S2DPacketOpenWindow#getWindowTitle", "()Lnet/minecraft/util/IChatComponent;", "getWindowTitle", "func_179840_c", "c", "()Leu;"},
+        {"S2DPacketOpenWindow#getSlotCount", "()I", "getSlotCount", "func_148898_f", "d", "()I"},
+        {"S30PacketWindowItems#func_148911_c", "()I", "func_148911_c", "func_148911_c", "a", "()I"},
+        {"S30PacketWindowItems#getItemStacks", "()[Lnet/minecraft/item/ItemStack;", "getItemStacks", "func_148910_d", "b", "()[Lzx;"},
+        {"S2FPacketSetSlot#func_149175_c", "()I", "func_149175_c", "func_149175_c", "a", "()I"},
+        {"S2FPacketSetSlot#func_149173_d", "()I", "func_149173_d", "func_149173_d", "b", "()I"},
+        {"S2FPacketSetSlot#func_149174_e", "()Lnet/minecraft/item/ItemStack;", "func_149174_e", "func_149174_e", "c", "()Lzx;"},
+        {"S32PacketConfirmTransaction#getWindowId", "()I", "getWindowId", "func_148889_c", "a", "()I"},
+        {"S32PacketConfirmTransaction#getActionNumber", "()S", "getActionNumber", "func_148890_d", "b", "()S"},
+        {"S32PacketConfirmTransaction#func_148888_e", "()Z", "func_148888_e", "func_148888_e", "c", "()Z"},
     };
 }
