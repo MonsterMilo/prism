@@ -6,6 +6,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 
 ## Unreleased
 - Visuals: Mute lobby sounds silences the server's sounds in main lobbies (off by default)
+- Snipers: /sniper list has pages; /sniper 2 shows the next 12
 
 ## 0.48.0
 - Sniper finder: also checks snipers who were online outside Bed Wars, keeps checking until the game starts, and checks again whenever someone joins your lobby
