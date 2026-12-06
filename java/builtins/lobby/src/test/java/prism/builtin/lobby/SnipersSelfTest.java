@@ -57,6 +57,19 @@ public final class SnipersSelfTest {
         // forgotten after 30 days without being seen online
         check(g.prune(t + Finder.FORGET + 650_000) == 2, "prune offline ones");
         check(Finder.mode("BEDWARS_FOUR_THREE").equals("Threes"), "mode name");
+        // pregame candidates: online anywhere recently counts too, Bed Wars ones first
+        Finder q = new Finder();
+        UUID m1 = UUID.randomUUID(), m2 = UUID.randomUUID(), m3 = UUID.randomUUID();
+        q.add(m1, "Lobbyist", "Sniper", t, false);
+        q.status(q.get(m1), true, "MAIN", "LOBBY", null, t + 2_000);
+        q.add(m2, "Bedder", "Sniper", t, false);
+        q.status(q.get(m2), true, "BEDWARS", "LOBBY", null, t + 1_000);
+        q.add(m3, "Gone", "Sniper", t, false);
+        q.status(q.get(m3), false, null, null, null, t);
+        java.util.List<Finder.Entry> cand = q.candidates(t + 3_000);
+        check(cand.size() == 2 && cand.get(0).id.equals(m2) && cand.get(1).id.equals(m1), "online candidates, Bed Wars first");
+        check(q.candidates(t + Finder.RECENT + 5_000).isEmpty(), "not seen lately: not a candidate");
+
         // the shared Urchin list: new snipers on, taken-back tags off (not ones you added), unknown removals ignored
         Finder u = new Finder();
         UUID x = UUID.randomUUID(), y = UUID.randomUUID(), z = UUID.randomUUID();

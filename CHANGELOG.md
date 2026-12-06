@@ -4,6 +4,9 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## 0.48.0
+- Sniper finder: also checks snipers who were online outside Bed Wars, keeps checking until the game starts, and checks again whenever someone joins your lobby
+
 ## 0.47.0
 - App: settings that need a switch that's off show greyed out again, instead of leaving an empty gap
 - Snipers: now a section of the Pregame page (Sniper finder, Say when none); your list carries over, but turn it on again there
