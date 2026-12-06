@@ -442,12 +442,17 @@ public class Minecraft {
         System.out.println("GAME joined the bed wars lobby");
     }
 
-    /** The Teleport Stick: 10 blocks the way you look (flat). */
+    /**
+     * The Teleport Stick: up to 10 blocks the way you look, stopping just short of where the look meets
+     * the lobby floor's top (y 64), as the real one stops at blocks.
+     */
     public static void teleportStick() {
         net.minecraft.client.entity.EntityPlayerSP p = theMinecraft.thePlayer;
-        double yaw = Math.toRadians(p.rotationYaw);
-        p.posX += -Math.sin(yaw) * 10;
-        p.posZ += Math.cos(yaw) * 10;
+        double yaw = Math.toRadians(p.rotationYaw), pitch = Math.toRadians(p.rotationPitch);
+        double far = 10;
+        if (pitch > 0.001) far = Math.min(far, Math.max(0, (p.posY + 1.62 - 64) / Math.tan(pitch) - 0.7));
+        p.posX += -Math.sin(yaw) * far;
+        p.posZ += Math.cos(yaw) * far;
         System.out.println(String.format(java.util.Locale.ROOT, "GAME teleported to %.1f %.1f", p.posX, p.posZ));
     }
 
@@ -455,8 +460,13 @@ public class Minecraft {
     public static void npcClicked(net.minecraft.entity.Entity npc) {
         if (!theMinecraft.hypixelLobby || !(npc instanceof net.minecraft.entity.player.EntityPlayer)
                 || !((net.minecraft.entity.player.EntityPlayer) npc).getGameProfile().getName().equals("x8f2ka91")) return;
-        double d = Math.hypot(npc.posX - theMinecraft.thePlayer.posX, npc.posZ - theMinecraft.thePlayer.posZ);
-        if (d > 4.5) { System.out.println("GAME npc too far " + d); return; }
+        // the game's own reach: 3 blocks from the eyes to the NPC's box
+        net.minecraft.client.entity.EntityPlayerSP me = theMinecraft.thePlayer;
+        double ey = me.posY + 1.62;
+        double cx = Math.max(npc.posX - 0.3, Math.min(me.posX, npc.posX + 0.3)), cz = Math.max(npc.posZ - 0.3, Math.min(me.posZ, npc.posZ + 0.3));
+        double cy = Math.max(npc.posY, Math.min(ey, npc.posY + 1.8));
+        double d = Math.sqrt(Math.pow(cx - me.posX, 2) + Math.pow(cy - ey, 2) + Math.pow(cz - me.posZ, 2));
+        if (d > 3.0) { System.out.println("GAME npc too far " + d); return; }
         net.minecraft.item.ItemStack[] all = new net.minecraft.item.ItemStack[27 + 36];
         all[11] = named("bed", "§aBed Wars (Doubles)");
         all[15] = named("sign", "§aMap Selector (Doubles)");
@@ -476,7 +486,7 @@ public class Minecraft {
             String name = c.item.getDisplayName().replaceAll("\u00a7.", "");
             serverSends(new net.minecraft.network.play.server.S2EPacketCloseWindow(8));
             serverSends(new net.minecraft.network.play.server.S01PacketJoinGame());
-            serverSends(location("mini9", "BEDWARS", null, "BEDWARS_EIGHT_TWO", name.startsWith("Random") ? "Glacier" : name));
+            serverSends(location("mini9", "BEDWARS", null, "BEDWARS_EIGHT_TWO", name.equals("Random Map") ? "Glacier" : name.equals("Random Favorite") ? "Aquarium" : name));
             System.out.println("GAME sent to " + name);
         }
     }
@@ -492,6 +502,7 @@ public class Minecraft {
             all[11] = named("paper", "§aLight Tower");
             all[27] = named("arrow", "§aPrevious Page");
         }
+        all[30] = named("diamond", "§bRandom Favorite");
         all[31] = named("fireworks", "§aRandom Map");
         serverSends(new net.minecraft.network.play.server.S30PacketWindowItems(8, all));
     }
