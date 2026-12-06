@@ -5,6 +5,7 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Plugin API: Game.controls() turns the camera smoothly, picks a hotbar slot, uses the held item, clicks an entity, and keeps a server menu off the screen to read and click (for helpers the player starts, like /req)
 - App: Get plugins, Log and Report a bug sit below a line, apart from the scrolling list, which fades out at the bottom when there's more
 
 ## 0.50.0

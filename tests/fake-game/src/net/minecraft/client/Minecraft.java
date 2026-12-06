@@ -354,6 +354,26 @@ public class Minecraft {
             net.start();
             try { net.join(); } catch (InterruptedException e) { throw new RuntimeException(e); }
         }
+        String hy = readFlag("hypixel");   // "1": a Hypixel-like server (/l bedwars, a Bed Wars lobby with the Doubles NPC, its menus); "0": quiet
+        if (hy != null) {
+            hypixelLobby = hy.trim().equals("1");
+            System.out.println("GAME hypixel lobby " + hypixelLobby);
+        }
+        synchronized (serverQueue) {   // the server's answers to what the player did last frame
+            net.minecraft.network.Packet p;
+            while ((p = serverQueue.poll()) != null) channel.writeInbound(p);
+        }
+        if (flag("openmenu")) {   // the server opens Hypixel's "Play Bed Wars" menu and fills it
+            net.minecraft.item.ItemStack[] all = new net.minecraft.item.ItemStack[27 + 36];
+            all[11] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item("sign"), 1, 0)
+                    .withTag(new net.minecraft.nbt.NBTTagCompound().set("display", new net.minecraft.nbt.NBTTagCompound().set("Name", "§aMap Selector (Doubles)")));
+            all[27] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item("wool"), 48, 14);   // your inventory below
+            channel.writeInbound(new net.minecraft.network.play.server.S2DPacketOpenWindow(5, "minecraft:container",
+                    new net.minecraft.util.ChatComponentText("§8Play Bed Wars"), 27));
+            channel.writeInbound(new net.minecraft.network.play.server.S30PacketWindowItems(5, all));
+            channel.writeInbound(new net.minecraft.network.play.server.S2FPacketSetSlot(5, 15, new net.minecraft.item.ItemStack(
+                    new net.minecraft.item.Item("fireworks"), 1, 0)));
+        }
         if (flag("close")) {
             theWorld = null;
             channel.close();
@@ -363,8 +383,21 @@ public class Minecraft {
         Object out;
         while ((out = channel.readOutbound()) != null) {
             String msg = out instanceof net.minecraft.network.play.client.C01PacketChatMessage
-                    ? ((net.minecraft.network.play.client.C01PacketChatMessage) out).getMessage() : "";
+                    ? ((net.minecraft.network.play.client.C01PacketChatMessage) out).getMessage() : described(out);
             System.out.println("SERVER GOT " + out.getClass().getSimpleName() + " " + msg);
+            if (out instanceof net.minecraft.network.play.client.C01PacketChatMessage && hypixelLobby
+                    && ((net.minecraft.network.play.client.C01PacketChatMessage) out).getMessage().equals("/l bedwars"))
+                joinBedWarsLobby();
+            if (out instanceof net.minecraft.network.play.client.C0EPacketClickWindow && hypixelLobby)
+                lobbyClick((net.minecraft.network.play.client.C0EPacketClickWindow) out);
+            if (out instanceof net.minecraft.network.play.client.C0EPacketClickWindow) {
+                // the lobby menu's "Map Selector": the server refuses the click (the item stays) and closes the menu
+                net.minecraft.network.play.client.C0EPacketClickWindow c = (net.minecraft.network.play.client.C0EPacketClickWindow) out;
+                if (c.windowId == 5 && c.slot == 11) {
+                    channel.writeInbound(new net.minecraft.network.play.server.S32PacketConfirmTransaction(c.windowId, c.action, false));
+                    channel.writeInbound(new net.minecraft.network.play.server.S2EPacketCloseWindow(c.windowId));
+                }
+            }
         }
         if (!channel.isActive()) channel = null;
     }
@@ -372,8 +405,115 @@ public class Minecraft {
 
     public static Minecraft getMinecraft() { return theMinecraft; }
 
+    private float sentYaw, sentPitch;
+    private boolean hypixelLobby;
+    private int mapPage;
+    /** Packets the server sends next frame. */
+    public static final java.util.Queue<net.minecraft.network.Packet> serverQueue = new java.util.ArrayDeque<>();
+
+    private static net.minecraft.item.ItemStack named(String id, String name) {
+        return new net.minecraft.item.ItemStack(new net.minecraft.item.Item(id), 1, 0)
+                .withTag(new net.minecraft.nbt.NBTTagCompound().set("display", new net.minecraft.nbt.NBTTagCompound().set("Name", name)));
+    }
+
+    private static void serverSends(net.minecraft.network.Packet p) { synchronized (serverQueue) { serverQueue.add(p); } }
+
+    private static net.minecraft.network.play.server.S3FPacketCustomPayload location(String server, String type, String lobby, String mode, String map) {
+        net.minecraft.network.PacketBuffer b = new net.minecraft.network.PacketBuffer(io.netty.buffer.Unpooled.buffer());
+        b.writeBoolean(true);
+        b.writeVarIntToBuffer(1);
+        b.writeString(server);
+        for (String v : new String[] {type, lobby, mode, map}) {
+            b.writeBoolean(v != null);
+            if (v != null) b.writeString(v);
+        }
+        return new net.minecraft.network.play.server.S3FPacketCustomPayload("hyevent:location", b);
+    }
+
+    /** /l bedwars: a new world, Hypixel says where you are, the Doubles NPC under its hologram and the Teleport Stick in slot 7. */
+    private void joinBedWarsLobby() {
+        serverSends(new net.minecraft.network.play.server.S01PacketJoinGame());
+        serverSends(location("lobby7", "BEDWARS", "bedwarslobby7", "LOBBY", null));
+        thePlayer.posX = 1.5; thePlayer.posZ = -2.5;
+        thePlayer.inventory.mainInventory[7] = named("blaze_rod", "§aTeleport Stick §7(Right Click)");
+        net.minecraft.entity.item.EntityArmorStand h = new net.minecraft.entity.item.EntityArmorStand("§bDoubles§7 [v1.11.3]");
+        h.posX = 0; h.posY = 66.2; h.posZ = 10;
+        theWorld.loadedEntityList.add(h);
+        System.out.println("GAME joined the bed wars lobby");
+    }
+
+    /** The Teleport Stick: 10 blocks the way you look (flat). */
+    public static void teleportStick() {
+        net.minecraft.client.entity.EntityPlayerSP p = theMinecraft.thePlayer;
+        double yaw = Math.toRadians(p.rotationYaw);
+        p.posX += -Math.sin(yaw) * 10;
+        p.posZ += Math.cos(yaw) * 10;
+        System.out.println(String.format(java.util.Locale.ROOT, "GAME teleported to %.1f %.1f", p.posX, p.posZ));
+    }
+
+    /** The Doubles NPC clicked: its "Play Bed Wars" menu. */
+    public static void npcClicked(net.minecraft.entity.Entity npc) {
+        if (!theMinecraft.hypixelLobby || !(npc instanceof net.minecraft.entity.player.EntityPlayer)
+                || !((net.minecraft.entity.player.EntityPlayer) npc).getGameProfile().getName().equals("x8f2ka91")) return;
+        double d = Math.hypot(npc.posX - theMinecraft.thePlayer.posX, npc.posZ - theMinecraft.thePlayer.posZ);
+        if (d > 4.5) { System.out.println("GAME npc too far " + d); return; }
+        net.minecraft.item.ItemStack[] all = new net.minecraft.item.ItemStack[27 + 36];
+        all[11] = named("bed", "§aBed Wars (Doubles)");
+        all[15] = named("sign", "§aMap Selector (Doubles)");
+        serverSends(new net.minecraft.network.play.server.S2DPacketOpenWindow(7, "minecraft:container", new net.minecraft.util.ChatComponentText("Play Bed Wars"), 27));
+        serverSends(new net.minecraft.network.play.server.S30PacketWindowItems(7, all));
+    }
+
+    private void lobbyClick(net.minecraft.network.play.client.C0EPacketClickWindow c) {
+        if (c.windowId == 7 && c.slot == 15) {   // Map Selector: page 1 of the maps, in a new menu
+            mapPage = 1;
+            serverSends(new net.minecraft.network.play.server.S2DPacketOpenWindow(8, "minecraft:container", new net.minecraft.util.ChatComponentText("Bed Wars Doubles"), 36));
+            sendMapPage();
+        } else if (c.windowId == 8 && c.slot == 35 && mapPage == 1) {   // Next Page: the same menu filled again
+            mapPage = 2;
+            sendMapPage();
+        } else if (c.windowId == 8 && c.item != null) {   // a map: off to the game
+            String name = c.item.getDisplayName().replaceAll("\u00a7.", "");
+            serverSends(new net.minecraft.network.play.server.S2EPacketCloseWindow(8));
+            serverSends(new net.minecraft.network.play.server.S01PacketJoinGame());
+            serverSends(location("mini9", "BEDWARS", null, "BEDWARS_EIGHT_TWO", name.startsWith("Random") ? "Glacier" : name));
+            System.out.println("GAME sent to " + name);
+        }
+    }
+
+    private void sendMapPage() {
+        net.minecraft.item.ItemStack[] all = new net.minecraft.item.ItemStack[36 + 36];
+        if (mapPage == 1) {
+            all[10] = named("paper", "§aAquarium");
+            all[11] = named("paper", "§aGlacier");
+            all[35] = named("arrow", "§aNext Page");
+        } else {
+            all[10] = named("paper", "§aLighthouse");
+            all[11] = named("paper", "§aLight Tower");
+            all[27] = named("arrow", "§aPrevious Page");
+        }
+        all[31] = named("fireworks", "§aRandom Map");
+        serverSends(new net.minecraft.network.play.server.S30PacketWindowItems(8, all));
+    }
+
+    /** A packet's own description, if it has one. */
+    private static String described(Object packet) {
+        try {
+            return packet.getClass().getMethod("toString").getDeclaringClass() == Object.class ? "" : packet.toString();
+        } catch (NoSuchMethodException e) {
+            return "";
+        }
+    }
+
     public void runTick() {
         ticks++;
+        // like onUpdateWalkingPlayer: the server hears where you look once a tick, when it changed
+        if (thePlayer != null && netHandler != null && channel != null
+                && (thePlayer.rotationYaw != sentYaw || thePlayer.rotationPitch != sentPitch)) {
+            sentYaw = thePlayer.rotationYaw;
+            sentPitch = thePlayer.rotationPitch;
+            netHandler.getNetworkManager().sendPacket(new net.minecraft.network.play.client.C05PacketPlayerLook(sentYaw, sentPitch));
+        }
         if (ingameGUI != null) ingameGUI.updateTick();
         if (thePlayer != null) for (net.minecraft.potion.PotionEffect e : thePlayer.effects.values())   // effects run out
             if (--e.duration <= 0) thePlayer.effects.remove(e.getPotionID());

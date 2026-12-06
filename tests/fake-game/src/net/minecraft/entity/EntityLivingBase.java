@@ -7,4 +7,5 @@ public abstract class EntityLivingBase extends Entity {
     public final java.util.Map<Integer, net.minecraft.potion.PotionEffect> effects = new java.util.concurrent.ConcurrentHashMap<>();
     public java.util.Collection<net.minecraft.potion.PotionEffect> getActivePotionEffects() { return effects.values(); }
     public abstract net.minecraft.item.ItemStack getHeldItem();
+    public void swingItem() { System.out.println("GAME SWING"); }
 }

@@ -25,7 +25,7 @@ import prism.api.screen.ServerMenu;
  * <li>Using, right-clicking and left-clicking call PlayerControllerMP like the game's own mouse code, so
  * the same packets go out in the same order.</li>
  * <li>A menu taken off the screen: its S2DPacketOpenWindow never reaches the game; its items come from
- * S30/S2F, clicks go out as C0EPacketClickWindow with the item the server last sent for that slot,
+ * S30/S2F (hidden from the game too), clicks go out as C0EPacketClickWindow with the item the server last sent for that slot,
  * and a refused click (S32 not accepted) is confirmed so the next one counts. Its S2E is hidden too,
  * since the game would close whatever screen is open on any S2E.</li>
  * </ul>
@@ -282,14 +282,18 @@ public final class ControlsImpl {
             case "S2DPacketOpenWindow": opened(e); break;
             case "S30PacketWindowItems": {
                 Menu menu = open.get();
-                if (menu != null && menu.id == (Integer) m.call("S30PacketWindowItems#func_148911_c", e.packet()))
+                if (menu != null && menu.id == (Integer) m.call("S30PacketWindowItems#func_148911_c", e.packet())) {
+                    e.cancel();   // not the game's window
                     menu.fill((Object[]) m.call("S30PacketWindowItems#getItemStacks", e.packet()));
+                }
                 break;
             }
             case "S2FPacketSetSlot": {
                 Menu menu = open.get();
-                if (menu != null && menu.id == (Integer) m.call("S2FPacketSetSlot#func_149175_c", e.packet()))
+                if (menu != null && menu.id == (Integer) m.call("S2FPacketSetSlot#func_149175_c", e.packet())) {
+                    e.cancel();
                     menu.set((Integer) m.call("S2FPacketSetSlot#func_149173_d", e.packet()), m.call("S2FPacketSetSlot#func_149174_e", e.packet()));
+                }
                 break;
             }
             case "S32PacketConfirmTransaction": {

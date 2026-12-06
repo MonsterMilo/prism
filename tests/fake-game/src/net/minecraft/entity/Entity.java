@@ -7,7 +7,7 @@ public class Entity {
     /** Where it was last tick (everything here stands still: set to where it is once placed). */
     public double lastTickPosX, lastTickPosY, lastTickPosZ;
     public float height = 1.8f;
-    public float rotationYaw, rotationPitch;
+    public float rotationYaw, rotationPitch, prevRotationYaw, prevRotationPitch;
     public boolean onGround = true;
     public boolean sneaking, sprinting, invisible;
     protected String customName = "";

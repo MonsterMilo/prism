@@ -328,6 +328,46 @@ wait_for "$O" "§cAlice §8- §7§e5 §7blocks, §e20 §7hp"
 wait_for "$O" "§9Bob §8- §7§e29 §7blocks, §e6 §7hp"
 grep -q "x8f2ka91 §8-" "$O" && fail "/nearby listed a server NPC"
 grep -q "5991968j5u §8-" "$O" && fail "/nearby listed a Hypixel NPC that was in the tab list"
+# Controls: using, clicking an NPC, eased turns (the shortest way, done once the server heard the look), the hotbar,
+# and a server menu kept off the screen (read, clicked, a refused click confirmed, closed by the server)
+say "/ctl use"
+wait_for "$L" "ctl use true"
+grep -q "GAME USE stone sword" "$O" || fail "useItem didn't use the held item"
+say "/ctl npc"
+wait_for "$L" "ctl interact true attack true id "
+NPC=$(grep -o "ctl interact true attack true id [0-9]*" "$L" | tail -1 | awk '{print $NF}')
+grep -q "GAME INTERACT_AT $NPC true" "$O" || fail "interact didn't click a point on the NPC"
+grep -q "GAME INTERACT $NPC" "$O" || fail "interact didn't fall back to a plain interact"
+grep -q "GAME SWING" "$O" || fail "attack didn't swing"
+grep -q "GAME ATTACK $NPC" "$O" || fail "attack didn't attack the NPC"
+say "/ctl turn 90 -30"
+wait_for "$L" "ctl turned "
+grep -q "ctl turned true yaw=90.0 pitch=-30.0 after>=true" "$L" || fail "turn: $(grep 'ctl turned' "$L" | tail -1)"
+grep -q "SERVER GOT C05PacketPlayerLook 90.0 -30.0" "$O" || fail "the turn's look wasn't sent"
+say "/ctl turn -170 0"
+wait_for "$L" "ctl turned true yaw=190.0 pitch=0.0"   # 100 degrees on through 180, not 260 back
+say "/ctl turn 0 0"
+wait_for "$L" "ctl turned true yaw=360.0 pitch=0.0"
+say "/ctl stop"
+wait_for "$L" "ctl long turn false"
+say "/ctl slot"
+wait_for "$L" "ctl slot true now 4"
+flag slot 2
+say "/ctl menu"
+wait_for "$L" "ctl waiting for a menu"
+flag openmenu 1
+wait_for "$L" "ctl menu 5 §8Play Bed Wars 27"
+wait_for "$L" "ctl items §aMap Selector (Doubles) / minecraft:fireworks / null changed=true"
+wait_for "$L" "ctl click true"
+wait_for "$O" "SERVER GOT C0EPacketClickWindow 5 11 0 0 §aMap Selector (Doubles) 1"
+wait_for "$O" "SERVER GOT C0FPacketConfirmTransaction 5 1 true"
+wait_for "$L" "ctl closed true click false"
+grep -E "GAME RECV .* (S2DPacketOpenWindow|S30PacketWindowItems|S2FPacketSetSlot|S2EPacketCloseWindow|S32PacketConfirmTransaction)" "$O" \
+    && fail "a taken menu's packets reached the game"
+grep -q "GAME SCREEN .*GuiChest" "$O" && fail "a taken menu showed"
+flag openmenu 1   # nobody asked: the game gets it
+wait_for "$O" "GAME RECV CLIENTBOUND S2DPacketOpenWindow"
+echo "ok  controls: use, NPC clicks, eased shortest turns sent to the server, stop, hotbar, a menu kept off the screen"
 grep -q "k3j9x0q2m1 §8- §7§e" "$O" || fail "/nearby skipped a real player whose name looks random"
 echo "ok  game data: names API, you, inventory, players, entities, blocks, items, book pages, chat buttons, tab list order, sidebar, client thread only, example /nearby"
 
