@@ -67,9 +67,14 @@ final class MenuService implements MenuModel {
             down = key > 0 && org.lwjgl.input.Keyboard.isKeyDown(key);
             boolean hudPressed = down && !hudWasDown;
             hudWasDown = down;
-            if ((menuPressed || hudPressed) && !menus.anyScreen(ClientThread.minecraft())) {
-                if (menuPressed) open();
-                else hud.openEditorLater();
+            if (menuPressed || hudPressed) {
+                Object mc = ClientThread.minecraft();
+                if (!menus.anyScreen(mc)) {
+                    if (menuPressed) open();
+                    else hud.openEditorLater();
+                } else if (menuPressed && !menus.isOpen(mc)) {
+                    log.info("menu key: not opening over " + menus.currentScreen(mc));   // for bug reports
+                }
             }
         } catch (Throwable t) {   // no LWJGL 2 keyboard on this client: key events only
             keyboardMissing = true;
@@ -84,7 +89,13 @@ final class MenuService implements MenuModel {
     void open(String pageId) {
         ClientThread.nextTick(() -> {
             try {
-                menus.open(ClientThread.minecraft(), pageId);
+                Object mc = ClientThread.minecraft();
+                String result = menus.open(mc, pageId);
+                log.info(result);   // for bug reports: a menu that won't open says why here
+                // something closing it straight away (a client's own screen) shows up a tick later
+                if ("opened".equals(result)) ClientThread.nextTick(() -> {
+                    if (!menus.isOpen(mc)) log.warn("closed right after opening; now open: " + menus.currentScreen(mc));
+                });
             } catch (Throwable t) {
                 log.error("can't open the menu", t);
             }

@@ -425,6 +425,7 @@ flag type "/server-cmd typed"
 wait_for "$O" "SERVER GOT C01PacketChatMessage /server-cmd typed"
 flag type "/prism"
 screen_is prism.core.menu.PrismScreen
+wait_for "$L" "INFO \[menu\] opened$"   # bug reports say whether the menu opened
 grep -q "FORGE MOD COMMAND" "$O" && fail "a Forge mod's /prism ran instead of Prism's"
 grep -q "GAME HISTORY /prism" "$O" || fail "/prism not added to the chat history"
 grep -q "can't open the menu\|menu drawing failed\|closing the menu failed" "$L" && fail "menu errors in the log"

@@ -12,6 +12,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Snipers: players you add with /sniper add are checked before the rest for the rest of that session
 - Stats: replays show the players' stats again (their names end in a hidden colour code, so the name lookup missed them); people watching ([Viewer] in tab) get none
 - Nicks: the hidden /block list isn't sent while you watch a replay (replays answer "Command not supported!")
+- Menu: the log says whether the menu key and /prism opened the menu, and what was in the way if not (for bug reports)
 
 ## 0.49.0
 - Visuals: Mute lobby sounds silences the server's sounds in main lobbies (off by default)

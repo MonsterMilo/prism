@@ -84,6 +84,8 @@ public final class Menu implements View {
 
     boolean anyScreen(Object mc) { return screens.anyScreen(mc); }
 
+    String currentScreen(Object mc) { return screens.current(mc); }
+
     void close() {
         commitText();
         try {

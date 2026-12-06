@@ -58,6 +58,17 @@ final class ScreenFactory {
         }
     }
 
+    /** The open screen's class name, "nothing" if none (for the log when the menu doesn't open). */
+    String current(Object minecraft) {
+        try {
+            init();
+            Object s = current.get(minecraft);
+            return s == null ? "nothing" : s.getClass().getName();
+        } catch (Throwable t) {
+            return "unknown (" + t + ")";
+        }
+    }
+
     boolean isOpen(Object minecraft) {
         try {
             Object s = current.get(minecraft);

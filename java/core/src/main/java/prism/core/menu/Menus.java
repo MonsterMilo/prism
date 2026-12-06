@@ -13,16 +13,24 @@ public final class Menus {
         this.menu = new Menu(model, new ScreenFactory(mappings, minecraftClass), log);
     }
 
-    public void open(Object minecraft) throws Exception {
-        open(minecraft, null);
+    public String open(Object minecraft) throws Exception {
+        return open(minecraft, null);
     }
 
-    /** Opens the menu on page {@code pageId} (null: the page shown last). */
-    public void open(Object minecraft, String pageId) throws Exception {
+    /** Opens the menu on page {@code pageId} (null: the page shown last). Says what happened, for the log. */
+    public String open(Object minecraft, String pageId) throws Exception {
         if (pageId != null) menu.show(pageId);
-        if (minecraft == null || menu.isOpen(minecraft)) return;
+        if (minecraft == null) return "no game yet";
+        if (menu.isOpen(minecraft)) return "already open";
         menu.open(minecraft);
+        return "opened";
     }
+
+    /** True while the menu is the open screen. */
+    public boolean isOpen(Object minecraft) { return minecraft != null && menu.isOpen(minecraft); }
+
+    /** The open screen's class name ("nothing" if none). */
+    public String currentScreen(Object minecraft) { return minecraft == null ? "no game" : menu.currentScreen(minecraft); }
 
     /** True if any screen is open (the menu key only opens the menu while playing). */
     public boolean anyScreen(Object minecraft) { return minecraft == null || menu.anyScreen(minecraft); }
