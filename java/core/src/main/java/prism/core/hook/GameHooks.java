@@ -23,6 +23,9 @@ public final class GameHooks {
         /** Start of every client tick, on the client thread. */
         void tick();
 
+        /** The HUD of a frame was drawn (ticks must be running too: see {@code HookWatch}). */
+        default void frame() {}
+
         /** NetHandlerPlayClient.handleChat(packet). True cancels (the game doesn't show it). */
         boolean chatReceived(Object packet);
 
@@ -82,6 +85,7 @@ public final class GameHooks {
                 }));
 
         java.util.function.Predicate<Object[]> overlay = args -> {
+            t.frame();
             float pt = (Float) args[0];
             int[] size = t.screenSize(pt);
             t.post(new RenderOverlayEvent(pt, size[0], size[1]));

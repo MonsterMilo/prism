@@ -244,6 +244,7 @@ final class Snipers {
             if (had != null && had.state == Finder.State.HIDDEN) had.state = Finder.State.NEW;   // asked for again: check once more
             finder.add(uuid, real, had != null && had.why != null ? had.why : "Added", System.currentTimeMillis(), false);
             finder.get(uuid).manual = true;
+            finder.get(uuid).priority = true;   // ahead of the rest whenever due, until the game closes
             urgent.add(uuid);
             dirty = true;
             ctx.game().say("Added " + ctx.game().name(real) + " to your snipers" + (on.get() ? "" : Style.DIM + " (Sniper finder is off)"));

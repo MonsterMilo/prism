@@ -3,10 +3,13 @@ package prism.core;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 
 import prism.api.Draw;
 import prism.api.Game;
 import prism.api.Logger;
+import prism.api.chat.Button;
 
 final class GameImpl implements Game {
     private final String mappings;
@@ -208,20 +211,22 @@ final class GameImpl implements Game {
 
     @Override
     public void chat(String message) {
-        ClientThread.run(() -> printNow(message, null, null, null, null));
+        ClientThread.run(() -> printNow(message, null, null));
     }
 
     @Override
     public void chat(String message, String hover) {
-        ClientThread.run(() -> printNow(message, hover, null, null, null));
+        ClientThread.run(() -> printNow(message, hover, null));
     }
 
     @Override
-    public void chat(String message, String hover, String button, String buttonHover, String command) {
-        ClientThread.run(() -> printNow(message, hover, button, buttonHover, command));
+    public void chat(String message, String hover, Button... buttons) {
+        List<Button> list = new ArrayList<>();
+        if (buttons != null) for (Button b : buttons) if (b != null) list.add(b);
+        ClientThread.run(() -> printNow(message, hover, list));
     }
 
-    private void printNow(String message, String hover, String button, String buttonHover, String command) {
+    private void printNow(String message, String hover, List<Button> buttons) {
         if (!resolve()) {
             log.info("(chat) " + message);
             return;
@@ -235,7 +240,7 @@ final class GameImpl implements Game {
             }
             Object line = textComponent.newInstance(message);
             if (hover != null && !hover.isEmpty()) hover(line, hover);
-            if (button != null) line = button(line, message, hover, button, buttonHover, command);
+            if (buttons != null && !buttons.isEmpty()) line = buttons(line, message, hover, buttons);
             printChat.invoke(getChat.invoke(gui), line);
         } catch (Exception e) {
             log.error("chat failed", e);
@@ -294,52 +299,59 @@ final class GameImpl implements Game {
     private boolean clickBroken;
 
     /**
-     * line.appendSibling(" " + button), the button with its own hover and
+     * line.appendSibling(" " + button) for each button, with its own hover and
      * setChatClickEvent(new ClickEvent(RUN_COMMAND, command)). Found by their types, so it's the same
-     * on every client; without them the button shows as plain text.
+     * on every client; without them the buttons show as plain text.
      */
-    private Object button(Object line, String message, String hover, String button, String buttonHover, String command) throws Exception {
-        Object part = textComponent.newInstance(" " + button);
-        // a sibling takes on the line's hover unless it has its own
-        if (buttonHover != null && !buttonHover.isEmpty()) hover(part, buttonHover);
+    private Object buttons(Object line, String message, String hover, List<Button> buttons) throws Exception {
         if (!clickBroken) {
             try {
-                if (clickNew == null) {
-                    Class<?> component = printChat.getParameterTypes()[0];
-                    for (Method m : component.getMethods()) {
-                        Class<?>[] p = m.getParameterTypes();
-                        if (p.length == 1 && p[0] == component && m.getReturnType() == component) appendSibling = m;
-                    }
-                    if (appendSibling == null) throw new NoSuchMethodException("appendSibling");
-                    if (getStyle == null) getStyle = findGetStyle(component);
-                    Class<?> style = getStyle.getReturnType();
-                    for (Method m : style.getMethods()) {
-                        Class<?>[] p = m.getParameterTypes();
-                        if (p.length != 1 || m.getReturnType() != style) continue;
-                        for (Constructor<?> c : p[0].getConstructors()) {
-                            Class<?>[] cp = c.getParameterTypes();
-                            if (cp.length != 2 || !cp[0].isEnum() || cp[1] != String.class) continue;
-                            for (Object k : cp[0].getEnumConstants()) if (((Enum<?>) k).name().equals("RUN_COMMAND")) {
-                                runCommand = k;
-                                clickNew = c;
-                                setClick = m;
-                            }
-                        }
-                    }
-                    if (clickNew == null) throw new NoSuchMethodException("ClickEvent(RUN_COMMAND, command)");
+                if (clickNew == null) findClick();
+                for (Button b : buttons) {
+                    Object part = textComponent.newInstance(" " + b.text());
+                    // a sibling takes on the line's hover unless it has its own
+                    if (b.hover() != null && !b.hover().isEmpty()) hover(part, b.hover());
+                    setClick.invoke(getStyle.invoke(part), clickNew.newInstance(runCommand, b.command()));
+                    appendSibling.invoke(line, part);
                 }
-                setClick.invoke(getStyle.invoke(part), clickNew.newInstance(runCommand, command));
-                appendSibling.invoke(line, part);
                 return line;
             } catch (Throwable t) {
                 clickBroken = true;
                 log.error("chat buttons not available", t);
             }
         }
-        // no buttons on this client: the button's text is still on the line
-        Object plain = textComponent.newInstance(message + " " + button);
+        // no buttons on this client: their text is still on the line
+        StringBuilder text = new StringBuilder(message);
+        for (Button b : buttons) text.append(' ').append(b.text());
+        Object plain = textComponent.newInstance(text.toString());
         if (hover != null && !hover.isEmpty()) hover(plain, hover);
         return plain;
+    }
+
+    /** IChatComponent.appendSibling, ChatStyle.setChatClickEvent and ClickEvent(RUN_COMMAND, String), by their types. */
+    private void findClick() throws Exception {
+        Class<?> component = printChat.getParameterTypes()[0];
+        for (Method m : component.getMethods()) {
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length == 1 && p[0] == component && m.getReturnType() == component) appendSibling = m;
+        }
+        if (appendSibling == null) throw new NoSuchMethodException("appendSibling");
+        if (getStyle == null) getStyle = findGetStyle(component);
+        Class<?> style = getStyle.getReturnType();
+        for (Method m : style.getMethods()) {
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length != 1 || m.getReturnType() != style) continue;
+            for (Constructor<?> c : p[0].getConstructors()) {
+                Class<?>[] cp = c.getParameterTypes();
+                if (cp.length != 2 || !cp[0].isEnum() || cp[1] != String.class) continue;
+                for (Object k : cp[0].getEnumConstants()) if (((Enum<?>) k).name().equals("RUN_COMMAND")) {
+                    runCommand = k;
+                    clickNew = c;
+                    setClick = m;
+                }
+            }
+        }
+        if (clickNew == null) throw new NoSuchMethodException("ClickEvent(RUN_COMMAND, command)");
     }
 
     private String styleName() { return "notch".equals(mappings) ? "ez" : "net.minecraft.util.ChatStyle"; }

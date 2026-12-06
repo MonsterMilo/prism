@@ -25,6 +25,8 @@ final class Finder {
         String mode, map;
         /** Added with /sniper add: stays when Urchin takes a tag back. */
         boolean manual;
+        /** Added with /sniper add since the game started: checked before everyone else whenever due (not saved). */
+        boolean priority;
 
         Entry(UUID id, String name) {
             this.id = id;
@@ -137,7 +139,10 @@ final class Finder {
         return Math.max(base, e.retryAt);
     }
 
-    /** The sniper to check next, or null when nobody is due: new ones, then Bed Wars, online, offline (oldest first). */
+    /**
+     * The sniper to check next, or null when nobody is due: urgent ones, then the ones you added this
+     * session, then new ones, Bed Wars, online, offline (oldest first).
+     */
     Entry next(long now, Collection<UUID> urgent) {
         for (UUID id : urgent) {
             Entry e = entries.get(id);
@@ -145,10 +150,11 @@ final class Finder {
         }
         Entry best = null;
         int bestRank = Integer.MAX_VALUE;
+        int states = State.values().length;
         for (Entry e : entries.values()) {
             long due = due(e);
             if (due > now) continue;
-            int rank = e.state.ordinal();
+            int rank = e.state.ordinal() + (e.priority ? 0 : states);
             if (rank < bestRank || rank == bestRank && e.checked < best.checked) {
                 best = e;
                 bestRank = rank;

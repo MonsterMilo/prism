@@ -46,13 +46,14 @@ public interface Game {
     void chat(String message, String hover);
 
     /**
-     * {@link #chat(String, String)} followed by a button: {@code button} (e.g. {@code "§a[Unblock]"}),
-     * {@code buttonHover} shown when the mouse is over it (null: none), and {@code command} run when
-     * it's clicked, as if the player typed it (a Prism command runs, anything else goes to the
-     * server). Safe to call from any thread.
+     * {@link #chat(String, String)} followed by buttons, each a space apart: their text, their own
+     * hover and the command a click runs (see {@link prism.api.chat.Button}). A client without chat
+     * buttons shows their text. Safe to call from any thread.
      */
-    default void chat(String message, String hover, String button, String buttonHover, String command) {
-        chat(message + " " + button, hover);
+    default void chat(String message, String hover, prism.api.chat.Button... buttons) {
+        StringBuilder line = new StringBuilder(message);
+        if (buttons != null) for (prism.api.chat.Button b : buttons) if (b != null) line.append(' ').append(b.text());
+        chat(line.toString(), hover);
     }
 
     /**
@@ -66,9 +67,9 @@ public interface Game {
         chat(prism.api.chat.Style.TAG + prism.api.chat.Style.TEXT + message, hover);
     }
 
-    /** {@link #say(String, String)} followed by a button, as {@link #chat(String, String, String, String, String)}. */
-    default void say(String message, String hover, String button, String buttonHover, String command) {
-        chat(prism.api.chat.Style.TAG + prism.api.chat.Style.TEXT + message, hover, button, buttonHover, command);
+    /** {@link #say(String, String)} followed by buttons, as {@link #chat(String, String, prism.api.chat.Button...)}. */
+    default void say(String message, String hover, prism.api.chat.Button... buttons) {
+        chat(prism.api.chat.Style.TAG + prism.api.chat.Style.TEXT + message, hover, buttons);
     }
 
     /**

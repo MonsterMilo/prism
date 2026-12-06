@@ -4,10 +4,16 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
+## 0.50.0
 - Nicks: auto block says "Auto-blocked X" in chat with an Unblock button, instead of the action bar; Hypixel's own block lines stay hidden
 - Nicks: /unblock <name> unblocks someone quietly, and auto block leaves them alone for a day
-- Plugin API: Game.chat and Game.say take a button that runs a command when clicked
+- Plugin API: Game.chat and Game.say take buttons (prism.api.chat.Button) that run a command when clicked
+- Plugin API: Item.pages() gives a book's pages
+- Snipers: players you add with /sniper add are checked before the rest for the rest of that session
+- Stats: replays show the players' stats again (their names end in a hidden colour code, so the name lookup missed them); people watching ([Viewer] in tab) get none
+- Nicks: the hidden /block list isn't sent while you watch a replay (replays answer "Command not supported!")
+- Fix: the menu key and /prism stopped opening the menu after a while on some clients (something else reloaded the game's main class, which took Prism's tick hook out); Prism now notices and puts its hooks back
+- Menu: the log says whether the menu key and /prism opened the menu, and what was in the way if not (for bug reports)
 
 ## 0.49.0
 - Visuals: Mute lobby sounds silences the server's sounds in main lobbies (off by default)

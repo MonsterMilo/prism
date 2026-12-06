@@ -36,6 +36,13 @@ public final class SnipersSelfTest {
         check(f.candidates(t + 1000).size() == 1, "one candidate");
         check(f.next(t + 1000, Collections.singleton(c)) == f.get(c), "urgent first");
 
+        // one you added this session goes before the rest whenever due, even an offline one before Bed Wars
+        f.get(b).priority = true;
+        check(f.next(later, Collections.<UUID>emptySet()) == f.get(b), "added this session first");
+        check(f.next(t + 60_000 + Finder.BEDWARS_EVERY, Collections.<UUID>emptySet()) == f.get(c), "not due: the rest go on");
+        check(f.next(later, Collections.singleton(c)) == f.get(c), "urgent still before it");
+        f.get(b).priority = false;
+
         // matching: same mode and map, and not there long before you joined
         long you = t + 30_000;
         check(Finder.inYourGame(f.get(c), "BEDWARS_EIGHT_TWO", "lighthouse", you), "same mode + map");

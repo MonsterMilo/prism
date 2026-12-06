@@ -14,6 +14,7 @@ import prism.api.Plugin;
 import prism.api.PluginContext;
 import prism.api.alert.AlertKind;
 import prism.api.alert.Route;
+import prism.api.chat.Button;
 import prism.api.chat.Style;
 import prism.api.command.Command;
 import prism.api.command.CommandException;
@@ -142,7 +143,7 @@ public final class NicksPlugin implements Plugin {
 
             @Override public void autoBlocked(String nick) {
                 ctx.game().say("Auto-blocked " + ctx.game().name(nick), AUTO_BLOCKED,
-                        "§a[Unblock]", "§7Click to unblock §f" + nick, "/unblock " + nick);
+                        Button.of("§a[Unblock]", "§7Click to unblock §f" + nick, "/unblock " + nick));
             }
 
             @Override public void unblocked(String name) { ctx.game().say("Unblocked " + ctx.game().name(name)); }
@@ -170,7 +171,8 @@ public final class NicksPlugin implements Plugin {
             blockList.dropPendingAdds();
             forget();
             dropOld();
-            if (blocks.get()) blockList.moved();
+            // a replay answers every command with "Command not supported!": the list waits for a real server
+            if (blocks.get() && !replaying(e.location())) blockList.moved();
         });
         ctx.events().on(ConnectEvent.class, e -> ctx.scheduler().runOnClientThread(blockList::connected));
         ctx.events().on(ChatReceiveEvent.class, this::chat);
@@ -224,6 +226,10 @@ public final class NicksPlugin implements Plugin {
         // while they're dead and puts them back on respawn, which isn't a new nick
         relabel();
         if (blockList.auto) autoBlock(tab, me);
+    }
+
+    private static boolean replaying(Location loc) {
+        return loc != null && (loc.is("REPLAY") || (loc.server() != null && loc.server().toLowerCase(Locale.ROOT).startsWith("replay")));
     }
 
     /** Sources get this long to name a nick before auto block blocks it. */
