@@ -12,14 +12,17 @@ import prism.api.event.ChatReceiveEvent;
 import prism.api.event.ChatScreenClickEvent;
 import prism.api.event.ChatScreenDrawEvent;
 import prism.api.event.ChatScreenKeyEvent;
+import prism.api.event.LocationEvent;
+import prism.api.event.PacketReceiveEvent;
 import prism.api.event.TickEvent;
 import prism.api.game.TabEntry;
+import prism.api.hypixel.Location;
 import prism.api.settings.Section;
 import prism.api.settings.Setting;
 
 /**
  * Visuals: chat tabs, search, faces and a chat cleaner; the hotbar's selection sliding; hitboxes in
- * team colours.
+ * team colours; lobby sounds muted.
  */
 public final class VisualsPlugin implements Plugin {
     /** Minecraft's colour codes 0-f as RGB. */
@@ -35,6 +38,9 @@ public final class VisualsPlugin implements Plugin {
     /** Players' team colours from the tab list (read once a second). */
     private final Map<UUID, Integer> teamColors = new ConcurrentHashMap<>();
     private long colorsAt;
+    private Setting<Boolean> lobbyMute;
+    /** In a main lobby (not a pregame or a game): read on the network thread. */
+    private volatile boolean inLobby;
 
     @Override
     public void onEnable(PluginContext ctx) {
@@ -52,6 +58,13 @@ public final class VisualsPlugin implements Plugin {
         Setting<Boolean> storeAd = g.toggle("storead", "Hide tab ads", true).describe("Takes the MC.HYPIXEL.NET and STORE.HYPIXEL.NET lines out of the tab list");
         storeAd.onChange(v -> applyStoreAd(v));
         applyStoreAd(storeAd.get());
+        lobbyMute = g.toggle("lobbymute", "Mute lobby sounds", false).describe("Silences server sounds in main lobbies");
+        ctx.events().on(LocationEvent.class, e -> inLobby = mainLobby(e.location()));
+        inLobby = mainLobby(ctx.hypixel().location());
+        // sounds the server plays (NPCs, music, pings); your own steps and clicks are the game's
+        ctx.events().on(PacketReceiveEvent.class, e -> {
+            if (inLobby && lobbyMute.get() && "S29PacketSoundEffect".equals(e.name())) e.cancel();
+        });
 
         ctx.events().on(ChatReceiveEvent.class, e -> {
             cleaner.chat(e);
@@ -87,6 +100,11 @@ public final class VisualsPlugin implements Plugin {
         for (Subscription s : new Subscription[] {filter, heads, slide, boxes}) if (s != null) s.cancel();
         filter = heads = slide = boxes = null;
         teamColors.clear();
+    }
+
+    /** A main lobby (Hypixel names it: "lobby3"), not a pregame or a game. */
+    static boolean mainLobby(Location loc) {
+        return loc != null && loc.lobby() != null && !loc.lobby().isEmpty();
     }
 
     /** The screen's height when the chat screen was last drawn (for its clicks). */

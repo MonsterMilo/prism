@@ -14,6 +14,13 @@ public final class SelfTest {
         }
     }
 
+    private static void lobby(boolean want, prism.api.hypixel.Location loc) {
+        if (VisualsPlugin.mainLobby(loc) != want) {
+            failed++;
+            System.err.println("FAIL main lobby " + loc + ": want " + want);
+        }
+    }
+
     public static void main(String[] args) {
         // Hypixel party chat and party notices
         is(Kind.PARTY, "Party > [MVP+] Bob: party hello");
@@ -62,6 +69,12 @@ public final class SelfTest {
         is(Kind.DMS, "Friend > Bob joined.");
         is(Kind.GAME, "[MVP+] Alice: hello all");
 
+        // Mute lobby sounds: main lobbies only
+        lobby(true, new prism.api.hypixel.Location("lobby3", "BEDWARS", "lobby3", "LOBBY", null));
+        lobby(true, new prism.api.hypixel.Location("lobby1", "MAIN", "lobby1", null, null));
+        lobby(false, new prism.api.hypixel.Location("mini1A", "BEDWARS", null, "BEDWARS_EIGHT_ONE", "Lighthouse"));
+        lobby(false, new prism.api.hypixel.Location("limbo", null, null, null, null));
+        lobby(false, null);
         if (failed > 0) {
             System.err.println(failed + " failed");
             System.exit(1);

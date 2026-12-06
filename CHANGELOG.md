@@ -5,6 +5,7 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Visuals: Mute lobby sounds silences the server's sounds in main lobbies (off by default)
 - Snipers: /sniper list has pages; /sniper 2 shows the next 12
 
 ## 0.48.0
