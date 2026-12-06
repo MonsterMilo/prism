@@ -973,7 +973,8 @@ say "/prism set nicks general.blocks false" "/prism set nicks general.autoBlock 
 flag team "$(printf '%s\n' "AutoNick Blue §9§lB §9" "MateNick Red §c§lR §c")"
 flag location "mini20 BEDWARS - BEDWARS_FOUR_FOUR Lighthouse"
 flag tabadd "$(printf '%s\n' "00000000-0000-1000-8000-0000000000a7 AutoNick -" "00000000-0000-1000-8000-0000000000a8 MateNick -")"
-for _ in $(seq 1 100); do [ "$(sent "/block add AutoNick")" -gt 0 ] && break; sleep 0.1; done
+# a nick is blocked once every list has answered: TrickAPI's turn can be 10.5 s away, plus its 6 s to answer
+for _ in $(seq 1 250); do [ "$(sent "/block add AutoNick")" -gt 0 ] && break; sleep 0.1; done
 [ "$(sent "/block add AutoNick")" -gt 0 ] || fail "an unnamed nick on another team wasn't auto-blocked"
 flag system "Blocked AutoNick."
 sleep 1.5
@@ -992,7 +993,7 @@ grep "GAME CHAT" "$O" | grep -q "Unblocked RealAuto\." && fail "the auto unblock
 grep -q "${TAG}§7Auto-blocked §.AutoNick §a\[Unblock\] HOVER{§7Nobody could name this nick.* BUTTON{§a\[Unblock\]|§7Click to unblock §fAutoNick|RUN_COMMAND /unblock AutoNick}" "$O" || fail "no Auto-blocked line with an Unblock button"
 flag team "UndoNick Blue §9§lB §9"
 flag tabadd "00000000-0000-1000-8000-0000000000a9 UndoNick -"
-for _ in $(seq 1 100); do [ "$(sent "/block add UndoNick")" -gt 0 ] && break; sleep 0.1; done
+for _ in $(seq 1 250); do [ "$(sent "/block add UndoNick")" -gt 0 ] && break; sleep 0.1; done   # lists first, as above
 [ "$(sent "/block add UndoNick")" -gt 0 ] || fail "UndoNick wasn't auto-blocked"
 flag system "$(printf '%s\n' "-----------------------------" "Blocked UndoNick." "-----------------------------")"
 wait_for "$O" "${TAG}§7Auto-blocked §.UndoNick"
