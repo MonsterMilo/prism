@@ -304,6 +304,9 @@ public final class GameData {
         return ids;
     }
 
+    /** An ItemStack as a plugin's {@link Item} (null for none). Any thread: it only reads the stack. */
+    public Item itemOf(Object stack) { return item(stack); }
+
     private Item item(Object stack) {
         if (stack == null) return null;
         Object item = m.call("ItemStack#getItem", stack);

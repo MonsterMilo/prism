@@ -1,6 +1,5 @@
 package prism.core.game;
 
-import java.lang.reflect.Array;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -470,7 +469,4 @@ public final class ControlsImpl {
         @Override
         public void takeNextMenu(int ms, Consumer<ServerMenu> opened) { ControlsImpl.this.takeNextMenu(owner, ms, opened); }
     }
-
-    @SuppressWarnings("unused")
-    private static int length(Object array) { return array == null ? 0 : Array.getLength(array); }
 }

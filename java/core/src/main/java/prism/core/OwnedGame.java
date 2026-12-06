@@ -31,8 +31,18 @@ final class OwnedGame implements Game {
         this.log = log;
     }
 
+    private volatile prism.api.game.Controls controls;
+
     /** Undoes everything this plugin added. */
     void close() {
+        prism.core.game.ControlsImpl c = game instanceof GameImpl ? ((GameImpl) game).controlsImpl() : null;
+        if (c != null) {
+            try {
+                c.release(this);
+            } catch (RuntimeException e) {
+                log.error("couldn't stop its controls", e);
+            }
+        }
         List<Subscription> all;
         synchronized (subs) {
             closed = true;
@@ -165,4 +175,17 @@ final class OwnedGame implements Game {
     @Override public List<prism.api.game.TabEntry> tabList() { return game.tabList(); }
     @Override public prism.api.game.Sidebar sidebar() { return game.sidebar(); }
     @Override public prism.api.screen.Container container() { return game.container(); }
+
+    @Override
+    public prism.api.game.Controls controls() {
+        prism.api.game.Controls mine = controls;
+        if (mine != null) return mine;
+        prism.core.game.ControlsImpl c = game instanceof GameImpl ? ((GameImpl) game).controlsImpl() : null;
+        if (c == null) return null;
+        synchronized (subs) {
+            if (closed) return null;
+            if (controls == null) controls = c.forOwner(this);
+            return controls;
+        }
+    }
 }
