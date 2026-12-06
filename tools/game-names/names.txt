@@ -6,6 +6,10 @@ F net/minecraft/client/Minecraft theWorld
 F net/minecraft/client/Minecraft playerController
 C net/minecraft/client/multiplayer/PlayerControllerMP
 M net/minecraft/client/multiplayer/PlayerControllerMP getCurrentGameType
+M net/minecraft/client/multiplayer/PlayerControllerMP sendUseItem
+M net/minecraft/client/multiplayer/PlayerControllerMP attackEntity
+M net/minecraft/client/multiplayer/PlayerControllerMP interactWithEntitySendPacket
+M net/minecraft/client/multiplayer/PlayerControllerMP isPlayerRightClickingOnEntity
 C net/minecraft/client/entity/EntityPlayerSP
 F net/minecraft/client/entity/EntityPlayerSP sendQueue
 C net/minecraft/entity/Entity
@@ -14,6 +18,8 @@ F net/minecraft/entity/Entity posY
 F net/minecraft/entity/Entity posZ
 F net/minecraft/entity/Entity rotationYaw
 F net/minecraft/entity/Entity rotationPitch
+F net/minecraft/entity/Entity prevRotationYaw
+F net/minecraft/entity/Entity prevRotationPitch
 F net/minecraft/entity/Entity onGround
 M net/minecraft/entity/Entity getEntityId
 M net/minecraft/entity/Entity getUniqueID
@@ -26,6 +32,7 @@ M net/minecraft/entity/EntityLivingBase getHealth
 M net/minecraft/entity/EntityLivingBase getMaxHealth
 M net/minecraft/entity/EntityLivingBase getAbsorptionAmount
 M net/minecraft/entity/EntityLivingBase getHeldItem
+M net/minecraft/entity/EntityLivingBase swingItem
 C net/minecraft/entity/player/EntityPlayer
 F net/minecraft/entity/player/EntityPlayer inventory
 F net/minecraft/entity/player/EntityPlayer experienceLevel
@@ -39,6 +46,7 @@ C net/minecraft/util/FoodStats
 M net/minecraft/util/FoodStats getFoodLevel
 M net/minecraft/util/FoodStats getSaturationLevel
 C net/minecraft/world/World
+M net/minecraft/world/World getEntityByID
 F net/minecraft/world/World playerEntities
 F net/minecraft/world/World provider
 M net/minecraft/world/World getWorldTime
@@ -234,3 +242,28 @@ M net/minecraft/client/renderer/GlStateManager disableBlend
 F net/minecraft/client/renderer/entity/RenderManager playerViewX
 F net/minecraft/client/renderer/entity/RenderManager playerViewY
 M net/minecraft/client/gui/FontRenderer drawString (Ljava/lang/String;III)I
+
+# server menus kept off the screen, and clicking them (Controls)
+C net/minecraft/network/play/server/S2DPacketOpenWindow
+M net/minecraft/network/play/server/S2DPacketOpenWindow getWindowId
+M net/minecraft/network/play/server/S2DPacketOpenWindow getGuiId
+M net/minecraft/network/play/server/S2DPacketOpenWindow getWindowTitle
+M net/minecraft/network/play/server/S2DPacketOpenWindow getSlotCount
+C net/minecraft/network/play/server/S30PacketWindowItems
+M net/minecraft/network/play/server/S30PacketWindowItems func_148911_c
+M net/minecraft/network/play/server/S30PacketWindowItems getItemStacks
+C net/minecraft/network/play/server/S2FPacketSetSlot
+M net/minecraft/network/play/server/S2FPacketSetSlot func_149175_c
+M net/minecraft/network/play/server/S2FPacketSetSlot func_149173_d
+M net/minecraft/network/play/server/S2FPacketSetSlot func_149174_e
+C net/minecraft/network/play/server/S2EPacketCloseWindow
+F net/minecraft/network/play/server/S2EPacketCloseWindow windowId
+C net/minecraft/network/play/client/C0EPacketClickWindow
+C net/minecraft/network/play/client/C0DPacketCloseWindow
+C net/minecraft/util/MovingObjectPosition
+C net/minecraft/util/Vec3
+C net/minecraft/network/play/server/S32PacketConfirmTransaction
+M net/minecraft/network/play/server/S32PacketConfirmTransaction getWindowId
+M net/minecraft/network/play/server/S32PacketConfirmTransaction getActionNumber
+M net/minecraft/network/play/server/S32PacketConfirmTransaction func_148888_e
+C net/minecraft/network/play/client/C0FPacketConfirmTransaction

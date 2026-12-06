@@ -91,6 +91,15 @@ public final class Prism {
             prism.core.game.ChatBoxImpl chatBox = new prism.core.game.ChatBoxImpl(mappings, minecraft.getClassLoader(),
                     ClientThread::minecraft, ClientThread::run, CoreLog.forSource("chat"));
             game.chatBox(chatBox);
+            Bus.Owned coreEvents = bus.owned("prism");
+            prism.core.game.ControlsImpl controls = new prism.core.game.ControlsImpl(mappings, minecraft.getClassLoader(),
+                    ClientThread::minecraft, ClientThread::run, conns::send, game::itemOf,
+                    w -> coreEvents.on(prism.api.event.PacketSendEvent.class, e -> w.accept(e.name()))::cancel,
+                    game::checkClientThread, CoreLog.forSource("controls"));
+            game.controls(controls);
+            coreEvents.on(prism.api.event.PacketReceiveEvent.class, controls::received);
+            coreEvents.on(prism.api.event.ConnectEvent.class, e -> controls.worldChanged());
+            coreEvents.on(prism.api.event.DisconnectEvent.class, e -> controls.worldChanged());
             HookWatch watch = new HookWatch(hooks, CoreLog.forSource("hooks"));
             GameHooks.register(hooks, new GameHooks.Target() {
                 public <E> E post(E event) { return b.post(event); }
@@ -100,9 +109,13 @@ public final class Prism {
                     watch.ticked();
                     ClientThread.markTick();
                     chatBox.tick();
+                    controls.tick();
                 }
 
-                public void frame() { watch.frame(); }
+                public void frame() {
+                    watch.frame();
+                    controls.frame();
+                }
                 public boolean chatReceived(Object packet) { return chat.received(packet); }
                 public boolean chatSending(Object[] args) { return chat.sending(args); }
                 public boolean chatTyped(Object screen, String message, boolean addToChat) {

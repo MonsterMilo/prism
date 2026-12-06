@@ -14,5 +14,9 @@ public class World {
         for (net.minecraft.entity.player.EntityPlayer p : playerEntities) if (p.getGameProfile().getId().equals(id)) return p;
         return null;
     }
+    public net.minecraft.entity.Entity getEntityByID(int id) {
+        for (net.minecraft.entity.Entity e : loadedEntityList) if (e.getEntityId() == id) return e;
+        return null;
+    }
     public net.minecraft.scoreboard.Scoreboard getScoreboard() { return worldScoreboard; }
 }

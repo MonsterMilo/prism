@@ -144,6 +144,24 @@ final class GameImpl implements Game {
 
     @Override public prism.api.Visuals visuals() { return chatBox; }
 
+    private volatile prism.core.game.ControlsImpl controls;
+    private volatile prism.api.game.Controls coreControls;
+
+    void controls(prism.core.game.ControlsImpl c) {
+        this.controls = c;
+        this.coreControls = c == null ? null : c.forOwner(this);
+    }
+
+    prism.core.game.ControlsImpl controlsImpl() { return controls; }
+
+    @Override public prism.api.game.Controls controls() { return coreControls; }
+
+    /** An ItemStack as a plugin's item, for the controls' menus. */
+    prism.api.game.Item itemOf(Object stack) { return data.itemOf(stack); }
+
+    /** Throws off the client thread (once it's known). */
+    void checkClientThread() { onClientThread(); }
+
     @Override
     public void sendChat(String message) {
         ChatService s = chatService;

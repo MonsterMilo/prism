@@ -500,10 +500,12 @@ final class SourceService {
         String bare = plain ? hostName.substring(7) : hostName;
         String host = STAND_IN.getOrDefault(bare, bare);
         String url = (plain || PLAIN_HTTP.contains(host) ? "http://" : "https://") + host + path;
-        String header = null;
+        String header = null, part = null;
         if (d.where != null && d.where.equals(IN_PATH)) {   // the key is part of the address (/api/{key}/...)
             if (key == null) return Answer.refused("no key");
-            path = path.replace(IN_PATH, encode(key));
+            part = fromLink(key, bare, path);
+            if (part == null) return Answer.refused("the key is a link to another page");
+            path = path.replace(IN_PATH, encodePath(part));
             url = (plain || PLAIN_HTTP.contains(host) ? "http://" : "https://") + host + path;
         } else if (key != null) {
             if (d.where.startsWith("?")) {
@@ -544,7 +546,10 @@ final class SourceService {
             return Answer.refused("timed out");
         } catch (IOException | RuntimeException e) {
             String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            if (key != null) m = m.replace(key, "***").replace(encode(key), "***");   // never log or show the key
+            if (key != null) {   // never log or show the key
+                m = m.replace(key, "***").replace(encode(key), "***");
+                if (part != null && !part.isEmpty()) m = m.replace(encodePath(part), "***").replace(part, "***");
+            }
             return Answer.refused(m);
         } finally {
             if (c != null) c.disconnect();
@@ -562,6 +567,41 @@ final class SourceService {
             }
             return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
+    }
+
+    /**
+     * A key pasted as a whole link on the source's site (a Discord webhook link for
+     * {@code /api/webhooks/{key}}) stands for the part of the link where {key} is; any other key is
+     * itself. Null when the link is to another site or another page.
+     */
+    static String fromLink(String key, String host, String path) {
+        if (!key.regionMatches(true, 0, "https://", 0, 8) && !key.regionMatches(true, 0, "http://", 0, 7)) return key;
+        java.net.URL link;
+        try {
+            link = new URL(key);
+        } catch (java.net.MalformedURLException e) {
+            return null;
+        }
+        String site = host.replaceFirst(":\\d+$", "").toLowerCase(java.util.Locale.ROOT), there = link.getHost().toLowerCase(java.util.Locale.ROOT);
+        if (!lastTwo(there).equals(lastTwo(site))) return null;
+        String before = path.substring(0, path.indexOf(IN_PATH)), after = path.substring(path.indexOf(IN_PATH) + IN_PATH.length());
+        if (after.indexOf('?') >= 0) after = after.substring(0, after.indexOf('?'));
+        String p = link.getPath();
+        while (p.endsWith("/")) p = p.substring(0, p.length() - 1);
+        if (!p.startsWith(before) || !p.endsWith(after) || p.length() <= before.length() + after.length()) return null;
+        return p.substring(before.length(), p.length() - after.length());
+    }
+
+    private static String lastTwo(String host) {
+        String[] parts = host.split("\\.");
+        return parts.length < 2 ? host : parts[parts.length - 2] + "." + parts[parts.length - 1];
+    }
+
+    /** Each part between slashes encoded, the slashes kept (a key from a link can span several). */
+    private static String encodePath(String s) {
+        String[] parts = s.split("/", -1);
+        for (int i = 0; i < parts.length; i++) parts[i] = encode(parts[i]);
+        return String.join("/", parts);
     }
 
     private static String encode(String s) {

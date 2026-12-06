@@ -200,6 +200,54 @@ public class HookTestPlugin implements Plugin {
             ctx.tab().sortBy(id -> id.equals(first) ? 10 : Double.NaN);
             ctx.log().info("tab column set");
         });
+        // Controls: turning, the hotbar, using, clicking an NPC, and a server menu kept off the screen
+        ctx.commands().register("ctl", "Tries the controls", call -> {
+            prism.api.game.Controls c = ctx.game().controls();
+            String what = call.args().isEmpty() ? "" : call.args().get(0);
+            if (c == null) { ctx.log().info("ctl none"); return; }
+            switch (what) {
+                case "turn":
+                    long t0 = System.currentTimeMillis();
+                    c.turn(Float.parseFloat(call.args().get(1)), Float.parseFloat(call.args().get(2)), 150).thenAccept(done -> {
+                        prism.api.game.LocalPlayer me = ctx.game().player();
+                        ctx.log().info(String.format(java.util.Locale.ROOT, "ctl turned %s yaw=%.1f pitch=%.1f after>=%s",
+                                done, Math.round(me.yaw() * 10) / 10f + 0f, Math.round(me.pitch() * 10) / 10f + 0f,
+                                System.currentTimeMillis() - t0 >= 140));
+                    });
+                    break;
+                case "stop":
+                    c.turn(10, 0, 5000).thenAccept(done -> ctx.log().info("ctl long turn " + done));
+                    ctx.scheduler().later(200, c::stopTurn);
+                    break;
+                case "slot":
+                    ctx.log().info("ctl slot " + c.selectSlot(4) + " now " + ctx.game().player().hotbarSlot());
+                    break;
+                case "use":
+                    ctx.log().info("ctl use " + c.useItem());
+                    break;
+                case "npc":
+                    for (prism.api.game.Player p : ctx.game().world().players()) {
+                        if (!"x8f2ka91".equals(p.name())) continue;
+                        ctx.log().info("ctl interact " + c.interact(p) + " attack " + c.attack(p) + " id " + p.entityId());
+                    }
+                    break;
+                case "menu":
+                    c.takeNextMenu(5000, menu -> {
+                        ctx.log().info("ctl menu " + menu.windowId() + " " + menu.title() + " " + menu.size());
+                        ctx.scheduler().later(300, () -> {
+                            prism.api.game.Item sel = menu.item(11), rnd = menu.item(15);
+                            ctx.log().info("ctl items " + (sel == null ? null : sel.name()) + " / " + (rnd == null ? null : rnd.id())
+                                    + " / " + menu.item(0) + " changed=" + (menu.changedAt() > 0));
+                            ctx.log().info("ctl click " + menu.click(11));
+                            ctx.scheduler().later(300, () -> ctx.log().info("ctl closed " + menu.closed() + " click " + menu.click(11)));
+                        });
+                    });
+                    ctx.log().info("ctl waiting for a menu");
+                    break;
+                default:
+                    ctx.log().info("ctl ?");
+            }
+        });
         ctx.commands().register("loc", "Logs Hypixel's location", call -> ctx.log().info("loc " + ctx.hypixel().connected() + " " + ctx.hypixel().location()));
         ctx.events().on(ChatSendEvent.class, e -> {
             ctx.log().info("chat send " + e.message());
