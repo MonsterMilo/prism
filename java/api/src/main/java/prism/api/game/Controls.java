@@ -31,7 +31,7 @@ public interface Controls {
      */
     CompletableFuture<Boolean> turn(float yaw, float pitch, int ms);
 
-    /** Stops a turn where it is (its future completes {@code false}). */
+    /** Stops this plugin's turn where it is (its future completes {@code false}); another plugin's carries on. */
     void stopTurn();
 
     /** Holds hotbar slot {@code slot} (0 to 8), as the number keys do. */
@@ -49,7 +49,8 @@ public interface Controls {
     /**
      * The next menu the server opens within {@code ms} doesn't show on the screen: it comes to
      * {@code opened} (on the client thread) as a {@link ServerMenu} to read and click. Asking again
-     * replaces the last ask. When none opens in time, nothing is called.
+     * replaces the last ask. When none opens in time, nothing is called. {@code ms} 0 drops this
+     * plugin's ask (another plugin's stays).
      */
     void takeNextMenu(int ms, Consumer<ServerMenu> opened);
 }

@@ -220,12 +220,40 @@ public final class ControlsImpl {
         Object mc = minecraft.get(), p = player(), e = find(entity);
         if (p == null || e == null) return false;
         Object controller = m.get("Minecraft#playerController", mc);
-        Object at = m.construct("Vec3", new Class<?>[] {double.class, double.class, double.class},
-                m.get("Entity#posX", e), (Double) m.get("Entity#posY", e) + 1.0, m.get("Entity#posZ", e));
+        double ex = (Double) m.get("Entity#posX", e), ey = (Double) m.get("Entity#posY", e), ez = (Double) m.get("Entity#posZ", e);
+        double[] point = hitPoint((Double) m.get("Entity#posX", p), (Double) m.get("Entity#posY", p) + 1.62, (Double) m.get("Entity#posZ", p),
+                (Float) m.get("Entity#rotationYaw", p), (Float) m.get("Entity#rotationPitch", p),
+                ex, ey, ez, 0.6f, (Float) m.get("Entity#height", e));   // 0.6: a player's width, which NPCs are
+        Object at = m.construct("Vec3", new Class<?>[] {double.class, double.class, double.class}, point[0], point[1], point[2]);
         Object hit = m.construct("MovingObjectPosition", new Class<?>[] {m.cls("Entity"), m.cls("Vec3")}, e, at);
         if (!(Boolean) m.call("PlayerControllerMP#isPlayerRightClickingOnEntity", controller, p, e, hit))
             m.call("PlayerControllerMP#interactWithEntitySendPacket", controller, p, e);
         return true;
+    }
+
+    /**
+     * Where the look from the eyes meets the entity's box (grown by 0.1, as the game picks entities), as
+     * the game's own right-click reports it; the middle of the box when the look misses it.
+     */
+    static double[] hitPoint(double eyeX, double eyeY, double eyeZ, float yaw, float pitch,
+                             double x, double y, double z, float width, float height) {
+        double half = width / 2.0 + 0.1;
+        double[] lo = {x - half, y - 0.1, z - half}, hi = {x + half, y + height + 0.1, z + half};
+        double yr = Math.toRadians(yaw), pr = Math.toRadians(pitch);
+        double[] dir = {-Math.sin(yr) * Math.cos(pr), -Math.sin(pr), Math.cos(yr) * Math.cos(pr)};
+        double[] eye = {eyeX, eyeY, eyeZ};
+        double near = 0, far = Double.MAX_VALUE;
+        for (int i = 0; i < 3; i++) {
+            if (Math.abs(dir[i]) < 1e-9) {
+                if (eye[i] < lo[i] || eye[i] > hi[i]) return new double[] {x, y + height / 2.0, z};
+                continue;
+            }
+            double a = (lo[i] - eye[i]) / dir[i], b = (hi[i] - eye[i]) / dir[i];
+            near = Math.max(near, Math.min(a, b));
+            far = Math.min(far, Math.max(a, b));
+        }
+        if (near > far) return new double[] {x, y + height / 2.0, z};
+        return new double[] {eye[0] + dir[0] * near, eye[1] + dir[1] * near, eye[2] + dir[2] * near};
     }
 
     /** Minecraft.clickMouse on an entity: swing, then attack. */
@@ -273,7 +301,12 @@ public final class ControlsImpl {
     void takeNextMenu(Object owner, int ms, Consumer<ServerMenu> opened) {
         checkThread.run();
         if (opened == null) throw new IllegalArgumentException("opened");
-        pending.set(new Take(owner, System.currentTimeMillis() + Math.max(0, ms), opened));
+        if (ms <= 0) {
+            // 0 drops this owner's own ask, and leaves another plugin's alone
+            pending.updateAndGet(t -> t != null && t.owner == owner ? null : t);
+            return;
+        }
+        pending.set(new Take(owner, System.currentTimeMillis() + ms, opened));
     }
 
     /** Every packet from the server (network thread). */
@@ -462,7 +495,8 @@ public final class ControlsImpl {
         @Override
         public void stopTurn() {
             checkThread.run();
-            end(false);
+            Turn t = turn;
+            if (t != null && t.owner == owner) end(false);   // another plugin's turn isn't this one's to stop
         }
 
         @Override public boolean selectSlot(int slot) { return ControlsImpl.this.selectSlot(slot); }
