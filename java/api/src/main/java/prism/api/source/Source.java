@@ -11,7 +11,9 @@ public interface Source {
     /**
      * Where the key goes: a request header (e.g. {@code "API-Key"}) or, starting with {@code ?},
      * a query parameter (e.g. {@code "?key"}), or {@code "{key}"} for a key inside the path: each
-     * {@code {key}} in a request's path is replaced by it. Without this the source needs no key. Returns this.
+     * {@code {key}} in a request's path is replaced by it. A key pasted as a whole link on the source's
+     * site stands for the part of it where {@code {key}} is: for {@code "/api/webhooks/{key}"}, a pasted
+     * Discord webhook link gives its id and token. Without this the source needs no key. Returns this.
      */
     Source key(String where);
 
