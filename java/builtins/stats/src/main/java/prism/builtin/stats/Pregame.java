@@ -2,6 +2,7 @@ package prism.builtin.stats;
 
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -13,10 +14,12 @@ import prism.api.event.ChatReceiveEvent;
 import prism.api.game.LocalPlayer;
 import prism.api.game.Sidebar;
 import prism.api.hypixel.Location;
+import prism.api.tags.TagsRequest;
 
 /**
  * Before a Bed Wars game starts Hypixel hides names in the tab list, but chat still shows them:
- * the first time someone talks, their stats go in chat. Names become accounts through Mojang's API.
+ * the first time someone talks, their stats and blacklist tags go in chat. Names become accounts
+ * through Mojang's API.
  */
 final class Pregame {
     /** "[123✫] [MVP+] Name: hi" (ranks and levels in brackets, then the name). */
@@ -30,9 +33,12 @@ final class Pregame {
 
     void reset() { seen.clear(); }
 
-    /** On the client thread, for every chat line. */
+    /**
+     * On the client thread, for every chat line. Everyone who talks is looked up once: their
+     * blacklist tags always (so auto dodge can act on them), and the line in chat when it's on.
+     */
     void chat(ChatReceiveEvent e) {
-        if (e.type() == ChatReceiveEvent.Type.ACTION_BAR || !stats.talkOn()) return;
+        if (e.type() == ChatReceiveEvent.Type.ACTION_BAR) return;
         Matcher m = TALK.matcher(e.message());
         if (!m.matches() || system(e)) return;
         String name = m.group(1);
@@ -40,16 +46,34 @@ final class Pregame {
         LocalPlayer me = ctx.game().player();
         if (me != null && (me.shownName().equalsIgnoreCase(name) || me.name().equalsIgnoreCase(name))) return;
         if (!inPregame(ctx) || !seen.add(name.toLowerCase(Locale.ROOT))) return;
-        if (stats.statsFrom() == null) {
-            stats.noKey();
+        stats.accounts().find(name).whenComplete((id, t) -> ctx.scheduler().runOnClientThread(() -> talked(name, id, t != null)));
+    }
+
+    /** Client thread. {@code id} null: not an account (a nick, which Nicks says) or Mojang failed. */
+    private void talked(String name, UUID id, boolean broke) {
+        PluginContext ctx = stats.ctx();
+        boolean line = stats.talkOn();
+        if (id == null) {
+            if (broke && line) ctx.game().say(ctx.game().name(name) + Style.DASH + "couldn't get stats");
             return;
         }
-        stats.accounts().find(name).thenCompose(id -> id == null ? CompletableFuture.completedFuture((StatsPlugin.Looked) null) : stats.fetch(id))
-                .whenComplete((l, t) -> {
-                    if (l == null && t == null) return;   // not an account: a nick, which Nicks says
-                    String text = text(name, l, t != null);
-                    ctx.scheduler().runOnClientThread(() -> ctx.game().say(text));
-                });
+        TagsRequest ask = new TagsRequest(id, name);
+        ctx.events().post(ask);   // Blacklist Tags looks them up now, not again when the game starts
+        if (!line) return;
+        boolean key = stats.statsFrom() != null;
+        if (!key) stats.noKey();
+        CompletableFuture<StatsPlugin.Looked> looked = key ? stats.fetch(id) : CompletableFuture.completedFuture((StatsPlugin.Looked) null);
+        CompletableFuture<TagsRequest.Answer> tags = ask.taken() ? ask.answer() : CompletableFuture.completedFuture((TagsRequest.Answer) null);
+        looked.handle((l, t) -> new Object[] {l, t != null}).thenCombine(tags.exceptionally(t -> null), (r, a) -> {
+            StatsPlugin.Looked l = (StatsPlugin.Looked) r[0];
+            boolean has = a != null && !a.shown().isEmpty();
+            if (!key && !has) return null;
+            String text = key ? text(name, l, (Boolean) r[1]) : stats.ctx().game().name(name);
+            if (has) text += " §8- " + String.join("§7, ", a.shown());
+            return new String[] {text, has ? a.hover() : null};
+        }).thenAccept(out -> {
+            if (out != null) ctx.scheduler().runOnClientThread(() -> ctx.game().say(out[0], out[1]));
+        });
     }
 
     /**
@@ -64,7 +88,7 @@ final class Pregame {
 
     private String text(String name, StatsPlugin.Looked l, boolean broke) {
         String shown = stats.ctx().game().name(name);
-        if (broke || (l != null && l.failed && l.player == null)) return shown + Style.DASH + "couldn't get stats" + (l != null && !l.why.isEmpty() ? " (" + l.why + ")" : "");
+        if (broke || l == null || (l.failed && l.player == null)) return shown + Style.DASH + "couldn't get stats" + (l != null && !l.why.isEmpty() ? " (" + l.why + ")" : "");
         if (l.player == null) return shown + Style.DASH + "never played";
         boolean colour = stats.coloured();
         Bedwars b = Bedwars.from(l.player, stats.modePrefix());
