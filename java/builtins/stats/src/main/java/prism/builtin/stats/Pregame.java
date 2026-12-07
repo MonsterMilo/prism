@@ -34,7 +34,7 @@ final class Pregame {
     void chat(ChatReceiveEvent e) {
         if (e.type() == ChatReceiveEvent.Type.ACTION_BAR || !stats.talkOn()) return;
         Matcher m = TALK.matcher(e.message());
-        if (!m.matches()) return;
+        if (!m.matches() || system(e)) return;
         String name = m.group(1);
         PluginContext ctx = stats.ctx();
         LocalPlayer me = ctx.game().player();
@@ -50,6 +50,16 @@ final class Pregame {
                     String text = text(name, l, t != null);
                     ctx.scheduler().runOnClientThread(() -> ctx.game().say(text));
                 });
+    }
+
+    /**
+     * Hypixel's own red lines ("Usage: /party chat <message>", "Error: ...") look like someone talking.
+     * A red name without a rank in brackets is never a player.
+     */
+    static boolean system(ChatReceiveEvent e) {
+        String f = e.formatted() == null ? "" : e.formatted();
+        while (f.startsWith("§r")) f = f.substring(2);
+        return f.startsWith("§c") && !e.message().startsWith("[");
     }
 
     private String text(String name, StatsPlugin.Looked l, boolean broke) {
