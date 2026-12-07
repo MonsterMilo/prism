@@ -392,6 +392,17 @@ public final class StatsPlugin implements Plugin {
 
     boolean coloured() { return colours.get(); }
 
+    Guilds guilds() { return guilds; }
+
+    Monthly monthly() { return monthly; }
+
+    /** The Bed Wars tab columns picked, in order (labels). */
+    List<String> bedwarsPicks() { return picks.get(); }
+
+    static List<Columns.Col> bedwarsCols() { return BEDWARS; }
+
+    String period() { return period == null ? "Last 30 days" : period.get(); }
+
     boolean talkOn() { return talk.get(); }
 
     String modePrefix() { return prefix(); }

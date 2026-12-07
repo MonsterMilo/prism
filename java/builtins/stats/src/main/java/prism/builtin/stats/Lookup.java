@@ -48,8 +48,10 @@ final class Lookup {
     private void player(String name) {
         Window w = new Window(name);
         ctx.screens().open(w);
+        UUID[] found = new UUID[1];
         stats.accounts().find(name).thenCompose(id -> {
             if (id == null) throw new IllegalStateException(name + " isn't an account (nicked?)");
+            found[0] = id;
             return stats.fetch(id);
         }).whenComplete((l, t) -> {
             if (t != null || l == null || l.player == null) {
@@ -57,6 +59,7 @@ final class Lookup {
                 return;
             }
             Object p = l.player;
+            UUID id = found[0];
             String shown = Json.str(p, "displayname");
             String rank = Ranks.prefix(p);
             Bedwars all = Bedwars.from(p, "");
@@ -71,7 +74,76 @@ final class Lookup {
                     "Index " + String.format(Locale.ROOT, "%,d", Math.round(all.index())) + "  ·  " + String.format(Locale.ROOT, "%,d", all.games)
                             + " games  ·  Winstreak " + (all.winstreak < 0 ? "hidden" : all.winstreak),
                     new String[] {"Mode", "FKDR", "WLR", "BBLR", "Finals", "Wins"}, rows);
+            extras(w, p, id);
         });
+    }
+
+    /** What the window shows already, so a tab column for it isn't repeated. */
+    private static final java.util.Set<String> IN_WINDOW = new java.util.HashSet<>(java.util.Arrays.asList(
+            Stat.STARS.label, Stat.FKDR.label, Stat.WLR.label, Stat.BBLR.label, Stat.FINALS.label, Stat.WINS.label,
+            Stat.INDEX.label, Stat.GAMES.label, Stat.WINSTREAK.label));
+
+    /**
+     * The other Bed Wars tab columns you picked: a monthly row under the modes (any Monthly column), and
+     * a line with the rest (guild, network level, KDR...). Guild and monthly fill in as they arrive.
+     */
+    private void extras(Window w, Object player, UUID id) {
+        List<Columns.Col> more = new ArrayList<>();
+        boolean month = false;
+        for (String label : stats.bedwarsPicks()) {
+            Columns.Col col = Columns.find(StatsPlugin.bedwarsCols(), label);
+            if (col == null || IN_WINDOW.contains(label)) continue;
+            if (col.monthly) month = true;
+            else more.add(col);
+        }
+        if (id == null || (!month && more.isEmpty())) return;
+        boolean wantMonth = month && stats.monthly().hasKey();
+        String period = stats.period();
+        Bedwars all = Bedwars.from(player, "");
+        w.live(() -> {
+            boolean colour = stats.coloured();
+            Columns.View v = new Columns.View();
+            v.player = player;
+            v.bedwars = all;
+            StringBuilder out = new StringBuilder();
+            for (Columns.Col col : more) {
+                String cell;
+                if (col.guild) {
+                    Guilds.Guild g = stats.guilds().of(id);
+                    cell = g == null ? "§8…" : g == Guilds.NONE ? "§8-" : "§" + (colour ? g.colour : '7') + g.name
+                            + (g.tag.isEmpty() ? "" : " [" + g.tag + "]");
+                } else cell = col.cell.of(v, colour);
+                if (cell == null) continue;
+                if (out.length() > 0) out.append("  §8·  ");
+                out.append("§7").append(col.heading).append(' ').append(cell);
+            }
+            String[] row = null;
+            if (wantMonth) {
+                Map<String, Object> m = stats.monthly().of(id);
+                String label = "§b" + period;
+                if (m == null) {
+                    stats.monthly().flush();
+                    row = new String[] {label, "§8…", "§8…", "§8…", "§8…", "§8…"};
+                } else if (m != Monthly.NO_KEY) {
+                    Bedwars b = m == Monthly.UNKNOWN ? null : Monthly.stats(m, "");
+                    String none = m == Monthly.UNKNOWN ? "§8?" : "§8-";
+                    row = b == null ? new String[] {label, none, none, none, none, none}
+                            : new String[] {label, c(Stat.FKDR, b), c(Stat.WLR, b), c(Stat.BBLR, b), c(Stat.FINALS, b), c(Stat.WINS, b)};
+                }
+            }
+            return new Extra(out.length() == 0 ? null : out.toString(), row);
+        });
+    }
+
+    /** A frame's extras: a line of tab columns, and the monthly row (either may be null). */
+    private static final class Extra {
+        final String line;
+        final String[] row;
+
+        Extra(String line, String[] row) {
+            this.line = line;
+            this.row = row;
+        }
     }
 
     // ------------------------------------------------------------------ your party
@@ -183,8 +255,14 @@ final class Lookup {
         private volatile List<String> head = Collections.emptyList();
         private volatile String[] columns;
         private volatile List<String[]> rows;
+        private volatile java.util.function.Supplier<Extra> live;
+        private Extra extra;
+        private long extraAt;
 
         Window(String title) { this.title = title; }
+
+        /** Extras worked out again a few times a second while the window is open. */
+        void live(java.util.function.Supplier<Extra> live) { this.live = live; }
 
         void fail(String why) { error = why; }
 
@@ -211,6 +289,19 @@ final class Lookup {
                 c.text("Looking up...", 0, 0, SIZE, muted, false);
                 return c.lineHeight(SIZE);
             }
+            java.util.function.Supplier<Extra> more = live;
+            if (more != null) {
+                long now = System.currentTimeMillis();
+                if (extra == null || now - extraAt > 250) {
+                    extra = more.get();
+                    extraAt = now;
+                }
+                if (extra.row != null) {
+                    rs = new ArrayList<>(rs);
+                    rs.add(extra.row);
+                }
+            }
+            String extraLine = more == null ? null : extra.line;
             float y = 0;
             for (String h : head) {
                 c.text(c.fit(h, width, 10, true), 0, y, 10, text, true);
@@ -218,6 +309,10 @@ final class Lookup {
             }
             if (line != null) {
                 c.text(c.fit(line, width, SMALL, false), 0, y, SMALL, muted, false);
+                y += c.lineHeight(SMALL) + (extraLine == null ? 6 : 3);
+            }
+            if (extraLine != null) {
+                c.text(c.fit(extraLine, width, SMALL, false), 0, y, SMALL, muted, false);
                 y += c.lineHeight(SMALL) + 6;
             }
             // the first column takes what's left; the others are right-aligned and as wide as their widest cell

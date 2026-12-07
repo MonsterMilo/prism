@@ -906,7 +906,16 @@ FROM="$(date -d "$(date +%Y-%m-01) 00:00" +%s)000"
 for _ in $(seq 1 50); do tabkey; grep -q "\"from\": *$FROM" "$W/api-posts" && break; sleep 0.2; done
 grep -q "\"from\": *$FROM" "$W/api-posts" || fail "This month didn't ask Aurora from the 1st ($FROM)"
 grep -q "aurkey\|urkey" "$L" && fail "a monthly key reached the log"
-say "/prism set stats monthly.period Last 30 days" "/prism set stats tab.columns Stars, FKDR, WLR, Finals, Wins"
+# /player shows the other tab columns you picked: a monthly row, and guild/level on a line
+say "/prism set stats monthly.period Last 30 days" "/prism set stats tab.columns Guild, Network level, Monthly FKDR, Stars"
+wait_for "$C/stats.json" '"tab.columns": \["Guild", "Network level", "Monthly FKDR", "Stars"\]'
+say "/player k3j9x0q2m1"
+screen_is prism.core.menu.PrismScreen
+panel_has "| §7Guild §.Testers \[TST\]  §8·  §7NWL "
+panel_has "| §bLast 30 days | §612.00 | "
+flag key 1
+screen_is null
+say "/prism set stats tab.columns Stars, FKDR, WLR, Finals, Wins"
 flag location "lobby7 BEDWARS lobby7 LOBBY -"
 wait_for "$L" "location .*lobby7"
 echo "ok  monthly columns: Aurora in batches, Urchin one by one, this month or 30 days, a hint with no key, keys kept out of the log"
