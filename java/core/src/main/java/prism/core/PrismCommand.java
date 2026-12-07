@@ -19,6 +19,7 @@ final class PrismCommand {
         registry.owned("prism", "Prism").register(Command.builder("prism")
                 .description("Prism itself")
                 .usage("[menu|hud|help|plugins|browse|install|on|off|settings|set|version]")
+                .completes(args -> complete(plugins, args))
                 .executes(call -> {
                     String sub = call.args().isEmpty() ? "menu" : call.args().get(0).toLowerCase(Locale.ROOT);
                     switch (sub) {
@@ -38,6 +39,25 @@ final class PrismCommand {
                     }
                 })
                 .build());
+    }
+
+    /** Tab: the subcommands, then a plugin for on/off/settings/set, then a setting's key for set. */
+    private static List<String> complete(PluginManager plugins, List<String> args) {
+        List<String> out = new java.util.ArrayList<>();
+        String sub = args.get(0).toLowerCase(Locale.ROOT);
+        if (args.size() == 1) {
+            java.util.Collections.addAll(out, "menu", "hud", "help", "plugins", "browse", "install", "on", "off", "settings", "set", "version");
+        } else if (args.size() == 2 && (sub.equals("on") || sub.equals("off") || sub.equals("enable") || sub.equals("disable")
+                || sub.equals("settings") || sub.equals("set"))) {
+            for (PluginManager.State s : plugins.states()) if (s.info != null) out.add(s.info.id());
+        } else if (args.size() == 3 && sub.equals("set")) {
+            PluginManager.State s = plugins.find(args.get(1));
+            if (s != null && s.settings != null) {
+                for (java.util.Map.Entry<String, List<PluginSettings.SettingImpl<?>>> section : s.settings.bySection())
+                    for (PluginSettings.SettingImpl<?> st : section.getValue()) if (!st.type().valueless()) out.add(st.key());
+            }
+        }
+        return out;
     }
 
     private static void list(CommandCall call, PluginManager plugins) {

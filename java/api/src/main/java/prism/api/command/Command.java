@@ -26,6 +26,7 @@ public final class Command {
     private final String description;
     private final String usage;
     private final CommandHandler handler;
+    private final CommandCompleter completer;
 
     private Command(Builder b) {
         this.name = b.name;
@@ -33,6 +34,7 @@ public final class Command {
         this.description = b.description;
         this.usage = b.usage;
         this.handler = b.handler;
+        this.completer = b.completer;
     }
 
     public static Builder builder(String name) { return new Builder(name); }
@@ -49,6 +51,9 @@ public final class Command {
     public String usage() { return usage; }
 
     public CommandHandler handler() { return handler; }
+
+    /** Tab suggestions, or null: then Prism guesses from {@link #usage()} (choices, and player names). */
+    public CommandCompleter completer() { return completer; }
 
     @Override
     public String toString() { return "/" + name; }
@@ -69,6 +74,7 @@ public final class Command {
         private String description = "";
         private String usage = "";
         private CommandHandler handler;
+        private CommandCompleter completer;
 
         private Builder(String name) { this.name = checkName(name); }
 
@@ -89,6 +95,12 @@ public final class Command {
 
         public Builder executes(CommandHandler handler) {
             this.handler = handler;
+            return this;
+        }
+
+        /** What Tab suggests for the arguments. Without one, Prism guesses from the usage line. */
+        public Builder completes(CommandCompleter completer) {
+            this.completer = completer;
             return this;
         }
 

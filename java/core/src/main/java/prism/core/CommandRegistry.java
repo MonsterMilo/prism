@@ -116,6 +116,61 @@ final class CommandRegistry {
         }
     }
 
+    // ------------------------------------------------------------------ Tab in chat
+
+    /** Command labels ("/name", "/owner:name" when taken, and aliases) starting with {@code partial} (no slash). */
+    List<String> labels(String partial) {
+        String p = partial.toLowerCase(Locale.ROOT);
+        java.util.TreeSet<String> out = new java.util.TreeSet<>();
+        for (Entry e : entries) {
+            String l = label(e);
+            if (l.startsWith(p)) out.add(PREFIX + l);
+            for (String a : e.command.aliases()) if (a.startsWith(p) && find(a) == e) out.add(PREFIX + a);
+        }
+        return new ArrayList<>(out);
+    }
+
+    /** Whether "/label ..." is one of ours (it isn't sent to the server). */
+    boolean owns(String label) { return find(label.toLowerCase(Locale.ROOT)) != null; }
+
+    /**
+     * Suggestions for the last word of {@code body} (what follows the slash, with at least one
+     * space), or null when the first word isn't one of our commands. Client thread (completers and
+     * player names read game state).
+     */
+    List<String> complete(String body) {
+        int space = indexOfSpace(body);
+        if (space < 0) return null;
+        Entry e = find(body.substring(0, space).toLowerCase(Locale.ROOT));
+        if (e == null) return null;
+        String raw = body.substring(space + 1);
+        List<String> args = new ArrayList<>(split(raw));
+        if (raw.isEmpty() || Character.isWhitespace(raw.charAt(raw.length() - 1))) args.add("");
+        String last = args.get(args.size() - 1).toLowerCase(Locale.ROOT);
+        List<String> words;
+        try {
+            words = e.command.completer() != null ? e.command.completer().complete(Collections.unmodifiableList(args))
+                    : Usage.words(e.command.usage(), args, this::players);
+        } catch (Throwable t) {
+            log.error("Tab for " + PREFIX + e.command.name() + " (" + e.ownerName + ") failed", t);
+            return Collections.emptyList();
+        }
+        java.util.TreeSet<String> out = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        if (words != null) for (String w : words) if (w != null && !w.isEmpty() && w.toLowerCase(Locale.ROOT).startsWith(last)) out.add(w);
+        return new ArrayList<>(out);
+    }
+
+    /** Names in the tab list. */
+    private List<String> players() {
+        List<String> out = new ArrayList<>();
+        try {
+            for (prism.api.game.TabEntry t : game.tabList()) if (t.name() != null && t.name().matches("\\w{1,16}")) out.add(t.name());
+        } catch (RuntimeException notInWorld) {
+            // no tab list
+        }
+        return out;
+    }
+
     List<Command> all() {
         List<Command> out = new ArrayList<>();
         for (Entry e : entries) out.add(e.command);

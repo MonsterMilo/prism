@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -51,7 +50,10 @@ final class AlertService {
 
     private final Supplier<String> style;
     private final Supplier<Integer> onScreen, seconds;
-    private final BiConsumer<String, String> chat;
+    /** A chat line: text, hover (null: none) and buttons after it. */
+    interface ChatLine { void accept(String line, String hover, prism.api.chat.Button[] buttons); }
+
+    private final ChatLine chat;
     /** A player's name in their colour (Game.name). */
     private volatile java.util.function.Function<String, String> name = n -> "§f" + n;
     private final Consumer<String> sendChat;
@@ -66,7 +68,7 @@ final class AlertService {
     private boolean partyScheduled;
 
     AlertService(Supplier<String> style, Supplier<Integer> onScreen, Supplier<Integer> seconds,
-                 BiConsumer<String, String> chat, Consumer<String> sendChat, Sounds sounds, Logger log) {
+                 ChatLine chat, Consumer<String> sendChat, Sounds sounds, Logger log) {
         this.style = style;
         this.onScreen = onScreen;
         this.seconds = seconds;
@@ -174,6 +176,7 @@ final class AlertService {
     private final class Builder implements Alert {
         final Kind kind;
         String player, text = "", chatLine, partyText, hover;
+        prism.api.chat.Button[] buttons;
         boolean partySet;
         long duration;
         boolean sent;
@@ -184,6 +187,7 @@ final class AlertService {
         @Override public Alert text(String t) { text = t == null ? "" : t; return this; }
         @Override public Alert chat(String line) { chatLine = line; return this; }
         @Override public Alert hover(String t) { hover = t; return this; }
+        @Override public Alert buttons(prism.api.chat.Button... b) { buttons = b == null ? null : b.clone(); return this; }
         @Override public Alert party(String message) { partyText = message; partySet = true; return this; }
 
         @Override
@@ -209,7 +213,7 @@ final class AlertService {
         if (k.on(Route.CHAT)) {
             String line = a.chatLine != null ? a.chatLine
                     : prism.api.chat.Style.TAG + (a.player != null ? names(a.player) + " " : "") + "§7" + a.text;
-            chat.accept(line, a.hover);
+            chat.accept(line, a.hover, a.buttons);
         }
         if (k.on(Route.SOUND)) sound(k.sound, k.pitch);
         if (k.on(Route.PARTY)) {
@@ -280,7 +284,7 @@ final class AlertService {
     /** Shows a sample alert on every route but party chat (the Test button). */
     void test() {
         card("prism", null, "Technoblade", "Test alert", 0);
-        chat.accept(prism.api.chat.Style.TAG + names("Technoblade") + " §7Test alert", null);
+        chat.accept(prism.api.chat.Style.TAG + names("Technoblade") + " §7Test alert", null, null);
         sound("note.pling", 1f);
     }
 

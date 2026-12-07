@@ -5,6 +5,9 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Tab completes Prism commands in chat: /pri → /prism, then its subcommands, plugins and setting keys; player names where a command takes one
+- Cheat checks: a [WDR] button on each flag line reports the player to Hypixel and submits its report menu for you (once you stand still for a second; once per player per game)
+- Plugin API: Command.Builder.completes() for Tab suggestions; Alert.buttons() puts buttons on an alert's chat line
 - Auto Dodge: no longer stops after 10 dodges in 15 minutes
 - Auto Dodge: plays a sound once you've left the lobby (Dodge row in Pregame's Alerts table: Sound, Card or Chat)
 - Stats when players talk: Hypixel's red lines like "Usage: /party chat <message>" no longer count as a player named Usage

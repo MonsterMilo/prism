@@ -16,6 +16,9 @@ public interface Alert {
 
     /** Text shown when the mouse is over the chat line ({@code §} colours, {@code \n} for lines). */
     Alert hover(String text);
+
+    /** Buttons at the end of the chat line (see {@link prism.api.Game#chat(String, String, prism.api.chat.Button...)}). */
+    default Alert buttons(prism.api.chat.Button... buttons) { return this; }
     /**
      * The party chat message instead of the usual "[Prism] player text". Null sends none. Longer
      * than 96 characters is cut, since the game cuts chat messages at 100.
