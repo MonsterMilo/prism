@@ -7,6 +7,8 @@ next release go under "Unreleased" (main only releases when the version changes)
 ## Unreleased
 - Stats when players talk: Hypixel's red lines like "Usage: /party chat <message>" no longer count as a player named Usage
 - /player: also shows the other Bed Wars tab columns you picked, like a Monthly row under the modes and the player's guild
+- Cheat checks: Kill Aura and KB Displace no longer both flag the same hits (after one flags, the other waits 3 seconds)
+- Cheat checks: AutoClutch no longer flags a fast look down after a knock, or climbing a wall with blocks while hit
 
 ## 0.52.0
 - Stats: when Hypixel refuses your key (expired), tab stats come from Aurora instead of going blank

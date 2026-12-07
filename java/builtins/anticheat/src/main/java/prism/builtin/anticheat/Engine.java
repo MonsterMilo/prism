@@ -387,7 +387,7 @@ final class Engine {
         double autoToolAt;
         int fbDeflects;
         List<Flick> auraFlicks;
-        double auraAt;
+        double auraAt, displaceFlagAt;
         List<AuraSwitch> auraSw;
         int tickRun;
         double tickRunFrom, fastPlaceAt, eagleAt;
@@ -974,6 +974,15 @@ final class Engine {
     /** Every score step, for comparing with the proxy's checks (the bench). */
     interface Trace { void add(Player p, String check, double amount, String reason, double t, double limit); }
     Trace trace;
+
+    // Kill Aura and KB Displace read the same head snaps: once one of them has flagged, the other
+    // stays quiet for a few seconds.
+    private boolean displacedLately(Player p, double t) { return p.displaceFlagAt != 0 && t - p.displaceFlagAt < cfg.fightOverlapMs; }
+    private void addDisplace(Player p, double amount, String reason, double t) {
+        if (p.auraAt != 0 && t - p.auraAt < cfg.fightOverlapMs) return;
+        p.displaceFlagAt = t;
+        add(p, "Displace", amount, reason, t, cfg.displaceVL);
+    }
 
     void add(Player p, String check, double amount, String reason, double t, double limit) {
         if (trace != null) trace.add(p, check, amount, reason, t, limit);
@@ -1605,7 +1614,7 @@ final class Engine {
             for (int i = 1; i < F.size(); i++) if (F.get(i).dir != F.get(i - 1).dir) rev++;
             Set<Player> targets = new HashSet<>();
             for (Flick e : F) targets.add(e.onto);
-            if (F.size() >= c.auraFlicks && rev >= c.auraFlicks - 2 && targets.size() >= 2 && !(p.auraAt != 0 && b.t - p.auraAt < 3000)) {
+            if (F.size() >= c.auraFlicks && rev >= c.auraFlicks - 2 && targets.size() >= 2 && !(p.auraAt != 0 && b.t - p.auraAt < 3000) && !displacedLately(p, b.t)) {
                 p.auraAt = b.t;
                 StringBuilder turns = new StringBuilder();
                 for (Flick e : F) { if (turns.length() > 0) turns.append(", "); turns.append(num(e.deg)).append('°'); }
@@ -1620,7 +1629,7 @@ final class Engine {
         if (p.auraSw != null) for (AuraSwitch e : p.auraSw) if (b.t - e.t <= c.auraWindowMs) L.add(e);
         p.auraSw = L;
         L.add(new AuraSwitch(b.t, Js.round(adiff(a.yaw, b.yaw)), new String[] {nameOr(ta), nameOr(tb)}));
-        if (L.size() < c.auraSwitches || (p.auraAt != 0 && b.t - p.auraAt < 3000)) return;
+        if (L.size() < c.auraSwitches || (p.auraAt != 0 && b.t - p.auraAt < 3000) || displacedLately(p, b.t)) return;
         p.auraAt = b.t;
         Set<String> names = new LinkedHashSet<>();
         for (AuraSwitch e : L) names.addAll(Arrays.asList(e.names));
@@ -2484,7 +2493,7 @@ final class Engine {
         if (!hurt) return false;
         a.displaceHits++;
         double deg = Js.round(Math.min(out, back));
-        add(a, "Displace", c.displaceVL, "snapped their head " + num(deg) + "° onto " + nameOr(q) + " for one update to hit them, then straight back (knockback goes where the head points); " + a.displaceHits + " hit" + (a.displaceHits > 1 ? "s" : "") + " like this", t, c.displaceVL);
+        addDisplace(a, c.displaceVL, "snapped their head " + num(deg) + "° onto " + nameOr(q) + " for one update to hit them, then straight back (knockback goes where the head points); " + a.displaceHits + " hit" + (a.displaceHits > 1 ? "s" : "") + " like this", t);
         return true;
     }
 
@@ -2580,7 +2589,7 @@ final class Engine {
                 ? "turned their head right round (" + num(deg) + "°) for " + ups + " exactly when hitting " + nameOr(v) + ", then straight back (knockback goes where the head points, so they flew back through them)"
                 : "turned their head " + num(deg) + "° sideways for " + ups + " exactly when hitting " + nameOr(v) + ", then straight back (knockback goes where the head points)";
         // One big turn is enough.
-        add(a, "Displace", deg >= c.displaceOneAt ? c.displaceVL : 1, what + "; " + a.displaceHits + " hit" + (a.displaceHits > 1 ? "s" : "") + " like this", t, c.displaceVL);
+        addDisplace(a, deg >= c.displaceOneAt ? c.displaceVL : 1, what + "; " + a.displaceHits + " hit" + (a.displaceHits > 1 ? "s" : "") + " like this", t);
         return true;
     }
 
@@ -2809,7 +2818,9 @@ final class Engine {
         for (Rot r : p.rots) if (r.t >= t - 450 && r.t <= t + 60) rs.add(r);
         for (int i = 1; i < rs.size(); i++) {
             double d = hypot(wrap(rs.get(i).yaw - rs.get(i - 1).yaw), rs.get(i).pitch - rs.get(i - 1).pitch);
-            if (rs.get(i).t - rs.get(i - 1).t <= 110 && d > snap) snap = d;
+            // A hand knocked off flicks down from looking ahead or up; a clutch module turns the head
+            // round while it already looks down at the blocks.
+            if (rs.get(i).t - rs.get(i - 1).t <= 110 && rs.get(i - 1).pitch >= c.clutchSnapFromPitch && d > snap) snap = d;
         }
         boolean swapIn = false;
         if (p.heldHistory != null) for (Held h : p.heldHistory) if (isBlockItem(h.id) && !isBlockItem(h.prev) && t - h.t >= 0 && t - h.t <= 200) { swapIn = true; break; }
@@ -2841,6 +2852,8 @@ final class Engine {
         int hits = 0;
         if (p.hurts != null) for (Hurt h : p.hurts) if (!h.fall && h.t >= air.get(0).t && h.t <= t) hits++;
         if (hits < c.hitClutchHits) return;
+        // Climbing while hit (jump-bridging up a wall) isn't a clutch.
+        if (pl.feetY - air.get(0).feetY > 0.5) return;
         Set<Integer> levels = new HashSet<>();
         for (Place b : air) levels.add(b.y);
         if (levels.size() > c.hitClutchLevels || stalled(air.get(0).t, t)) return;
