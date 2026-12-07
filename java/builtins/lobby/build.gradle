@@ -14,4 +14,8 @@ tasks.register('selfTest', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'prism.builtin.lobby.SnipersSelfTest'
 }
-tasks.named('check') { dependsOn 'selfTest' }
+tasks.register('gameStatsTest', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'prism.builtin.lobby.GameStatsSelfTest'
+}
+tasks.named('check') { dependsOn 'selfTest', 'gameStatsTest' }

@@ -5,6 +5,10 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Pregame: says "Likely no party of N already here" when nobody in the lobby before you looks like a full party (from the order players joined; No full party there switch, on)
+- Cheat checks: no flags while the server lags (Pause in server lag, on)
+- Blacklist Tags: Antisniper's blacklist as a list (Hacker or Sniper), with an Antisniper key
+- Party chat: new Game stats switch says your party's kills, finals, beds and deaths when a Bed Wars game ends
 - Pregame: whoever talks is looked up on your blacklists too; their tags go at the end of their stats line (also with Stats when players talk off, for Auto Dodge), and they aren't looked up again when the game starts
 - Auto Dodge: new Tagged players switch dodges when someone who talks is tagged as a sniper, cheater, booster or botting (not Replays Needed, Caution and the like)
 - /player: shows the player's blacklist tags

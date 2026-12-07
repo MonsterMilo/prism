@@ -93,7 +93,7 @@ public final class LobbyPlugin implements Plugin {
     private PluginContext ctx;
     private Setting<Boolean> joins, leaves, nickAlerts, dodgeOn, partyOn, nickOn, openOn, split, pcDodges, pcCount;
     private Setting<String> window, partyDodge, nickDodge, openDodge, command;
-    private Setting<Boolean> tagOn;
+    private Setting<Boolean> tagOn, fullHere;
 
     // your party (lower-case names, without you), from the Mod API and party messages
     private final Set<String> party = new HashSet<>();
@@ -154,6 +154,7 @@ public final class LobbyPlugin implements Plugin {
         joins = p.toggle("joins", "Party joins", true).describe("Says when a party joins, and how big it is");
         leaves = p.toggle("leaves", "Party leaves", false).describe("Says when a party leaves");
         nickAlerts = p.toggle("nicks", "Nick joins", true).describe("Says when a nick joins");
+        fullHere = p.toggle("full", "No full party there", true).describe("Says when nobody already in the lobby is likely a full party");
         window = p.choice("window", "Party window", "100 ms", WINDOWS).describe("Join lines this close together count as one party");
 
         Section d = ctx.settings().section("dodge", "Auto dodge").describe("Leaves the lobby for you when one of these joins. Never in the last 2 seconds");
@@ -174,6 +175,7 @@ public final class LobbyPlugin implements Plugin {
         Section pc = ctx.settings().section("partychat", "Party chat").describe("Only while you're in a party");
         pcDodges = pc.toggle("dodges", "Dodge notices", false).describe("Says why you dodged in party chat").needs(dodgeOn);
         pcCount = pc.toggle("count", "Dodge count", false).describe("Says how many dodges it took once a game starts").needs(dodgeOn);
+        new GameStats(ctx, pc.toggle("gamestats", "Game stats", false).describe("Says your party's kills, finals, beds and deaths when a game ends"));
 
         ctx.events().on(ChatReceiveEvent.class, this::onChat);
         ctx.events().on(prism.api.tags.PlayerTaggedEvent.class, this::onTagged);
@@ -489,6 +491,38 @@ public final class LobbyPlugin implements Plugin {
         poll[0].run();
     }
 
+    /** The players already in the lobby have all spawned this long after your join line. */
+    private static final long FULL_WAIT = 1500;
+
+    /**
+     * Whoever enters the lobby's server gets the next entity id, and a party enters together, so its
+     * members' ids follow each other (97% of parties in 123 recorded lobbies). If no run of ids in a
+     * row among the players already there is as long as a team, none of them is likely a full party.
+     * Solo players who join one after another get ids in a row too, so a long run proves nothing.
+     */
+    private void fullPartyCheck(int lobby) {
+        if (lobby != lobbyId || !fullHere.get() || !pregame || started || leaving) return;
+        int team = teamSize();
+        prism.api.game.LocalPlayer me = ctx.game().player();
+        prism.api.game.World world = ctx.game().world();
+        if (team < 2 || team > 4 || me == null || world == null) return;
+        int mine = me.entityId();
+        List<Integer> ids = new ArrayList<>();
+        for (Player pl : world.players()) {
+            UUID u = pl.uuid();
+            if (pl.entityId() >= mine || (u != null && u.version() == 4)) continue;   // came after you, or your party (real accounts)
+            ids.add(pl.entityId());
+        }
+        if (ids.size() < team) return;
+        java.util.Collections.sort(ids);
+        int run = 1, longest = 1;
+        for (int i = 1; i < ids.size(); i++) {
+            run = ids.get(i) - ids.get(i - 1) == 1 ? run + 1 : 1;
+            longest = Math.max(longest, run);
+        }
+        if (longest < team) say("Likely no party of §e" + team + " §7already here");
+    }
+
     /** Your own join burst: your party is whoever's named, then the rest of its size in order. */
     private void splitMine(List<String> names, String me) {
         if (started) return;
@@ -512,6 +546,8 @@ public final class LobbyPlugin implements Plugin {
         mine.addAll(named);
         mine.addAll(rest.subList(0, Math.min(more, rest.size())));
         openQueueCheck(Math.max(0, before - Math.max(here, partySize() - 1 - (mine.size() - 1))), false);
+        int lobby = lobbyId;
+        ctx.scheduler().later(FULL_WAIT, () -> fullPartyCheck(lobby));
         if (!leaving && pregame) ctx.events().post(new PregameEvent(PregameEvent.Kind.READY, null));
         spotNicks(mine, me, true);
         Group g = addGroup(mine, true, null);
