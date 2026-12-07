@@ -1249,6 +1249,7 @@ say "/prism set lobby dodge.tagged false" "/prism set lobby dodge.nicks true"
 # /player shows their tags too
 say "/player TagGuy"
 screen_is prism.core.menu.PrismScreen
+for _ in $(seq 1 120); do grep -q "panel/text .*Tags §cSniper §8(Urchin)" "$L" && break; sleep 0.1; done   # the answer waits up to 5 s for every list
 panel_has "panel/text .*Tags §cSniper §8(Urchin)"
 flag key 1
 screen_is null
