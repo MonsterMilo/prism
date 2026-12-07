@@ -4,6 +4,9 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- /player: also shows the other Bed Wars tab columns you picked, like a Monthly row under the modes and the player's guild
+
 ## 0.52.0
 - Stats: when Hypixel refuses your key (expired), tab stats come from Aurora instead of going blank
 - Shop Helper: tints follow your resources while the shop is open (a teammate's drop, a kill's loot), not what Hypixel wrote when it opened
