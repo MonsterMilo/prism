@@ -54,6 +54,8 @@ public final class AnticheatPlugin implements Plugin {
     private Packets packets;
     private AlertKind alert;
     private Reporter reporter;
+    private final ServerLag lag = new ServerLag();
+    private Setting<Boolean> pauseLag;
     private final Map<String, Setting<Boolean>> on = new LinkedHashMap<>();
 
     // guarded by lock
@@ -89,6 +91,8 @@ public final class AnticheatPlugin implements Plugin {
         this.ctx = ctx;
         Section checks = ctx.settings().section("checks", "Checks").describe("What it flags").layout(Section.Layout.TILES);
         for (Checks.Check c : Checks.ALL.values()) on.put(c.id, checks.toggle(c.key, c.label, true).describe(c.menu));
+        pauseLag = ctx.settings().section("general", "General").toggle("lag", "Pause in server lag", true)
+                .describe("No flags while the server lags");
         alert = ctx.alerts().kind("cheat", "Cheat", 0xFFAA00AA, Route.CARD, Route.CHAT, Route.SOUND).priority(1);
 
         packets = new Packets(ctx.game());
@@ -151,6 +155,7 @@ public final class AnticheatPlugin implements Plugin {
 
     private void onLocation(Location loc) {
         where = loc;
+        lag.reset();
         party = Collections.emptySet();
         Reporter r = reporter;
         if (r != null) ctx.scheduler().runOnClientThread(r::newGame);
@@ -214,6 +219,7 @@ public final class AnticheatPlugin implements Plugin {
     // ------------------------------------------------------------------ packets (handed over on the network thread)
 
     private void onPacket(PacketReceiveEvent e) {
+        if (e.name().equals("S03PacketTimeUpdate")) serverTime(e.packet());
         Integer id = Packets.SERVER.get(e.name());
         if (id == null) return;
         boolean checking = anyOn() && feeding;
@@ -221,6 +227,20 @@ public final class AnticheatPlugin implements Plugin {
         Object packet = e.packet();
         double real = System.currentTimeMillis();
         queue(() -> received(packet, id, checking, real));
+    }
+
+    /** The world time the server sends every second: its first long is the world's age in ticks. Network thread. */
+    private void serverTime(Object packet) {
+        try {
+            for (java.lang.reflect.Field f : packet.getClass().getDeclaredFields()) {
+                if (f.getType() != long.class || java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                f.setAccessible(true);
+                lag.time(System.currentTimeMillis(), f.getLong(packet));
+                return;
+            }
+        } catch (Exception ex) {
+            failed("S03PacketTimeUpdate", ex);
+        }
     }
 
     /** The checks' thread. */
@@ -347,6 +367,7 @@ public final class AnticheatPlugin implements Plugin {
         if (!replay && p.uuid != null && party.contains(p.uuid)) return;
         if (p.gamemode == 3 || ac.engine.hidden(p)) return;   // spectating (dead or out): never flagged
         if (replay && clock != null && !clock.normal()) return;   // paused, or not at 1.0x
+        if (!replay && pauseLag.get() && lag.lagging(System.currentTimeMillis())) return;   // everyone looks odd while the server lags
         if (!repeatOk((p.uuid != null ? p.uuid : name) + "|" + check, t)) return;
 
         Adapter.Team team = ac.teamOf(name);

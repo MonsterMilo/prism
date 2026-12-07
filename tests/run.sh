@@ -117,7 +117,9 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == "000000000000400080000000000000fd":   # k3j9x0q2m1
             code, body = 200, '{"success":true,"player":{"displayname":"k3j9x0q2m1","stats":{"Bedwars":{"Experience":500000,' \
                 '"final_kills_bedwars":300,"final_deaths_bedwars":100,"wins_bedwars":50,"losses_bedwars":25,"winstreak":4},' \
-                '"Duels":{"wins":130,"losses":50,"classic_duel_wins":120,"classic_duel_losses":40,"current_winstreak_mode_classic_duel":3}}}}'
+                '"Duels":{"wins":130,"losses":50,"classic_duel_wins":120,"classic_duel_losses":40,"current_winstreak_mode_classic_duel":3},' \
+                '"Walls3":{"final_kills":300,"final_deaths":150,"wins":40,"losses":20},' \
+                '"Pit":{"profile":{"prestiges":[{"index":1},{"index":2},{"index":3}],"xp":1},"pit_stats_ptl":{"kills":900,"deaths":300}}}}}'
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b2":   # new, status hidden, low level
             code, body = 200, '{"success":true,"player":{"displayname":"RiskGuy","firstLogin":%d,"achievements":{"bedwars_level":20}}}' % (int(__import__("time").time() * 1000) - 86400000)
         elif u.path == "/v2/player" and q.get("uuid", [""])[0] == T + "0b5":   # 30 of 100 final deaths were disconnects (15 over the free 15%)
@@ -874,10 +876,24 @@ for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §7KDR at" && bre
 F=$(tabframe)
 echo "$F" | grep -q "GAME TEXT §7KDR at" || fail "no SkyWars columns: $F"
 echo "$F" | grep -q "GAME TEXT §7\[1⋆\] at" || fail "no SkyWars level cell: $F"
+# other games: a few fixed columns each, nested stats too (Pit)
+flag location "mini5F WALLS3 - standard Dragonkeep"
+wait_for "$L" "location .*mini5F"
+for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §.2.00 at" && break; sleep 0.2; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §7FKDR at" || fail "no Mega Walls columns: $F"
+echo "$F" | grep -q "GAME TEXT §.2.00 at" || fail "no Mega Walls FKDR cell: $F"
+flag location "pit2 PIT - PIT The_Pit"
+wait_for "$L" "location .*pit2"
+for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §.III at" && break; sleep 0.2; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §7Prestige at" || fail "no Pit columns: $F"
+echo "$F" | grep -q "GAME TEXT §.III at" || fail "no Pit prestige from the nested stats: $F"
+echo "$F" | grep -q "GAME TEXT §.3.00 at" || fail "no Pit KDR from the nested stats: $F"
 flag location "lobby6 SKYWARS lobby6 LOBBY -"
 wait_for "$L" "location .*lobby6"
 grep -q "menu drawing failed" "$L" && fail "menu errors in the log"
-echo "ok  tab editor: drag, take out, add (Guild asks first), folded Duels/SkyWars; guild and level cells; SkyWars columns"
+echo "ok  tab editor: drag, take out, add (Guild asks first), folded Duels/SkyWars; guild and level cells; SkyWars columns; Mega Walls and Pit columns"
 
 # monthly columns: the last 30 days from Aurora (10 players per request), else Urchin (one per player); a hint with no key
 grep -q '"Monthly FKDR"' "$C/stats.schema.json" || fail "no monthly columns offered"

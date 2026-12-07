@@ -39,6 +39,7 @@ final class Tag {
 
     static {
         kind("sniper", "Sniper", "S", "§c", 150);
+        kind("hacker_or_sniper", "Hacker or Sniper", "HS", "§6", 150);
         kind("possible_sniper", "Possible Sniper", "PS", "§e", 100);
         kind("legit_sniper", "Legit Sniper", "LS", "§e", 100);
         kind("confirmed_cheater", "Confirmed Cheater", "CCC", "§5", 150);
@@ -191,6 +192,13 @@ final class Tag {
             if (kind != null) out.get(id).add(of("Aubrey", kind, Json.str(e.getValue(), "comment"), true));
         }
         return out;
+    }
+
+    /** Antisniper, GET /v2/blacklist?player=: {success, blacklisted}. Their own algorithm calls them a hacker or a sniper (unchecked). */
+    static List<Tag> antisniper(Object body) {
+        List<Tag> tags = new ArrayList<>();
+        if (Boolean.TRUE.equals(Json.at(body, "blacklisted"))) tags.add(of("Antisniper", "hacker_or_sniper", "Flagged by Antisniper's algorithm", false));
+        return tags;
     }
 
     /** Winstreak, GET /v1/player/blacklist/tags: {tags: [{tag: "sniper", type: "legit", reason}]}. */

@@ -121,6 +121,7 @@ final class SourceService {
         KNOWN.put("aubrey", java.util.Arrays.asList("crash.rip"));
         KNOWN.put("winstreak", java.util.Arrays.asList("api.winstreak.ws"));
         KNOWN.put("caramel", java.util.Arrays.asList("foo.aurevelle.men"));
+        KNOWN.put("antisniper", java.util.Arrays.asList("api.antisniper.net"));
         KNOWN.put("denicker", java.util.Arrays.asList("http://denicker.ignorelist.com:5025"));
     }
 

@@ -38,7 +38,10 @@ public final class StatsPlugin implements Plugin {
 
     private PluginContext ctx;
     private Source hypixel, aurora;
-    private Setting<Boolean> show, colours, tags, talk, replays;
+    private Setting<Boolean> show, colours, tags, talk, replays, others;
+    /** Other games' columns, made once per game. */
+    private final Map<String, List<Columns.Col>> otherCols = new ConcurrentHashMap<>();
+    static final String OTHER = "other_";
     private Setting<String> mode, sort;
     private Setting<List<String>> picks, tagPicks, duelPicks, duelTagPicks, skyPicks, skyTagPicks;
     private static final List<Columns.Col> BEDWARS = Columns.bedwars(), DUELS = Columns.duels(), SKYWARS = Columns.skywars();
@@ -113,6 +116,9 @@ public final class StatsPlugin implements Plugin {
         skyPicks = sw.columns("tab", "Tab columns", COLUMNS, list("Level", "KDR", "WLR", "Wins"), Columns.options(SKYWARS))
                 .describe("Drag to reorder");
         skyTagPicks = sw.picks("nametags", "Stats above names", TAG_STATS, list("Level", "KDR"), SkyStat.labels());
+        Section og = ctx.settings().section("others", "Other games").fold()
+                .describe("Murder Mystery, Mega Walls, UHC, Blitz, Pit, Wool Games and other PvP games");
+        others = og.toggle("on", "Stats in other games", true).describe("A few columns for each game, and the first two above names");
         Section month = ctx.settings().section("monthly", "Monthly stats").fold()
                 .describe("For the Monthly columns. Aurora is used first");
         period = month.choice("period", "Period", "Last 30 days", "Last 30 days", "This month")
@@ -132,6 +138,7 @@ public final class StatsPlugin implements Plugin {
         mode.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         show.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         replays.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
+        others.onChange(v -> ctx.scheduler().runOnClientThread(this::rebuild));
         tags.onChange(v -> tagLine.clear());
         sort.onChange(v -> applySort());
         ctx.events().on(NickNamedEvent.class, e -> named.put(e.nick(), e.account()));
@@ -165,7 +172,8 @@ public final class StatsPlugin implements Plugin {
         game = game();
         if (!show.get() || game == null) return;
         List<Columns.Col> all = cols(game);
-        for (String label : layout(game).get()) {
+        List<String> order = game.startsWith(OTHER) ? java.util.Arrays.asList(Columns.labels(all)) : layout(game).get();
+        for (String label : order) {
             Columns.Col c = Columns.find(all, label);
             if (c == null || shown.contains(c)) continue;
             shown.add(c);
@@ -225,6 +233,9 @@ public final class StatsPlugin implements Plugin {
             wantMonth |= c.monthly;
         }
         if (wantMonth && tab && !monthly.hasKey()) noMonthKey();
+        Games.Game other = now.startsWith(OTHER) ? Games.byType(now.substring(OTHER.length())) : null;
+        Location here = ctx.hypixel().location();
+        String otherMode = here == null ? null : here.mode();
         Map<UUID, Bedwars> next = new ConcurrentHashMap<>();
         for (TabEntry e : ctx.game().tabList()) {
             UUID id = e.uuid();
@@ -243,7 +254,11 @@ public final class StatsPlugin implements Plugin {
                 v.player = l.player;
                 if (now.equals("bedwars")) v.bedwars = Bedwars.from(l.player, prefix);
                 else if (now.equals("duels")) v.duels = Duels.from(l.player, prefix);
-                else v.sky = Sky.from(l.player, prefix);
+                else if (now.equals("skywars")) v.sky = Sky.from(l.player, prefix);
+                else if (other != null) {
+                    v.other = other.stats(l.player);
+                    v.otherMode = otherMode;
+                }
             }
             if (wantGuild && tab) {
                 v.guild = guilds.of(account);
@@ -263,7 +278,8 @@ public final class StatsPlugin implements Plugin {
                 }
             }
             String line = !above || !known ? null : v.bedwars != null ? line(v.bedwars, tagPicks.get(), colour)
-                    : v.duels != null ? duelLine(v.duels, colour) : skyLine(v.sky, colour);
+                    : v.duels != null ? duelLine(v.duels, colour) : v.sky != null ? skyLine(v.sky, colour)
+                    : other != null && v.other != null ? otherLine(other, v.other, otherMode, colour) : null;
             tagLine.set(id, line);
         }
         current = next;
@@ -283,7 +299,23 @@ public final class StatsPlugin implements Plugin {
         return out.toString();
     }
 
-    private static List<Columns.Col> cols(String game) {
+    /** Another game's stats for a name tag: its first two columns, each with its heading except a level. */
+    private static String otherLine(Games.Game g, Map<String, Object> s, String mode, boolean colour) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < Math.min(2, g.defs.size()); i++) {
+            Games.Def d = g.defs.get(i);
+            if (out.length() > 0) out.append(' ');
+            if (d.level == null || d.label.endsWith("%")) out.append("§7").append(d.heading).append(' ');
+            out.append(d.cell(s, mode, colour));
+        }
+        return out.toString();
+    }
+
+    private List<Columns.Col> cols(String game) {
+        if (game.startsWith(OTHER)) {
+            Games.Game g = Games.byType(game.substring(OTHER.length()));
+            return g == null ? java.util.Collections.<Columns.Col>emptyList() : otherCols.computeIfAbsent(g.type, k -> Columns.other(g));
+        }
         return game.equals("duels") ? DUELS : game.equals("skywars") ? SKYWARS : BEDWARS;
     }
 
@@ -468,8 +500,14 @@ public final class StatsPlugin implements Plugin {
     String game() {
         if (replay()) return replays.get() ? replayGame() : null;
         Location loc = ctx.hypixel().location();
-        if (loc != null) return !loc.inGame() ? null : loc.is("BEDWARS") ? "bedwars" : loc.is("DUELS") ? "duels"
-                : loc.is("SKYWARS") ? "skywars" : null;
+        if (loc != null) {
+            if (!loc.inGame()) return null;
+            if (loc.is("BEDWARS")) return "bedwars";
+            if (loc.is("DUELS")) return "duels";
+            if (loc.is("SKYWARS")) return "skywars";
+            Games.Game g = others.get() ? Games.byType(loc.type()) : null;
+            return g == null ? null : OTHER + g.type;
+        }
         Sidebar side = ctx.game().sidebar();
         if (side != null && side.lobby()) return null;
         String title = side == null ? "" : side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT);

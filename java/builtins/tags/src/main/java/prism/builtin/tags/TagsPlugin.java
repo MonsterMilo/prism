@@ -40,7 +40,7 @@ import prism.api.source.Reply;
 import prism.api.source.Source;
 
 /**
- * Blacklist Tags: who in your game is on a blacklist (Urchin, Aurora, Tricklist, Xadia, each with
+ * Blacklist Tags: who in your game is on a blacklist (Urchin, Aurora, Tricklist, Xadia, Antisniper..., each with
  * the player's own key). Icons after their name in tab and above it, an alert per tagged player,
  * a sniper score that shades rows red, and /tag to report a sniper to Urchin. Only real accounts
  * are looked up (not nicks or NPCs), each once per session, and only in games.
@@ -60,7 +60,7 @@ public final class TagsPlugin implements Plugin {
 
     private PluginContext ctx;
     private Setting<Boolean> icons, above, score, verified, dcStart;
-    private Source urchin, aurora, tricklist, xadia, zumo, aubrey, winstreak, caramel, hypixel;
+    private Source urchin, aurora, tricklist, xadia, zumo, aubrey, winstreak, caramel, antisniper, hypixel;
     private Setting<List<String>> mine;
 
     private volatile Map<String, Object[]> customCache = java.util.Collections.emptyMap();
@@ -96,7 +96,7 @@ public final class TagsPlugin implements Plugin {
                 .replace("{uuid}", dashed).replace("{id}", dashed).replace("{name}", n);
     }
     /** The blacklists, in the order their tags show. */
-    private static final String[] LISTS = {"urchin", "aurora", "tricklist", "xadia", "zumo", "aubrey", "winstreak", "caramel"};
+    private static final String[] LISTS = {"urchin", "aurora", "tricklist", "xadia", "zumo", "aubrey", "winstreak", "caramel", "antisniper"};
     private static final String NOTCH = "069a79f444e94726a5befca90e38aaf5";
     private AlertKind tagged;
     private NametagLine tagLine;
@@ -159,6 +159,8 @@ public final class TagsPlugin implements Plugin {
                 .test("/v1/player/blacklist/tags?player=" + NOTCH);
         caramel = ctx.sources().source("caramel", "Caramel", "Blacklist tags", "foo.aurevelle.men").key("{key}")
                 .test("/api/v1/{key}/cubelify?id=" + dashed(NOTCH));
+        antisniper = ctx.sources().source("antisniper", "Antisniper", "Blacklist tags", "api.antisniper.net").key("Apikey")
+                .test("/v2/blacklist?player=" + NOTCH);
         hypixel = ctx.sources().hypixel();
         cacheFile = ctx.dataFolder().resolve("tags-cache.json");
         loadCache();
@@ -178,6 +180,7 @@ public final class TagsPlugin implements Plugin {
         src.source(aubrey);
         src.source(winstreak);
         src.source(caramel);
+        src.source(antisniper);
         mine = src.customSources("custom", "Your sources", "Blacklist tags", "{uuid}", "{name}")
                 .describe("Paste a Cubelify-style URL with {uuid} or {name}, and {key} where your key goes");
         src.fold();
@@ -284,6 +287,7 @@ public final class TagsPlugin implements Plugin {
         if (usable(aubrey)) batch("aubrey", players, now, BATCH, part -> aubrey.post("/api/blacklist/batch", body("uuids", part)), Tag::aubrey);
         each(zumo, "Zumo", players, now, id -> "/blacklist/tags/" + Tag.plain(id), Tag::zumo);
         each(winstreak, "Winstreak", players, now, id -> "/v1/player/blacklist/tags?player=" + Tag.plain(id), Tag::winstreak);
+        each(antisniper, "Antisniper", players, now, id -> "/v2/blacklist?player=" + Tag.plain(id), Tag::antisniper);
         each(caramel, "Caramel", players, now, id -> "/api/v1/{key}/cubelify?id=" + id, b -> Tag.cubelify("Caramel", b));
         for (Object[] c : customs().values()) {
             Source cs = (Source) c[0];
@@ -397,6 +401,7 @@ public final class TagsPlugin implements Plugin {
             case "aubrey": return aubrey;
             case "winstreak": return winstreak;
             case "caramel": return caramel;
+            case "antisniper": return antisniper;
             default: {
                 Object[] c = customs().get(id);
                 return c == null ? caramel : (Source) c[0];
