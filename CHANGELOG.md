@@ -14,6 +14,10 @@ next release go under "Unreleased" (main only releases when the version changes)
 - /player: also shows the other Bed Wars tab columns you picked, like a Monthly row under the modes and the player's guild
 - Cheat checks: Kill Aura and KB Displace no longer both flag the same hits (after one flags, the other waits 3 seconds)
 - Cheat checks: AutoClutch no longer flags a fast look down after a knock, or climbing a wall with blocks while hit
+- TrickAPI: Nicks and Blacklist Tags now take turns on your key (one request every 10 s), so they no longer get "rate limited" at game start
+- TrickAPI: a key without nick lookup access is no longer asked for nick lookups again and again
+- Sources: "rate limited" clears by itself once the source answers again, and Prism waits as long as the source says before asking again
+- Plugin API: `Source.spacing(ms)` and `Source.turnIn()` for keys that allow one request every few seconds
 
 ## 0.52.0
 - Stats: when Hypixel refuses your key (expired), tab stats come from Aurora instead of going blank

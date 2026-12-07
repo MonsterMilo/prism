@@ -124,7 +124,7 @@ public final class NicksPlugin implements Plugin {
         bedlify = ext.toggle("bedlify", "Bedlify", true).describe("Looks nicks up in Bedlify's game tracker").needs(bedlifyApi);
         // the same key as Blacklist Tags' Tricklist
         trickApi = ctx.sources().source("tricklist", "TrickAPI", "Nick lookups", "trickapi.duckdns.org")
-                .key("API-Key").test("/api/tricklist/view-tags?search=Notch");
+                .key("API-Key").test("/api/tricklist/view-tags?search=Notch").spacing(NickLists.TRICK_GAP);
         ext.source(trickApi);
         trick = ext.toggle("trick", "TrickAPI", true).describe("Looks nicks up in TrickAPI's queue records").needs(trickApi);
         mine = ext.customSources("custom", "Your sources", "Nick lookups", "{nick}")

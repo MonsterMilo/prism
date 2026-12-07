@@ -52,8 +52,10 @@ final class NickLists {
 
     /** A list gets this long to answer. */
     private static final long WAIT = 6000;
-    /** TrickAPI's own keys allow one request per 10 seconds. */
-    private static final long TRICK_GAP = 10_500;
+    /** TrickAPI's level 1 keys allow one request per 10 seconds (and 30 per 5 minutes). */
+    static final long TRICK_GAP = 10_500;
+    /** A key without access to nick lookups (403) isn't asked again for this long. */
+    private static final long NO_ACCESS = 6 * 60 * 60_000L;
     /** A nick a list couldn't say about is asked again after this long. */
     static final long AGAIN = 11_000;
     /** After a "too many requests", a list rests this long (or as long as it says). */
@@ -63,7 +65,8 @@ final class NickLists {
     private final BooleanSupplier denickerOn, bedlifyOn, trickOn;
     private final Supplier<List<Custom>> customs;
     private final Logger log;
-    private long trickNext, bedlifyRest, trickRest;
+    private long bedlifyRest, trickRest;
+    private boolean toldNoAccess;
 
     /** A source the player added: asked at its URL's path with {nick} filled in. */
     static final class Custom {
@@ -100,10 +103,10 @@ final class NickLists {
             else asks.add(notNow("Bedlify", false));
         }
         if (trickOn.getAsBoolean() && trick.usable()) {
-            long wait = Math.max(0, trickNext - now);
+            long wait = trick.turnIn();   // the key's turns are shared with Blacklist Tags' Tricklist
             if (now >= trickRest && wait <= TRICK_GAP) {   // one nick may wait for the next turn; more are asked again later
-                trickNext = Math.max(now, trickNext) + TRICK_GAP;
-                asks.add(new Ask(() -> later(wait, () -> trick.get("/api/findnick?search=" + n)).thenApply(r -> trick(r, nick)), wait + WAIT));
+                CompletableFuture<Reply> asked = trick.get("/api/findnick?search=" + n);   // takes the turn now
+                asks.add(new Ask(() -> asked.thenApply(r -> trick(r, nick)), wait + WAIT));
             } else {
                 asks.add(notNow("TrickAPI", now >= trickRest));
             }
@@ -121,16 +124,6 @@ final class NickLists {
         Found f = Found.none(source, false);
         f.soon = soon;
         return new Ask(() -> CompletableFuture.completedFuture(f), WAIT);
-    }
-
-    private CompletableFuture<Reply> later(long ms, Supplier<CompletableFuture<Reply>> ask) {
-        if (ms <= 0) return ask.get();
-        CompletableFuture<Reply> f = new CompletableFuture<>();
-        scheduler.later(ms, () -> ask.get().whenComplete((r, e) -> {
-            if (e != null) f.completeExceptionally(e);
-            else f.complete(r);
-        }));
-        return f;
     }
 
     private Scheduler scheduler;
@@ -195,6 +188,14 @@ final class NickLists {
 
     private Found trick(Reply r, String nick) {
         if (r.status() == 429) trickRest = System.currentTimeMillis() + rest(r);
+        if (r.status() == 403) {   // the key works, but not for nick lookups (findnick needs its own access)
+            synchronized (this) {
+                trickRest = System.currentTimeMillis() + NO_ACCESS;
+                if (!toldNoAccess) log.info("TrickAPI: this key has no access to nick lookups");
+                toldNoAccess = true;
+            }
+            return Found.none("TrickAPI", false);
+        }
         if (r.status() == 404) return Found.none("TrickAPI", true);   // "no denick records found"
         if (!r.ok()) return failed("TrickAPI", r);
         try {
