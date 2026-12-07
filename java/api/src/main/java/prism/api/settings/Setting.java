@@ -55,7 +55,13 @@ public interface Setting<T> {
     /** False while a toggle or source it {@link #needs} (or one of theirs) is off. */
     default boolean active() { return true; }
 
-    /** Sliders: smallest value. */
+    /**
+     * {@link Section#livePicks}: the options shown now (plus whatever is picked). Safe from any thread.
+     * Returns this.
+     */
+    default Setting<T> options(java.util.List<String> options) { throw new UnsupportedOperationException("only live picks have options to change"); }
+
+        /** Sliders: smallest value. */
     default double min() { return 0; }
 
     /** Sliders: largest value. Picks: the most that can be picked. */

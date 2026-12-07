@@ -186,8 +186,9 @@ final class PluginManager {
             }
             publish();
         }
-        if (!first.isEmpty()) message("Loaded §f" + String.join("§7, §f", first));
-        else message("Loaded");
+        // Prism itself first, so the line says everything is ready, not just the plugins
+        String prism = "Loaded §fPrism " + Prism.VERSION;
+        message(first.isEmpty() ? prism : prism + "§7 with §f" + String.join("§7, §f", first));
         thread = new Thread(this::loop, "Prism Plugins");
         thread.setDaemon(true);
         thread.start();

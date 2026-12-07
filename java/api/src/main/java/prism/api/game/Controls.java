@@ -37,7 +37,7 @@ public interface Controls {
     /** Holds hotbar slot {@code slot} (0 to 8), as the number keys do. */
     boolean selectSlot(int slot);
 
-    /** Uses the held item, as a right-click at the air does. False when there's no world. */
+    /** Uses the held item, as a right-click at the air does. False when there's no world or nothing is held. */
     boolean useItem();
 
     /** Right-clicks an entity (from {@link World#entities()}). False when it's gone or out of this world. */

@@ -214,6 +214,9 @@ public class Minecraft {
 
     public net.minecraft.client.network.NetHandlerPlayClient getNetHandler() { return netHandler; }
 
+    /** Ticks until the shop opens (flag shop). */
+    private static int shopIn;
+
     private static boolean flag(String name) {
         java.io.File f = new java.io.File(System.getProperty("fake.net", "/nonexistent"), name);
         return f.exists() && f.delete();
@@ -576,7 +579,13 @@ public class Minecraft {
                     theMinecraft.theWorld.loadedEntityList.add(h);
                 }
             }
-            if (flag("shop") && theMinecraft.thePlayer != null) {   // Bed Wars' Item Shop: a chest menu with priced items
+            if (flag("shop") && theMinecraft.thePlayer != null) {
+                // 4 iron and 6 emeralds, a tick before the shop opens: its sword's "don't have enough" is out of date
+                theMinecraft.thePlayer.inventory.mainInventory[20] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item("iron_ingot"), 4, 0);
+                theMinecraft.thePlayer.inventory.mainInventory[21] = new net.minecraft.item.ItemStack(new net.minecraft.item.Item("emerald"), 6, 0);
+                shopIn = 3;
+            }
+            if (shopIn > 0 && --shopIn == 0 && theMinecraft.thePlayer != null) {   // Bed Wars' Item Shop: a chest menu with priced items
                 final net.minecraft.entity.player.InventoryPlayer pi = theMinecraft.thePlayer.inventory;
                 net.minecraft.inventory.IInventory mine = new net.minecraft.inventory.IInventory() {
                     public net.minecraft.item.ItemStack getStackInSlot(int i) { return pi.mainInventory[i]; }

@@ -504,7 +504,12 @@ final class PluginSettings implements Settings {
 
         @Override
         public Setting<List<String>> picks(String key, String label, int max, List<String> defaults, String... options) {
-            return list(key, label, SettingType.PICKS, max, defaults, Arrays.asList(options), Collections.emptyList());
+            return list(key, label, SettingType.PICKS, max, defaults, Arrays.asList(options), Collections.emptyList(), false);
+        }
+
+        @Override
+        public Setting<List<String>> livePicks(String key, String label, int max) {
+            return list(key, label, SettingType.PICKS, max, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), true);
         }
 
         @Override
@@ -512,14 +517,14 @@ final class PluginSettings implements Settings {
             if (options == null) throw new IllegalArgumentException("options is null");
             List<String> names = new ArrayList<>();
             for (ColumnOption o : options) names.add(o.label());
-            return list(key, label, SettingType.COLUMNS, max, defaults, names, new ArrayList<>(options));
+            return list(key, label, SettingType.COLUMNS, max, defaults, names, new ArrayList<>(options), false);
         }
 
         /** Picks and columns: up to {@code max} of the options, in order. */
         private Setting<List<String>> list(String key, String label, SettingType type, int max, List<String> defaults,
-                                           List<String> options, List<ColumnOption> cols) {
+                                           List<String> options, List<ColumnOption> cols, boolean open) {
             List<String> opts = Collections.unmodifiableList(new ArrayList<>(options));
-            if (opts.isEmpty() || max < 1) throw new IllegalArgumentException("need options and max >= 1");
+            if ((opts.isEmpty() && !open) || max < 1) throw new IllegalArgumentException("need options and max >= 1");
             if (new java.util.HashSet<>(opts).size() != opts.size()) throw new IllegalArgumentException("options repeat");
             if (defaults == null) throw new IllegalArgumentException("defaults is null");
             List<ColumnOption> colList = Collections.unmodifiableList(cols);
@@ -533,6 +538,14 @@ final class PluginSettings implements Settings {
                     if (v == null) throw new IllegalArgumentException("value is null");
                     List<String> out = new ArrayList<>();
                     for (String x : v) {
+                        if (open) {   // live picks: any short name, once (whatever its case)
+                            String t = x == null ? "" : x.trim();
+                            if (t.isEmpty() || t.length() > MAX_LIVE_PICK) throw new IllegalArgumentException("a pick is 1 to " + MAX_LIVE_PICK + " characters");
+                            boolean seen = false;
+                            for (String o : out) seen |= o.equalsIgnoreCase(t);
+                            if (!seen && out.size() < max) out.add(t);
+                            continue;
+                        }
                         if (!opts.contains(x)) throw new IllegalArgumentException("'" + x + "' isn't one of " + opts);
                         if (!out.contains(x) && out.size() < max) out.add(x);
                     }
@@ -544,11 +557,13 @@ final class PluginSettings implements Settings {
                 s.labels = opts;
                 s.max = max;
                 s.columns = colList;
+                s.open = open;
             });
         }
     }
 
     private static final int MAX_CUSTOM = 10;
+    private static final int MAX_LIVE_PICK = 40;
 
     /**
      * The source rows under a list of the player's own sources: one per URL, right after the list,
@@ -636,6 +651,9 @@ final class PluginSettings implements Settings {
         /** A source row the player added: its URL, and the key of the list it's in (its Remove button takes it out). */
         volatile String url, removes;
         volatile List<ColumnOption> columns = Collections.emptyList();
+        /** Live picks: options the plugin changes ({@link #live}), shown with whatever is picked. */
+        volatile boolean open;
+        volatile List<String> live = Collections.emptyList();
         volatile Runnable action;
         /** What it {@link #needs}: a toggle of this plugin, or a source (null if nothing). */
         private volatile SettingImpl<?> parent;
@@ -712,7 +730,38 @@ final class PluginSettings implements Settings {
                 dirty = true;
             }
             if (type == SettingType.SOURCES) syncCustom(this);
+            if (open) syncOptions();
             fire(v);
+        }
+
+        @Override
+        public Setting<T> options(List<String> options) {
+            if (!open) throw new UnsupportedOperationException("only live picks have options to change");
+            List<String> l = new ArrayList<>();
+            if (options != null) for (String o : options) if (o != null && !o.trim().isEmpty() && o.trim().length() <= MAX_LIVE_PICK) l.add(o.trim());
+            live = Collections.unmodifiableList(l);
+            syncOptions();
+            return this;
+        }
+
+        /** Live picks: the options shown are the plugin's, then whatever is picked that isn't one of them. */
+        @SuppressWarnings("unchecked")
+        private void syncOptions() {
+            List<String> out = new ArrayList<>();
+            List<String> both = new ArrayList<>(live);
+            if (value instanceof List) both.addAll((List<String>) value);
+            for (String o : both) {
+                boolean seen = false;
+                for (String x : out) seen |= x.equalsIgnoreCase(o);
+                if (!seen) out.add(o);
+            }
+            List<String> now = Collections.unmodifiableList(out);
+            synchronized (PluginSettings.this) {
+                if (now.equals(options)) return;
+                options = now;
+                labels = now;
+                schemaDirty = true;
+            }
         }
 
         @Override
@@ -750,6 +799,7 @@ final class PluginSettings implements Settings {
                         String t = part.trim(), match = null;
                         if (t.isEmpty()) continue;
                         for (String o : options) if (o.equalsIgnoreCase(t)) match = o;
+                        if (match == null && open) match = t;
                         if (match == null) throw new IllegalArgumentException("pick from " + options);
                         picked.add(match);
                     }
@@ -787,6 +837,7 @@ final class PluginSettings implements Settings {
                 value = v;
             }
             if (type == SettingType.SOURCES && section != null) syncCustom(this);
+            if (open) syncOptions();
             if (notify && !v.equals(old)) fire(v);
         }
 

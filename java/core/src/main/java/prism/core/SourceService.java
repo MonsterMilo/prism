@@ -332,6 +332,7 @@ final class SourceService {
         @Override public boolean enabled() { return isEnabled(d.id); }
         @Override public boolean hasKey() { return d.where == null || storedKey(d.id) != null; }
         @Override public boolean usable() { return enabled() && (optional || hasKey()); }
+        @Override public boolean keyRefused() { return keyRefusedNow(d); }
         @Override public CompletableFuture<Reply> get(String path) {
             if (fixed && path != null && path.startsWith(SHARED_PATH)) return sharedGet(this, path);
             return ask(d, host, optional, "GET", path, null, false);
@@ -723,6 +724,10 @@ final class SourceService {
 
     /** On the page: used by a running plugin, or holding a saved key. */
     private boolean shown(Def d) { return !d.users.isEmpty() || keys.containsKey(d.id); }
+
+    private synchronized boolean keyRefusedNow(Def d) {
+        return d.where != null && Boolean.FALSE.equals(d.ok) && "key refused".equals(d.status) && storedKey(d.id) != null;
+    }
 
     private void setStatus(Def d, Boolean ok, String status) {
         synchronized (this) {

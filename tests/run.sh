@@ -196,7 +196,7 @@ sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
 
 wait_for "$W/out.txt" "GAME: started"
-wait_for "$W/out.txt" "CHAT\[Client thread\]: ${TAG}§7Loaded §fExample§7, §fHookTest"
+wait_for "$W/out.txt" "CHAT\[Client thread\]: ${TAG}§7Loaded §fPrism [0-9.]*§7 with §fExample§7, §fHookTest"
 wait_for "$W/out.txt" "CHAT\[Client thread\]: ${TAG}§7Hello from §fExample"
 grep -q "mcp names" "$W/home/logs/prism.log" || fail "mappings not detected as mcp"
 grep -q "class loader from loaded classes" "$W/home/logs/agent.log" || fail "game's class loader not found with JVMTI"
@@ -379,8 +379,11 @@ for _ in $(seq 1 50); do python3 -c 'import json,sys; s=json.load(open(sys.argv[
 tabkey   # Stats is on (the sidebar says Bed Wars) but has no Hypixel key: no cells, one hint
 tabframe | grep -q "GAME TAB vanilla" || fail "the game didn't draw its own tab list with no columns"
 wait_for "$O" "${TAG}§7§e⚠ §7Add your Hypixel key"
-printf '{"off": []}\n' > "$W/home/config/prism.sources.json"
-wait_for "$O" "Stats from Aurora.*out of date"
+# a Hypixel key that Hypixel refuses (expired) counts as none: Aurora fills in
+printf '{"off": ["aurora"], "keys": {"hypixel": "plain:%s"}}\n' "$(printf expiredkey | base64)" > "$W/home/config/prism.sources.json"
+wait_for "$W/home/config/prism.sources.state.json" '"status": "key refused"'
+printf '{"off": [], "keys": {"hypixel": "plain:%s"}}\n' "$(printf expiredkey | base64)" > "$W/home/config/prism.sources.json"
+wait_for "$O" "Stats from Aurora.*Hypixel refused your key.*out of date"
 printf '{"off": ["aurora"]}\n' > "$W/home/config/prism.sources.json"   # Aurora off again, so Stats' columns can't come and go during this test
 for _ in $(seq 1 50); do python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if any(x["id"]=="aurora" and not x["enabled"] for x in s.get("sources", s) if isinstance(x, dict)) else 1)' "$W/home/config/prism.sources.state.json" 2>/dev/null && break; sleep 0.1; done; sleep 0.5
 say "/tabcol"
@@ -747,9 +750,20 @@ click_on "hooktest/general.cols#Alpha"
 wait_for "$L" "setting general.cols = \[Beta, Alpha\]"
 grep -q "setting general.cols = \[Gamma, Beta, Alpha\]\|general.cols = \[Alpha, Gamma\|general.cols = \[Gamma, Beta, " "$L" && fail "picked more than allowed"
 wait_for "$C/hooktest.json" '"general.cols": \["Beta", "Alpha"\]'   # saved in order
+# live picks: the plugin's options, click to pick; a pick stays a chip when it's no longer an option
+grep -q '"options": \["Kai", "Jake"\]' "$C/hooktest.schema.json" || fail "live picks' options not in the schema"
+flag key 1
+flag chars "live picks"
+click_on "hooktest/general.live#Kai"
+wait_for "$L" "setting general.live = \[Kai\]"
 flag key 1
 flag key 1
 screen_is null
+say "/liveopts Jake Sam"
+wait_for "$L" "live options \[Jake, Sam, Kai\]"
+wait_for "$C/hooktest.schema.json" '"options": \["Jake", "Sam", "Kai"\]'
+say "/prism set hooktest general.live kai,Zed"
+wait_for "$L" "setting general.live = \[Kai, Zed\]"
 echo "ok  settings search: results change settings, Esc clears, typing starts a search, sources found"
 
 # session: games read from the server's lines and titles (no requests); Duels columns in a Duels game; /session; reset
@@ -1259,10 +1273,11 @@ tail -n 400 "$O" | grep "GAME ACTIONBAR" | tail -1 | grep -q "Invis" && fail "ef
 # the Item Shop: what you can't afford dimmed, what you have marked; left clicks sent as middle clicks
 flag shop 1
 screen_is net.minecraft.client.gui.inventory.GuiChest
-wait_for "$O" "GAME RECT b0101014 at 44,36"
 wait_for "$O" "GAME RECT 6055ff55 at 62,36"
 wait_for "$O" "GAME RECT b0101014 at 80,36"
+wait_for "$O" "GAME RECT b0101014 at 98,36"   # 10 iron with 4
 grep -q "GAME RECT [0-9a-f]* at 26,36" "$O" && fail "an affordable item was tinted"
+grep -q "GAME RECT [0-9a-f]* at 44,36" "$O" && fail "the shop's old \"don't have enough\" beat the emeralds you have now"
 flag menuclick 10
 wait_for "$O" "GAME CLICK 10 button 2 mode 3"
 flag menuclick 40
@@ -1465,8 +1480,8 @@ cp "$ROOT/java/example-plugin/build/libs/example-plugin.jar" "$W/home/plugins/ex
 (cd "$W/hooktest" && jar cf "$W/home/plugins/hooktest.jar" .)
 : > "$W/out.txt.mark"; LINES=$(wc -l < "$W/out.txt")
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
-for _ in $(seq 1 100); do tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded §fExample" && break; sleep 0.1; done
-tail -n +$((LINES+1)) "$W/out.txt" | grep -q "Loaded §fExample" || fail "re-inject didn't load"
+for _ in $(seq 1 100); do tail -n +$((LINES+1)) "$W/out.txt" | grep -q "with §fExample" && break; sleep 0.1; done
+tail -n +$((LINES+1)) "$W/out.txt" | grep -q "with §fExample" || fail "re-inject didn't load"
 for _ in $(seq 1 50); do grep -q "hooks placed: 33" "$W/home/logs/prism.log" && break; sleep 0.1; done
 grep -q "hooks placed: 33" "$W/home/logs/prism.log" || fail "hooks not placed after re-inject"
 wait_for "$W/home/logs/prism.log" "enabled, connected=true server=embedded"   # attached to the open connection
@@ -1482,8 +1497,8 @@ java -Dprism.test.dropFrames=net/minecraft/client/gui/GuiNewChat -Dprism.test.ba
 GAME=$!
 wait_for "$W/home/logs/agent.log" "loaded with the game (pid $GAME)"
 grep -q "keeping original game classes" "$W/home/logs/agent.log" || fail "game classes not kept at launch"
-for _ in $(seq 1 100); do grep -q "Loaded §fExample" "$W/out.txt" && break; sleep 0.1; done
-grep -q "Loaded §fExample" "$W/out.txt" || fail "the core didn't start when launched with the game"
+for _ in $(seq 1 100); do grep -q "with §fExample" "$W/out.txt" && break; sleep 0.1; done
+grep -q "with §fExample" "$W/out.txt" || fail "the core didn't start when launched with the game"
 for _ in $(seq 1 50); do grep -q "hooks placed: " "$W/home/logs/prism.log" && break; sleep 0.1; done
 grep -q "hooks in net/minecraft/client/gui/GuiNewChat: JVMTI [0-9]*, trying again with frames worked out again" "$W/home/logs/prism.log" \
     || fail "a class that failed verification wasn't tried again: $(grep -i 'hook' "$W/home/logs/prism.log" | tail -20)"

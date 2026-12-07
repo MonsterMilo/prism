@@ -1455,6 +1455,7 @@ public final class Menu implements View {
     @SuppressWarnings("unchecked")
     private void drawPicks(MenuModel.Page page, String id, Setting<?> s, float x, float y, float w, boolean clickable) {
         List<String> opts = s.options(), labels = s.optionLabels();
+        if (labels.size() != opts.size()) labels = opts;   // live picks changing between the two reads
         List<String> picked = (List<String>) s.get();
         boolean full = picked.size() >= (int) s.max();
         String key = s.key();
