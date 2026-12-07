@@ -1,6 +1,5 @@
 package prism.core;
 
-import java.util.function.BiConsumer;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -98,6 +97,11 @@ public final class Prism {
                     game::checkClientThread, CoreLog.forSource("controls"));
             game.controls(controls);
             coreEvents.on(prism.api.event.PacketReceiveEvent.class, controls::received);
+            TabComplete tab = new TabComplete(commands,
+                    prism.core.game.Remap.packetClass(mappings, "net.minecraft.network.play.server.S3APacketTabComplete"),
+                    minecraft.getClassLoader(), conns::receive, ClientThread::run, CoreLog.forSource("commands"));
+            coreEvents.on(prism.api.event.PacketSendEvent.class, tab::sent);
+            coreEvents.on(prism.api.event.PacketReceiveEvent.class, tab::received);
             coreEvents.on(prism.api.event.ConnectEvent.class, e -> controls.worldChanged());
             coreEvents.on(prism.api.event.DisconnectEvent.class, e -> controls.worldChanged());
             HookWatch watch = new HookWatch(hooks, CoreLog.forSource("hooks"));
@@ -207,7 +211,7 @@ public final class Prism {
                     .describe("Compact puts each card on one line");
             Setting<Integer> alertMax = alertSection.slider("onScreen", "On screen", 3, 1, 6).describe("Most cards at once");
             Setting<Integer> alertSeconds = alertSection.slider("seconds", "Seconds", 8, 2, 30).describe("How long a card shows");
-            AlertService alertService = new AlertService(alertStyle::get, alertMax::get, alertSeconds::get, (BiConsumer<String, String>) game::chat, game::sendChat,
+            AlertService alertService = new AlertService(alertStyle::get, alertMax::get, alertSeconds::get, (line, hover, buttons) -> game.chat(line, hover, buttons), game::sendChat,
                     new Sounds(mappings, minecraft.getClassLoader(), CoreLog.forSource("alerts")), CoreLog.forSource("alerts"));
             alerts = alertService;
             alertService.names(game::name);

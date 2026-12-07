@@ -1397,7 +1397,7 @@ flag location "mini8A BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"
 wait_for "$L" "location .*mini8A"
 sleep 1.2   # your name for the teammate rule is read once a second
 flag packets "$(python3 "$ROOT/tests/anticheat-fight.py")"
-wait_for "$O" "CHAT\[Client thread\]: ${TAG}§9Cheater §7flagged §dAuto Block-Hit §8(VL 2) HOVER{§dAuto Block-Hit|.*|§9Cheater§7: §eVL 2|§7Blocked with their sword right after 10 of their last 10 hits"
+wait_for "$O" "CHAT\[Client thread\]: ${TAG}§9Cheater §7flagged §dAuto Block-Hit §8(VL 2) §c\[WDR\] HOVER{§dAuto Block-Hit|.*|§9Cheater§7: §eVL 2|§7Blocked with their sword right after 10 of their last 10 hits"
 wait_card "Cheater \[Cheat Auto Block-Hit (VL 2)\]"
 sleep 0.3
 grep -q "Mate §7flagged" "$O" && fail "a teammate was flagged"
@@ -1407,9 +1407,16 @@ wait_for "$O" "§8├ §7Auto Block-Hit §8- §7§cflagged §8(VL 2) HOVER{§dAu
 wait_for "$O" "§8├ §7AutoBlock §8- §7§eVL 1§8/2"
 say "/check Nobody"
 wait_for "$O" "Nothing seen from §.Nobody"
+# the [WDR] button: /wdr goes once you've stood still for a second
+grep -q "BUTTON{§c\[WDR\]|§7Report §fCheater §7to Hypixel|RUN_COMMAND /anticheat:check wdr Cheater}" "$O" || fail "no [WDR] button on the flag"
+say "/anticheat:check wdr Cheater"
+wait_for "$O" "Reporting §.Cheater"
+wait_for "$O" "SERVER GOT C01PacketChatMessage /wdr Cheater cheating"
+say "/anticheat:check wdr Cheater"
+wait_for "$O" "§.Cheater §7was already reported this game"
 grep -q '"key": "checks.blockhit"' "$C/anticheat.schema.json" || fail "no check switches in the Anticheat schema"
 grep -q "\[anticheat\].*\(can't read\|check failed\)\|chat hover text not available" "$L" && fail "anticheat errors in the log"
-echo "ok  anticheat: packets read back from the game, Auto Block-Hit flagged with its reason on hover and a card, teammate left alone, /check"
+echo "ok  anticheat: packets read back from the game, Auto Block-Hit flagged with its reason on hover and a card, teammate left alone, /check, [WDR] sends /wdr"
 
 touch "$W/net/close"
 wait_for "$W/home/logs/prism.log" "disconnect event"

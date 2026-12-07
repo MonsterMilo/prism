@@ -62,6 +62,14 @@ public final class Remap {
         return sb.toString();
     }
 
+    /** A packet's class name as the client has it, from its MCP name ("net.minecraft.network.play.server.S3APacketTabComplete"). */
+    public static String packetClass(String mappings, String mcp) {
+        if (!vanilla(mappings)) return mcp;
+        String simple = mcp.substring(mcp.lastIndexOf('.') + 1);
+        for (java.util.Map.Entry<String, String> e : Vanilla.PACKETS.entrySet()) if (e.getValue().equals(simple)) return e.getKey();
+        throw new IllegalArgumentException("no vanilla name for " + mcp);
+    }
+
     /** A packet's name as MCP has it ("S02PacketChat"), on every client. */
     public static String packetName(Class<?> c) {
         if (c.getName().indexOf('.') < 0) {   // vanilla: no packages

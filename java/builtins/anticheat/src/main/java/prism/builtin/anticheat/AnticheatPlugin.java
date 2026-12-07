@@ -53,6 +53,7 @@ public final class AnticheatPlugin implements Plugin {
     private Adapter ac;
     private Packets packets;
     private AlertKind alert;
+    private Reporter reporter;
     private final Map<String, Setting<Boolean>> on = new LinkedHashMap<>();
 
     // guarded by lock
@@ -110,10 +111,14 @@ public final class AnticheatPlugin implements Plugin {
         ctx.events().on(ChatReceiveEvent.class, this::onChat);
         ctx.events().on(LocationEvent.class, e -> onLocation(e.location()));
         ctx.scheduler().every(1000, this::whoAmI);
+        reporter = new Reporter(ctx, this::live);
         ctx.commands().register(Command.builder("check")
                 .description("Shows a player's cheat check scores")
                 .usage("<player>")
-                .executes(call -> check(call.arg(0)))
+                .executes(call -> {
+                    if (call.args().size() == 2 && call.args().get(0).equalsIgnoreCase("wdr")) reporter.request(call.arg(1));   // the [WDR] button
+                    else check(call.arg(0));
+                })
                 .build());
         onLocation(ctx.hypixel().location());
     }
@@ -147,6 +152,8 @@ public final class AnticheatPlugin implements Plugin {
     private void onLocation(Location loc) {
         where = loc;
         party = Collections.emptySet();
+        Reporter r = reporter;
+        if (r != null) ctx.scheduler().runOnClientThread(r::newGame);
         boolean feed = loc == null || (loc.is("BEDWARS") && loc.inGame()) || replay();
         boolean drop = feeding && !feed;
         feeding = feed;
@@ -184,6 +191,12 @@ public final class AnticheatPlugin implements Plugin {
         Location loc = where;
         if (loc != null && (loc.is("REPLAY") || (loc.server() != null && loc.server().toLowerCase(Locale.ROOT).startsWith("replay")))) return true;
         return barAt != 0 && System.currentTimeMillis() - barAt < BAR_GONE;
+    }
+
+    /** A live Bed Wars game (not a replay): where a report can go. */
+    private boolean live() {
+        Location loc = where;
+        return loc != null && loc.is("BEDWARS") && loc.inGame() && !replay();
     }
 
     /** A real Bed Wars game (not a mode with cheat-like items), or a replay. */
@@ -356,7 +369,8 @@ public final class AnticheatPlugin implements Plugin {
                 if (partyLine.length() > 96) partyLine = partyLine.substring(0, 96);
             }
         }
-        alert.alert().player(name).text(c.label + " (VL " + v + ")").chat(line).hover(hover).party(partyLine).send();
+        alert.alert().player(name).text(c.label + " (VL " + v + ")").chat(line).hover(hover).party(partyLine)
+                .buttons(replay ? new prism.api.chat.Button[0] : new prism.api.chat.Button[] {reporter.button(name)}).send();
     }
 
     /** Whether this flag is said (see REPEAT_N): the scores still count every one. */
