@@ -52,6 +52,7 @@ final class Lookup {
         stats.accounts().find(name).thenCompose(id -> {
             if (id == null) throw new IllegalStateException(name + " isn't an account (nicked?)");
             found[0] = id;
+            ctx.scheduler().runOnClientThread(() -> tags(w, id, name));
             return stats.fetch(id);
         }).whenComplete((l, t) -> {
             if (t != null || l == null || l.player == null) {
@@ -76,6 +77,15 @@ final class Lookup {
                     new String[] {"Mode", "FKDR", "WLR", "BBLR", "Finals", "Wins"}, rows);
             extras(w, p, id);
         });
+    }
+
+    /** Their blacklist tags from Blacklist Tags (no line when it's off). Client thread. */
+    private void tags(Window w, UUID id, String name) {
+        prism.api.tags.TagsRequest ask = new prism.api.tags.TagsRequest(id, name);
+        ctx.events().post(ask);
+        if (!ask.taken()) return;
+        w.tags = "§7Tags §8…";
+        ask.answer().thenAccept(a -> w.tags = a.shown().isEmpty() ? "§7Tags §8none" : "§7Tags " + String.join("§7, ", a.shown()));
     }
 
     /** What the window shows already, so a tab column for it isn't repeated. */
@@ -252,6 +262,8 @@ final class Lookup {
     /** What the window shows: "Looking up..." until the answer, then a head, a line and a table. */
     private static final class Window implements Panel {
         private volatile String title, error, line;
+        /** Their blacklist tags, or null. */
+        volatile String tags;
         private volatile List<String> head = Collections.emptyList();
         private volatile String[] columns;
         private volatile List<String[]> rows;
@@ -281,7 +293,11 @@ final class Lookup {
             int text = c.palette().text(), muted = c.palette().muted();
             if (error != null) {
                 c.text(c.fit(error, width, SIZE, false), 0, 0, SIZE, c.palette().bad(), false);
-                return c.lineHeight(SIZE);
+                String t = tags;
+                if (t == null) return c.lineHeight(SIZE);
+                float ty = c.lineHeight(SIZE) + 4;   // tags still matter without stats
+                c.text(c.fit(t, width, SMALL, false), 0, ty, SMALL, muted, false);
+                return ty + c.lineHeight(SMALL);
             }
             List<String[]> rs = rows;
             String[] cols = columns;
@@ -311,8 +327,14 @@ final class Lookup {
                 c.text(c.fit(line, width, SMALL, false), 0, y, SMALL, muted, false);
                 y += c.lineHeight(SMALL) + (extraLine == null ? 6 : 3);
             }
+            String tagLine = tags;
             if (extraLine != null) {
                 c.text(c.fit(extraLine, width, SMALL, false), 0, y, SMALL, muted, false);
+                y += c.lineHeight(SMALL) + (tagLine == null ? 6 : 3);
+            }
+            if (tagLine != null) {
+                if (line != null && extraLine == null) y -= 3;   // the line above left a gap for the table
+                c.text(c.fit(tagLine, width, SMALL, false), 0, y, SMALL, muted, false);
                 y += c.lineHeight(SMALL) + 6;
             }
             // the first column takes what's left; the others are right-aligned and as wide as their widest cell

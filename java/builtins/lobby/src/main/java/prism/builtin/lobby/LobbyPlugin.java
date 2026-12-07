@@ -93,6 +93,7 @@ public final class LobbyPlugin implements Plugin {
     private PluginContext ctx;
     private Setting<Boolean> joins, leaves, nickAlerts, dodgeOn, partyOn, nickOn, openOn, split, pcDodges, pcCount;
     private Setting<String> window, partyDodge, nickDodge, openDodge, command;
+    private Setting<Boolean> tagOn;
 
     // your party (lower-case names, without you), from the Mod API and party messages
     private final Set<String> party = new HashSet<>();
@@ -164,6 +165,7 @@ public final class LobbyPlugin implements Plugin {
         openOn = d.toggle("open", "Lobby already had players", false).describe("Dodges when players were in the lobby before you").needs(dodgeOn);
         openDodge = d.choice("opencount", "Players there", "2+", COUNTS).describe("How many players it dodges").needs(openOn);
         split = d.toggle("split", "Party didn't all get in", false).describe("Dodges when your party doesn't all make it in").needs(dodgeOn);
+        tagOn = d.toggle("tagged", "Tagged players", false).describe("Dodges when someone who talks is tagged as a sniper or cheater").needs(dodgeOn);
         command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge").needs(dodgeOn);
         dodgeAlert = ctx.alerts().kind("dodge", "Dodge", 0xFF55FFFF, Route.SOUND).sound("note.pling", 0.8f);
 
@@ -174,6 +176,7 @@ public final class LobbyPlugin implements Plugin {
         pcCount = pc.toggle("count", "Dodge count", false).describe("Says how many dodges it took once a game starts").needs(dodgeOn);
 
         ctx.events().on(ChatReceiveEvent.class, this::onChat);
+        ctx.events().on(prism.api.tags.PlayerTaggedEvent.class, this::onTagged);
         ctx.events().on(LocationEvent.class, e -> onLocation(e.location()));
         ctx.events().on(TickEvent.class, e -> scan());
         ctx.commands().register(Command.builder("parties")
@@ -777,6 +780,25 @@ public final class LobbyPlugin implements Plugin {
         }
         openDodged = true;   // no more lobby lines: you're leaving
         dodge(what, "Dodging: " + waiting + (atLeast ? "+" : "") + " already in the lobby");
+    }
+
+    /** Tags worth leaving for: snipers, cheaters, boosters (not Replays Needed, Caution, Annoying...). */
+    private static final Set<String> SERIOUS = new HashSet<>(java.util.Arrays.asList("Sniper", "Possible Sniper", "Legit Sniper",
+            "Confirmed Cheater", "Blatant Cheater", "Closet Cheater", "Cheater", "Hacker", "Booster", "Botting"));
+
+    /** Blacklist Tags found someone (in pregame: someone who talked). */
+    private void onTagged(prism.api.tags.PlayerTaggedEvent e) {
+        if (!pregame || started || dodged || leaving || !dodgeOn() || !tagOn.get()) return;
+        if (party.contains(e.name().toLowerCase(java.util.Locale.ROOT))) return;
+        List<String> bad = new ArrayList<>();
+        for (String t : e.tags()) if (SERIOUS.contains(t) && !bad.contains(t)) bad.add(t);
+        if (bad.isEmpty()) return;
+        String what = ctx.game().name(e.name()) + " §7is tagged §c" + String.join("§7, §c", bad);
+        if (timeLeft() < CUTOFF) {
+            say(what + " §8(too close to the start to dodge)");
+            return;
+        }
+        dodge(what, "Dodging: " + e.name() + " is tagged " + String.join(", ", bad));
     }
 
     private void dodge(String what, String partyNotice) {

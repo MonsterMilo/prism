@@ -139,6 +139,7 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, '{"success":true,"guild":{"name":"Testers","tag":"TST","exp":260000,"members":[' \
                 '{"uuid":"000000000000400080000000000000fd","expHistory":{"a":1200,"b":300}},{"uuid":"000000000000400080000000000000fc","expHistory":{"a":50}}]}}'
         elif u.path == "/users/profiles/minecraft/k3j9x0q2m1": code, body = 200, '{"id":"000000000000400080000000000000fd","name":"k3j9x0q2m1"}'
+        elif u.path == "/users/profiles/minecraft/TagGuy": code, body = 200, '{"id":"000000000000400080000000000000b1","name":"TagGuy"}'
         elif u.path in ("/users/profiles/minecraft/RealGuy", "/users/profiles/minecraft/NumGuy"):
             n = u.path.rsplit("/", 1)[1]
             code, body = 200, '{"id":"0000000000004000800000000000%04x","name":"%s"}' % (len(n), n)
@@ -1233,8 +1234,27 @@ wait_for "$O" "§cDodging §8» .*A §enick §7joined"
 flag location "mini7G BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
 wait_for "$L" "location .*mini7G"
 flag tabremove "$(printf '%s\n' 00000000-0000-2000-8000-0000000000d1 00000000-0000-2000-8000-0000000000d2)"
+# tagged players: whoever talks in pregame is looked up on the blacklists, their tags go in the stats line, and Tagged players dodges
+flag tabremove "$(printf '%s\n' "${TB}0b1" "${TB}0b2" "${TB}0b3" "${TB}0b4" "${TB}0b5" "${TB}0b6")"   # in pregame nobody's real account is in tab: TagGuy only talks
+say "/prism set lobby dodge.nicks false" "/prism set lobby dodge.tagged true"
+sleep 0.3
+flag location "mini7H BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
+wait_for "$L" "location .*mini7H"
+hear "[MVP+] TagGuy: hi"
+wait_for "$O" "§.TagGuy §8- .*§8- §cSniper §8(Urchin).*HOVER{§cSniper §8(Urchin)|§7Queues"
+wait_for "$O" "§cDodging §8» §7§.TagGuy §7is tagged §cSniper"
+flag location "mini7I BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
+wait_for "$L" "location .*mini7I"
+say "/prism set lobby dodge.tagged false" "/prism set lobby dodge.nicks true"
+# /player shows their tags too
+say "/player TagGuy"
+screen_is prism.core.menu.PrismScreen
+for _ in $(seq 1 120); do grep -q "panel/text .*Tags §cSniper §8(Urchin)" "$L" && break; sleep 0.1; done   # the answer waits up to 5 s for every list
+panel_has "panel/text .*Tags §cSniper §8(Urchin)"
+flag key 1
+screen_is null
 grep -q '"key": "dodge.parties"' "$C/lobby.schema.json" || fail "no Auto Dodge settings in the Pregame schema"
-echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change, §k names aren't nicks, open queue, nicks (never your nicked teammates)"
+echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change, §k names aren't nicks, open queue, nicks (never your nicked teammates), tagged talkers (stats line, dodge, /player)"
 
 # built-in Helpers: generator and event timers, traps, upgrades, effects, teammates; the shop helper
 grep -q "enabled Helpers " "$L" || fail "built-in Helpers not enabled"

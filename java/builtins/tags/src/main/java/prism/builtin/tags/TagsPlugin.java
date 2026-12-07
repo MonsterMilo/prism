@@ -28,6 +28,7 @@ import prism.api.event.ChatReceiveEvent;
 import prism.api.event.LocationEvent;
 import prism.api.nicks.NickNamedEvent;
 import prism.api.tags.PlayerTaggedEvent;
+import prism.api.tags.TagsRequest;
 import prism.api.game.Sidebar;
 import prism.api.game.TabEntry;
 import prism.api.hypixel.Location;
@@ -133,6 +134,13 @@ public final class TagsPlugin implements Plugin {
     private final Map<UUID, UUID> named = new ConcurrentHashMap<>();
     private final Map<UUID, String> realNames = new ConcurrentHashMap<>();
     private long trickAt;
+    /** Players asked about by other plugins (TagsRequest): account -> name, until the next server. */
+    private final Map<UUID, String> extra = new ConcurrentHashMap<>();
+    /** Requests waiting for their answer, with when they give up waiting. Client thread. */
+    private final List<Object[]> waiting = new ArrayList<>();
+    /** The longest a request waits for every blacklist. */
+    private static final long ASK_WAIT = 5000;
+
     /** Lookups kept before they're all forgotten at the next server (each is asked again when seen). */
     private static final int KEEP = 20_000;
 
@@ -192,7 +200,9 @@ public final class TagsPlugin implements Plugin {
                 startAt = dcStart.get() && hypixel.hasKey() ? System.currentTimeMillis() : 0;
             }
         });
+        ctx.events().on(TagsRequest.class, this::onRequest);
         ctx.events().on(LocationEvent.class, e -> {
+            extra.clear();
             forgetOld();
             startAt = 0;
             told.clear();
@@ -234,12 +244,28 @@ public final class TagsPlugin implements Plugin {
     /** Once a second on the client thread: ask about new players, then show what's known. */
     private void refresh() {
         if (stopped) return;
+        long now = System.currentTimeMillis();
+        List<UUID> lookups = new ArrayList<>(extra.keySet());
         if (!inGame()) {
             clear();
+            ask(lookups, now);
+            answerWaiting(now);
             return;
         }
-        long now = System.currentTimeMillis();
         List<UUID> players = players();
+        for (UUID id : players) if (!extra.containsKey(id)) lookups.add(id);
+        ask(lookups, now);
+        show(players);
+        answerWaiting(now);
+        if (startAt > 0 && (now - startAt > START_WAIT || looked(players))) {
+            startAt = 0;
+            tellDisconnects(players);
+        }
+    }
+
+    /** Asks every blacklist in use about the players it hasn't been asked about. */
+    private void ask(List<UUID> players, long now) {
+        if (players.isEmpty()) return;
         if (usable(urchin)) batch("urchin", players, now, BATCH, part -> urchin.post("/v3/players", body("uuids", part)), Tag::urchin);
         if (usable(aurora)) batch("aurora", players, now, BATCH, part -> aurora.post("/v3/player/blacklist", body("uuids", part)), Tag::aurora);
         if (usable(tricklist) && now - trickAt >= TRICK_GAP && tricklist.turnIn() <= TRICK_TURN) {   // takes the next free turn, shared with Nicks
@@ -289,10 +315,55 @@ public final class TagsPlugin implements Plugin {
                 });
             }
         }
-        show(players);
-        if (startAt > 0 && (now - startAt > START_WAIT || looked(players))) {
-            startAt = 0;
-            tellDisconnects(players);
+    }
+
+    // ------------------------------------------------------------------ other plugins asking (TagsRequest)
+
+    private void onRequest(TagsRequest e) {
+        if (stopped) return;
+        e.take();
+        extra.put(e.account(), e.name());
+        waiting.add(new Object[] {e, System.currentTimeMillis() + ASK_WAIT});
+        refresh();
+    }
+
+    /** Every blacklist in use (and Hypixel, for the score) answered about this player. */
+    private boolean answered(UUID id) {
+        for (String s : allLists()) {
+            if (!usable(list(s))) continue;
+            Map<UUID, List<Tag>> m = found.get(s);
+            if (m == null || !m.containsKey(id)) return false;
+        }
+        if (score.get() && hypixel.hasKey()) {
+            Map<UUID, List<Tag>> m = found.get("hypixel");
+            if (m == null || !m.containsKey(id)) return false;
+        }
+        return true;
+    }
+
+    private void answerWaiting(long now) {
+        for (java.util.Iterator<Object[]> it = waiting.iterator(); it.hasNext(); ) {
+            Object[] w = it.next();
+            TagsRequest r = (TagsRequest) w[0];
+            if (!answered(r.account()) && now < (Long) w[1]) continue;
+            it.remove();
+            List<Tag> tags = tagsOf(r.account());
+            int points = Score.points(tags) + statPoints.getOrDefault(r.account(), 0);
+            List<String> shown = new ArrayList<>();
+            StringBuilder hover = new StringBuilder();
+            Set<String> seen = new HashSet<>();
+            for (Tag t : tags) {
+                if (!seen.add(t.type + t.source + t.reason)) continue;
+                String tag = t.color + t.type + " §8(" + t.source + ")";
+                if (hover.length() > 0) hover.append("\n\n");
+                hover.append(tag);
+                String why = t.reason.trim().isEmpty() ? "No reason given" : Character.toUpperCase(t.reason.trim().charAt(0)) + t.reason.trim().substring(1);
+                for (String l : wrap(why, HOVER_WIDTH)) hover.append('\n').append(t.reason.trim().isEmpty() ? "§8" : "§7").append(l);
+                if (!shown.contains(tag)) shown.add(tag);
+            }
+            // someone in your pregame lobby: other plugins (auto dodge, the sniper finder) hear about them now
+            if (inGame() && (!tags.isEmpty() || points >= RED)) share(r.account(), tags, points);
+            r.answer().complete(new TagsRequest.Answer(shown, hover.toString(), points));
         }
     }
 
@@ -703,6 +774,8 @@ public final class TagsPlugin implements Plugin {
     }
 
     private String nameOf(UUID id) {
+        String asked = extra.get(id);
+        if (asked != null && !asked.isEmpty()) return asked;
         String real = realNames.get(id);
         if (real != null && named.containsValue(id)) return real;
         for (TabEntry e : ctx.game().tabList()) if (id.equals(e.uuid())) return e.name();

@@ -5,6 +5,10 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Pregame: whoever talks is looked up on your blacklists too; their tags go at the end of their stats line (also with Stats when players talk off, for Auto Dodge), and they aren't looked up again when the game starts
+- Auto Dodge: new Tagged players switch dodges when someone who talks is tagged as a sniper, cheater, booster or botting (not Replays Needed, Caution and the like)
+- /player: shows the player's blacklist tags
+- Plugin API: TagsRequest asks Blacklist Tags about a player who isn't in tab
 - Tab completes Prism commands in chat: /pri → /prism, then its subcommands, plugins and setting keys; player names where a command takes one
 - Cheat checks: a [WDR] button on each flag line reports the player to Hypixel and submits its report menu for you (once you stand still for a second; once per player per game)
 - Plugin API: Command.Builder.completes() for Tab suggestions; Alert.buttons() puts buttons on an alert's chat line
