@@ -15,6 +15,8 @@ import java.util.regex.Pattern;
 import prism.api.Plugin;
 import prism.api.PluginContext;
 import prism.api.Scheduler;
+import prism.api.alert.AlertKind;
+import prism.api.alert.Route;
 import prism.api.chat.Style;
 import prism.api.command.Command;
 import prism.api.event.ChatReceiveEvent;
@@ -61,6 +63,8 @@ public final class LobbyPlugin implements Plugin {
     /** A world change within this long of the last dodge continues the row. */
     private static final long ROW = 15 * 60_000L;
     private static final long TAB_GONE = 1000;
+    /** The Dodge alert's sound plays this long after the world change. */
+    private static final long DODGE_SOUND_DELAY = 750;
 
     private static final Pattern JOIN = Pattern.compile("^(\\S{1,40}) has joined \\((\\d+)/(\\d+)\\)!$");
     private static final Pattern QUIT = Pattern.compile("^(\\S{1,40}) has quit!$");
@@ -102,12 +106,15 @@ public final class LobbyPlugin implements Plugin {
     private long slowUntil, lastDodgeAt, rowStartAt, lobbyAt = System.currentTimeMillis();
     private int splitDodges, dodgeRow, slowTries, dodgeTry;
     private Runnable dodgeNext;
+    private AlertKind dodgeAlert;
+    /** Why this lobby was dodged, for the Dodge alert. */
+    private String dodgeWhy = "";
     private Scheduler.Task dodgeTimer;
 
     // this lobby
     private int lobbyId;
     private boolean pregame, started, dodged, openDodged, mineWaiting;
-    /** A dodge command went out for this lobby (not just decided: a non-leader or the cap doesn't leave). */
+    /** A dodge command went out for this lobby (not just decided: a non-leader doesn't leave). */
     private boolean leaving;
     private long startAt;
     private int count, max, before;
@@ -158,6 +165,7 @@ public final class LobbyPlugin implements Plugin {
         openDodge = d.choice("opencount", "Players there", "2+", COUNTS).describe("How many players it dodges").needs(openOn);
         split = d.toggle("split", "Party didn't all get in", false).describe("Dodges when your party doesn't all make it in").needs(dodgeOn);
         command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge").needs(dodgeOn);
+        dodgeAlert = ctx.alerts().kind("dodge", "Dodge", 0xFF55FFFF, Route.SOUND).sound("note.pling", 0.8f);
 
         snipers.start(ctx, ctx.settings().section("snipers", "Sniper finder").describe("Known snipers on your mode and map"));
 
@@ -191,6 +199,11 @@ public final class LobbyPlugin implements Plugin {
         if (loc == handled) return;   // already seen at a chat line (the event comes a tick later)
         handled = loc;
         // A world change after a dodge: it went through, one more in the row.
+        if (leaving && !started) {
+            // The sound waits for the new world, or loading it cuts the sound off.
+            String why = dodgeWhy;
+            ctx.scheduler().later(DODGE_SOUND_DELAY, () -> dodgeAlert.alert().text(why).party(null).send());
+        }
         if (dodged) {
             long now = System.currentTimeMillis();
             if (now - lastDodgeAt > ROW) dodgeRow = 0;
@@ -773,17 +786,9 @@ public final class LobbyPlugin implements Plugin {
             return;
         }
         dodged = true;
-        long now = System.currentTimeMillis();
-        while (!recentDodges.isEmpty() && now - recentDodges.peekFirst() > CAP_WINDOW) recentDodges.pollFirst();
-        if (recentDodges.size() >= CAP_DODGES) {   // a long run of instant leaves looks automated: pause for a bit
-            if (!capSaid) say(what + " §8(stopped dodging for now: " + CAP_DODGES + " dodges in 15 minutes)");
-            capSaid = true;
-            return;
-        }
-        capSaid = false;
-        recentDodges.addLast(now);
         say("§cDodging" + Style.SEP + what);
         leaving = true;
+        dodgeWhy = prism.api.game.Text.plain(what).trim();
         ctx.events().post(new PregameEvent(PregameEvent.Kind.DODGED, prism.api.game.Text.plain(what)));
         if (pcDodges.get() && partySize() > 1) {
             // After the dodge command (two at once can get Hypixel's slow down).
@@ -791,12 +796,6 @@ public final class LobbyPlugin implements Plugin {
         }
         sendDodge(1);
     }
-
-    /** At most this many dodges in {@link #CAP_WINDOW}; then it stops until the oldest is older. */
-    private static final int CAP_DODGES = 10;
-    private static final long CAP_WINDOW = 15 * 60_000L;
-    private final java.util.ArrayDeque<Long> recentDodges = new java.util.ArrayDeque<>();
-    private boolean capSaid;
 
     private String dodgeCommand() {
         return "/limbo".equals(command.get()) ? "/limbo" : "/l";
