@@ -459,7 +459,7 @@ public final class NicksPlugin implements Plugin {
             e.cancel();
             return;
         }
-        talk(e.message());
+        if (!system(e)) talk(e.message());
         if (!numbers.get()) return;
         Numbers.Seen seen = Numbers.read(e.message());
         if (seen == null) return;
@@ -511,6 +511,13 @@ public final class NicksPlugin implements Plugin {
 
     /** "[123✫] [MVP+] Name: hi" (ranks and levels in brackets, then the name). */
     private static final Pattern TALK = Pattern.compile("^(?:\\[[^\\]]{1,24}\\] )*([A-Za-z0-9_]{1,16}): .+");
+
+    /** Hypixel's own red lines ("Usage: ...", "Error: ...") look like someone talking; a red name without a rank never is. */
+    private static boolean system(ChatReceiveEvent e) {
+        String f = e.formatted() == null ? "" : e.formatted();
+        while (f.startsWith("§r")) f = f.substring(2);
+        return f.startsWith("§c") && !e.message().startsWith("[");
+    }
 
     /** Someone talked: before the game starts, a name that isn't an account is a nick. */
     private void talk(String line) {
