@@ -24,6 +24,9 @@ final class Columns {
         Bedwars bedwars;
         Duels duels;
         Sky sky;
+        /** Another game's stats (flattened) and the mode being played, for {@link Games}. */
+        Map<String, Object> other;
+        String otherMode;
         Object player;
         /** Null while unknown; {@link Guilds#NONE} for no guild. */
         Guilds.Guild guild;
@@ -75,6 +78,13 @@ final class Columns {
             out.add(new Col(s.label, s.heading, "Duels", (v, c) -> v.duels == null ? null : s.cell(v.duels, c), false));
         }
         return withPlayer(out);
+    }
+
+    /** Another game's fixed columns. */
+    static List<Col> other(Games.Game g) {
+        List<Col> out = new ArrayList<>();
+        for (Games.Def d : g.defs) out.add(new Col(d.label, d.heading, g.name, (v, c) -> v.other == null ? null : d.cell(v.other, v.otherMode, c), false));
+        return out;
     }
 
     static List<Col> skywars() {

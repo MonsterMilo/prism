@@ -5,6 +5,7 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Stats: columns and name tag stats in 15 more games (Murder Mystery, Mega Walls, UHC, Speed UHC, Blitz, Pit, Wool Games, Build Battle, TNT Games, Smash Heroes, Arena Brawl, Quakecraft, Paintball, Cops and Crims, Warlords); Other games section, on
 - Pregame: says "Likely no party of N already here" when nobody in the lobby before you looks like a full party (from the order players joined; No full party there switch, on)
 - Cheat checks: no flags while the server lags (Pause in server lag, on)
 - Blacklist Tags: Antisniper's blacklist as a list (Hacker or Sniper), with an Antisniper key

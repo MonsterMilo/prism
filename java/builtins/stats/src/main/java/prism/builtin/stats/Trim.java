@@ -74,6 +74,17 @@ final class Trim {
         }
     }
 
+    /** Numbers kept under dotted names, a list as its size ("profile.prestiges": 3), three levels deep at most. */
+    private static void flatten(String at, Map<?, ?> m, Map<String, Object> out, int depth) {
+        for (Map.Entry<?, ?> e : m.entrySet()) {
+            String k = at + e.getKey();
+            Object v = e.getValue();
+            if (v instanceof Number) out.put(k, v);
+            else if (v instanceof List) out.put(k, ((List<?>) v).size());
+            else if (v instanceof Map && depth < 2) flatten(k + ".", (Map<?, ?>) v, out, depth + 1);
+        }
+    }
+
     static Map<String, Object> player(Object raw) {
         if (!(raw instanceof Map)) return null;
         Map<?, ?> p = (Map<?, ?>) raw;
@@ -95,6 +106,14 @@ final class Trim {
             Object game = ((Map<?, ?>) all).get(g);
             if (!(game instanceof Map)) continue;
             stats.put(g, new Stats((Map<?, ?>) game));
+        }
+        // the other games' stats can be nested ("pit_stats_ptl": {"kills": ...}): flattened to "pit_stats_ptl.kills"
+        if (all instanceof Map) for (String g : Games.keys()) {
+            Object game = ((Map<?, ?>) all).get(g);
+            if (!(game instanceof Map)) continue;
+            Map<String, Object> flat = new LinkedHashMap<>();
+            flatten("", (Map<?, ?>) game, flat, 0);
+            if (!flat.isEmpty()) stats.put(g, new Stats(flat));
         }
         out.put("stats", stats);
         return out;
