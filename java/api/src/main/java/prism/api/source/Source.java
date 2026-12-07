@@ -26,6 +26,16 @@ public interface Source {
      */
     default Source optionalKey() { return this; }
 
+    /**
+     * Keeps at least {@code ms} between requests to this source, from every plugin that uses it
+     * together (for keys that allow one request every few seconds). A request that comes sooner waits
+     * for its turn. Returns this.
+     */
+    default Source spacing(long ms) { return this; }
+
+    /** Milliseconds until a request to this source would go without waiting (0: right away). */
+    default long turnIn() { return 0; }
+
     /** False while the player has it turned off. */
     boolean enabled();
 

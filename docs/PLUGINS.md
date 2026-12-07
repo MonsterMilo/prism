@@ -290,6 +290,7 @@ ctx.sources().hypixel().get("/v2/player?uuid=" + uuid);   // Prism's Hypixel sou
 - Every plugin naming the same id shares one source and one key; the host can't change, except to
   another host of the same site (`bordic.xyz` and `api.bordic.xyz`). The key stays when a plugin goes.
 - `.optionalKey()`: the API also answers without a key; requests go out either way.
+- `.spacing(ms)`: at least `ms` between this source's requests, from every plugin that uses it together; a request that comes sooner waits for its turn. `turnIn()` says how long until the next free turn.
 - The host can carry a port (`"api.example.com:8080"`). An API without https takes `"http://"` in front;
   its key then travels unencrypted, so use it only when the API offers nothing else.
 - Hypixel: Prism tracks its rate limit for all plugins together, and `/v2/player?uuid=` answers are

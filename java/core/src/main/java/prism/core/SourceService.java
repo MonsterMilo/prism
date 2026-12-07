@@ -143,6 +143,8 @@ final class SourceService {
         /** Requests running for this source, and the ones waiting their turn (guarded by this Def). */
         int running;
         final java.util.ArrayDeque<Runnable> queue = new java.util.ArrayDeque<>();
+        /** Least time between requests ({@link Source#spacing}), the next free turn, and the end of a rest after a 429 (guarded by this Def). */
+        long gap, nextAt, restUntil;
         volatile String status = "";
 
         Def(String id, String label, String host) {
@@ -329,6 +331,21 @@ final class SourceService {
             return this;
         }
 
+        @Override
+        public Source spacing(long ms) {
+            synchronized (d) {
+                d.gap = Math.max(d.gap, ms);
+            }
+            return this;
+        }
+
+        @Override
+        public long turnIn() {
+            synchronized (d) {
+                return Math.max(0, Math.max(d.nextAt, d.restUntil) - System.currentTimeMillis());
+            }
+        }
+
         @Override public boolean enabled() { return isEnabled(d.id); }
         @Override public boolean hasKey() { return d.where == null || storedKey(d.id) != null; }
         @Override public boolean usable() { return enabled() && (optional || hasKey()); }
@@ -438,8 +455,23 @@ final class SourceService {
             f.complete(Answer.refused("bad path"));
             return f;
         }
+        long delay = 0;
+        synchronized (d) {
+            long now = System.currentTimeMillis();
+            if (!testing && now < d.restUntil) {   // told "too many requests": asking again only makes it longer
+                f.complete(Answer.refused("rate limited"));
+                return f;
+            }
+            if (d.gap > 0) {   // every plugin's requests take turns
+                long slot = Math.max(now, d.nextAt);
+                d.nextAt = slot + d.gap;
+                delay = slot - now;
+            }
+        }
         try {
-            submit(d, () -> f.complete(request(d, hostName, optional, method, path, body, testing)));
+            Runnable job = () -> submit(d, () -> f.complete(request(d, hostName, optional, method, path, body, testing)));
+            if (delay > 0) web.schedule(job, delay, TimeUnit.MILLISECONDS);
+            else job.run();
         } catch (RuntimeException stopping) {
             f.complete(Answer.refused("Prism is stopping"));
         }
@@ -542,6 +574,7 @@ final class SourceService {
             Answer a = new Answer(status, text, c.getHeaderFields(), "");
             if (hypixel) hypixelSeen(a);
             else if (status == 429) blockOther(d, a);
+            else if (!testing && (status < 400 || status == 404)) answered(d);
             return a;
         } catch (SocketTimeoutException e) {
             return Answer.refused("timed out");
@@ -634,9 +667,25 @@ final class SourceService {
         if (a.status == 403) setStatus(defs(HYPIXEL), false, "key refused");
     }
 
+    private static final long REST_MS = 60_000;
+    private static final java.util.regex.Pattern REMAINING_MS = java.util.regex.Pattern.compile("\"timeRemainingMs\"\\s*:\\s*(\\d{1,9})");
+
+    /** A 429: the source rests as long as it says (Retry-After, or TrickAPI's timeRemainingMs), else a minute. */
     private void blockOther(Def d, Answer a) {
         Integer after = number(a.header("Retry-After"));
-        setStatus(d, false, "rate limited" + (after != null ? " for " + after + "s" : ""));
+        long ms = after != null ? after * 1000L : REST_MS;
+        java.util.regex.Matcher m = REMAINING_MS.matcher(a.body == null ? "" : a.body);
+        if (after == null && m.find()) ms = Long.parseLong(m.group(1));
+        ms = Math.min(Math.max(ms, 1_000), 15 * 60_000L);
+        synchronized (d) {
+            d.restUntil = Math.max(d.restUntil, System.currentTimeMillis() + ms);
+        }
+        setStatus(d, false, "rate limited");
+    }
+
+    /** A request went through: a "rate limited" from earlier is over. */
+    private void answered(Def d) {
+        if (Boolean.FALSE.equals(d.ok) && d.status.startsWith("rate limited")) setStatus(d, true, "works");
     }
 
     private synchronized Def defs(String id) { return defs.get(id); }
@@ -704,7 +753,12 @@ final class SourceService {
         }
         setStatus(d, null, "testing…");
         ask(d, d.testHost, false, "GET", d.testPath, null, true).thenAccept(r -> {
-            if (r.ok()) setStatus(d, true, "works");
+            if (r.ok()) {
+                synchronized (d) {
+                    d.restUntil = 0;
+                }
+                setStatus(d, true, "works");
+            }
             else if (r.status() == 401 || r.status() == 403) setStatus(d, false, "key refused");
             else if (r.status() == 429) setStatus(d, false, "rate limited");
             else if (r.status() != 0) setStatus(d, false, "answered " + r.status());
