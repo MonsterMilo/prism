@@ -211,7 +211,10 @@ public final class ControlsImpl {
         Object mc = minecraft.get(), p = player();
         Object world = m.get("Minecraft#theWorld", mc), held = m.call("EntityLivingBase#getHeldItem", p);
         if (p == null || world == null || held == null) return false;
-        return (Boolean) m.call("PlayerControllerMP#sendUseItem", m.get("Minecraft#playerController", mc), p, world, held);
+        // sendUseItem's answer is whether the stack changed (food eaten, a bucket filled), not whether it
+        // was used: for a stick it's false although the use went to the server
+        m.call("PlayerControllerMP#sendUseItem", m.get("Minecraft#playerController", mc), p, world, held);
+        return true;
     }
 
     /** Minecraft.rightClickMouse on an entity: interact at a point on it, else plain interact. */

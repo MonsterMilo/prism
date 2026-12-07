@@ -32,6 +32,12 @@ public interface Source {
     /** Whether the player has pasted a key (always true for a source without one). */
     boolean hasKey();
 
+    /**
+     * Whether the source turned the pasted key down (401 or 403, e.g. an expired Hypixel key), until the
+     * player pastes another one or its Test works.
+     */
+    default boolean keyRefused() { return false; }
+
     /** Whether a request can go now: turned on, and with a key unless {@link #optionalKey()} said it isn't needed. */
     default boolean usable() { return enabled() && hasKey(); }
 

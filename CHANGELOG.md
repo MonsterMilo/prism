@@ -4,6 +4,13 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## 0.52.0
+- Stats: when Hypixel refuses your key (expired), tab stats come from Aurora instead of going blank
+- Shop Helper: tints follow your resources while the shop is open (a teammate's drop, a kill's loot), not what Hypixel wrote when it opened
+- Plugin API: Section.livePicks() and Setting.options(): picks whose options change while playing (like your party members)
+- The start line now says Prism loaded too: "Loaded Prism 0.52.0 with Map Queue, Nick Roller"
+- Plugin API: Controls.useItem() said false for items that don't change when used (like the Teleport Stick) although the use was sent. It now says true
+
 ## 0.51.0
 - Plugin API: Game.controls() turns the camera smoothly, picks a hotbar slot, uses the held item, clicks an entity, and keeps a server menu off the screen to read and click (for helpers the player starts, like /req)
 - Plugin API: a source whose key goes in the path takes a whole pasted link on its site (like a Discord webhook link) and uses the part where {key} is

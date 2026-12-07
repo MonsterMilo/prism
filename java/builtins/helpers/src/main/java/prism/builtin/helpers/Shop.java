@@ -71,19 +71,24 @@ final class Shop {
         }
     }
 
-    /** -1 can't afford, 0 not for sale (a border, a category), 1 can afford, 2 already have or maxed. */
+    /**
+     * -1 can't afford, 0 not for sale (a border, a category), 1 can afford, 2 already have or maxed.
+     * The "Cost:" lines are checked against what you have now; Hypixel's own "Click to purchase!" or
+     * "You don't have enough" is only used without one, because it's written when the menu opens and
+     * stays the same while resources come in (a teammate's drop, a kill's loot) or go.
+     */
     static int state(List<String> lore, int[] have) {
-        int cost = 0;   // what the "Cost:" lines say, used only when no line says it outright
+        int cost = 0, said = 0;
         for (String raw : lore) {
             String line = Gens.plain(raw);
             String low = line.toLowerCase(Locale.ROOT);
-            if (low.contains("don't have enough") || low.contains("do not have enough")) return -1;
             if (low.equals("unlocked") || low.contains("maxed") || low.startsWith("you already")) return 2;
-            if (low.contains("click to purchase") || low.contains("click to buy")) return 1;
+            if (low.contains("don't have enough") || low.contains("do not have enough")) said = -1;
+            else if (low.contains("click to purchase") || low.contains("click to buy")) said = 1;
             Matcher m = COST.matcher(line);
             if (m.find() && cost >= 0) cost = have[kind(m.group(2))] < Integer.parseInt(m.group(1)) ? -1 : 1;
         }
-        return cost;
+        return cost != 0 ? cost : said;
     }
 
     private static int kind(String name) {

@@ -324,18 +324,22 @@ public final class StatsPlugin implements Plugin {
         ctx.game().say(Style.WARN + "Add your Hypixel key in Sources and keys to see stats");
     }
 
-    private boolean toldAurora;
+    private String toldAurora;
 
-    /** Once a session: stats come from Aurora's saved profiles, which can be behind. */
+    /** Once a session for each reason: stats come from Aurora's saved profiles, which can be behind. */
     void auroraNote() {
-        if (toldAurora) return;
-        toldAurora = true;
-        ctx.game().say("Stats from Aurora" + Style.SEP + "no Hypixel key, so they can be out of date");
+        String why = hypixel.hasKey() ? "Hypixel refused your key (expired?)" : "no Hypixel key";
+        if (why.equals(toldAurora)) return;
+        toldAurora = why;
+        ctx.game().say("Stats from Aurora" + Style.SEP + why + ", so they can be out of date");
     }
 
-    /** Where players' stats come from: Hypixel with the player's key, else Aurora's saved profiles, else null. */
+    /**
+     * Where players' stats come from: Hypixel with the player's key, else (no key, or Hypixel refused it,
+     * e.g. expired) Aurora's saved profiles, else null.
+     */
     Source statsFrom() {
-        if (hypixel.hasKey()) return hypixel;
+        if (hypixel.hasKey() && !hypixel.keyRefused()) return hypixel;
         return aurora != null && aurora.usable() ? aurora : null;
     }
 

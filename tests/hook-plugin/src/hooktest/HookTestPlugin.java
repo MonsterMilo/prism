@@ -267,6 +267,13 @@ public class HookTestPlugin implements Plugin {
         Setting<Integer> bind = gen.key("bind", "Bind", 54);
         Setting<Integer> color = gen.color("color", "Colour", 0xFFB37DFF);
         gen.picks("cols", "Test picks", 2, java.util.Arrays.asList("Alpha"), "Alpha", "Beta", "Gamma");
+        // live picks: options set while running (like party members); a pick stays when it's no longer an option
+        Setting<java.util.List<String>> live = gen.livePicks("live", "Live picks", 3);
+        live.options(java.util.Arrays.asList("Kai", "Jake"));
+        ctx.commands().register("liveopts", "Sets the live picks' options", call -> {
+            live.options(call.args());
+            ctx.log().info("live options " + live.options());
+        });
         gen.button("ping", "Ping", () -> ctx.log().info("button pressed on " + Thread.currentThread().getName()));
         // alerts: two kinds; /alert sends a few (two about the same player share a card)
         prism.api.alert.AlertKind probe = ctx.alerts().kind("probe", "Probe", 0xFFFF5555,
