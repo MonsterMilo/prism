@@ -54,6 +54,8 @@ public final class TagsPlugin implements Plugin {
     private static final int BATCH = 100, TRICK_BATCH = 16;
     /** TrickAPI's basic keys get 30 calls in 5 minutes with a cooldown: one call at most every 12 s. */
     private static final long TRICK_GAP = 12_000;
+    /** TrickAPI's turns (one per 10 s) are shared with Nicks: Tags waits for at most the next one. */
+    private static final long TRICK_TURN = 10_500;
 
     private PluginContext ctx;
     private Setting<Boolean> icons, above, score, verified, dcStart;
@@ -141,7 +143,7 @@ public final class TagsPlugin implements Plugin {
                 .key("X-API-Key").test("/v3/player/tags?name=Notch");
         aurora = ctx.sources().source("aurora", "Aurora", "Blacklist tags", "api.bordic.xyz").key("?key").optionalKey();
         tricklist = ctx.sources().source("tricklist", "TrickAPI", "Blacklist tags", "trickapi.duckdns.org")
-                .key("API-Key").test("/api/tricklist/view-tags?search=Notch").spacing(10_500);   // one turn every 10 s, shared with Nicks
+                .key("API-Key").test("/api/tricklist/view-tags?search=Notch").spacing(TRICK_TURN);
         xadia = ctx.sources().source("xadia", "Xadia", "Blacklist tags", "xadia.club").key("?key").test("/v1/key");
         zumo = ctx.sources().source("zumo", "Zumo", "Blacklist tags", "zed.fusion.ac").key("API-Key").test("/blacklist/tags/" + NOTCH);
         aubrey = ctx.sources().source("aubrey", "Aubrey", "Blacklist tags", "crash.rip").key("X-API-Key").test("/api/blacklist?uuid=" + NOTCH);
@@ -240,7 +242,7 @@ public final class TagsPlugin implements Plugin {
         List<UUID> players = players();
         if (usable(urchin)) batch("urchin", players, now, BATCH, part -> urchin.post("/v3/players", body("uuids", part)), Tag::urchin);
         if (usable(aurora)) batch("aurora", players, now, BATCH, part -> aurora.post("/v3/player/blacklist", body("uuids", part)), Tag::aurora);
-        if (usable(tricklist) && now - trickAt >= TRICK_GAP && tricklist.turnIn() == 0) {   // never makes a nick lookup wait
+        if (usable(tricklist) && now - trickAt >= TRICK_GAP && tricklist.turnIn() <= TRICK_TURN) {   // takes the next free turn, shared with Nicks
             if (batch("tricklist", players, now, TRICK_BATCH, part -> tricklist.get("/api/tricklist/view-tags?search=" + join(part)),
                     Tag::tricklist)) trickAt = now;
         }
