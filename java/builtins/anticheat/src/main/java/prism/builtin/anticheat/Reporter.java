@@ -98,8 +98,11 @@ final class Reporter {
             ctx.game().say(ctx.game().name(name) + " §7was already reported this game");
             return;
         }
+        long now = System.currentTimeMillis();
+        // you're watched from now on: a full second of standing still before the /wdr
+        if (current == null && queue.isEmpty()) movedAt = Math.max(movedAt, now);
         queue.add(new Job(name));
-        if (stillFor(System.currentTimeMillis()) < STILL_MS) ctx.game().say("Reporting " + ctx.game().name(name) + " §7when you stand still");
+        ctx.game().say("Reporting " + ctx.game().name(name) + "§7…", "§7Goes once you've stood still for a second");
         pump();
     }
 
@@ -111,6 +114,12 @@ final class Reporter {
     private long stillFor(long now) { return now - movedAt; }
 
     private void tick() {
+        // Only while a report is waiting or open: the player snapshot is shared for the whole tick, and
+        // taking it at the start of every tick would hand other plugins a stale one (the nick book).
+        if (current == null && queue.isEmpty()) {
+            seen = false;
+            return;
+        }
         LocalPlayer me = ctx.game().player();
         if (me != null) {
             long now = System.currentTimeMillis();
@@ -123,7 +132,7 @@ final class Reporter {
             pitch = me.pitch();
             seen = true;
         }
-        if (current != null || !queue.isEmpty()) pump();
+        pump();
     }
 
     private void pump() {
