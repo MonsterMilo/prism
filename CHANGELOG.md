@@ -5,6 +5,8 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Auto Dodge: no longer stops after 10 dodges in 15 minutes
+- Auto Dodge: plays a sound once you've left the lobby (Dodge row in Pregame's Alerts table: Sound, Card or Chat)
 - Stats when players talk: Hypixel's red lines like "Usage: /party chat <message>" no longer count as a player named Usage
 - /player: also shows the other Bed Wars tab columns you picked, like a Monthly row under the modes and the player's guild
 - Cheat checks: Kill Aura and KB Displace no longer both flag the same hits (after one flags, the other waits 3 seconds)
