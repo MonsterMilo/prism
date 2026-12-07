@@ -100,6 +100,7 @@ final class Cfg {
     double tellyRepeat = 3;
     double clutchVL = 2;
     double clutchMinScore = 1;
+    double clutchSnapFromPitch = 60;
     double fastPlaceRun = 7;
     double fastPlaceSecond = 15;
     double blockInMs = 400;
@@ -128,6 +129,7 @@ final class Cfg {
     double auraEnemyNear = 6;
     double displaceOtherAim = 40;
     double displaceBusyMs = 1500;
+    double fightOverlapMs = 3000;
     double snapBackDeg = 15;
     double snapHurtMs = 250;
     double auraAimReplay = 35;
