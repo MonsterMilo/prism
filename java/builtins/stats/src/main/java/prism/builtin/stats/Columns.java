@@ -15,7 +15,7 @@ import prism.api.settings.ColumnOption;
  * (all from the one player lookup) and their guild (its own lookup, so it asks first).
  */
 final class Columns {
-    static final String GUILD_WARNING = "Guild needs one more Hypixel lookup per player (guildmates share one). Add it?";
+    static final String GUILD_WARNING = "Guild uses an extra Hypixel lookup per player. Add it?";
     static final String MONTH_WARNING = "Monthly stats need an Aurora or Urchin key: one lookup per 10 players with Aurora,"
             + " one per player with Urchin. Add it?";
 
