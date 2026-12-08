@@ -83,6 +83,12 @@ public interface MenuModel {
 
         /** The sidebar group it's listed under ("Built-in", "Plugins"), or null for none. */
         default String group() { return null; }
+
+        /** The page's icon: a name from Prism's icon set (prism/icons.txt), or null for the page's usual one. */
+        default String icon() { return null; }
+
+        /** A plugin's own icon picture (icon=<file>.png), drawn in place of a named icon; null if none. */
+        default java.awt.image.BufferedImage iconImage() { return null; }
     }
 
     /** The id of the Sources and keys page. */

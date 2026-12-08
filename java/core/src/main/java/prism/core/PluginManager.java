@@ -61,8 +61,16 @@ final class PluginManager {
         final PluginSettings settings;   // null unless enabled
         /** Shipped inside Prism (a category like Stats): can be switched off, not removed. */
         final boolean builtin;
+        /** The plugin's own icon (icon=<file>.png), or null for a named or the default icon. */
+        final java.awt.image.BufferedImage iconImage;
 
         State(String file, PluginInfo info, boolean enabled, String error, PluginSettings settings, boolean builtin) {
+            this(file, info, enabled, error, settings, builtin, null);
+        }
+
+        State(String file, PluginInfo info, boolean enabled, String error, PluginSettings settings, boolean builtin,
+              java.awt.image.BufferedImage iconImage) {
+            this.iconImage = iconImage;
             this.file = file;
             this.info = info;
             this.enabled = enabled;
@@ -230,7 +238,7 @@ final class PluginManager {
     private void publish() {
         List<State> out = new ArrayList<>();
         for (Entry e : entries.values()) {
-            out.add(new State(e.file, e.info, e.loaded != null, e.error, e.loaded == null ? null : e.loaded.ctx.settings, e.source != null));
+            out.add(new State(e.file, e.info, e.loaded != null, e.error, e.loaded == null ? null : e.loaded.ctx.settings, e.source != null, e.iconImage));
         }
         // built-ins first, in their own order; then plugins by name
         out.sort((a, b) -> a.builtin != b.builtin ? (a.builtin ? -1 : 1)
@@ -265,6 +273,7 @@ final class PluginManager {
             e.source = out;
             try {
                 e.info = readInfo(out, file);
+                e.iconImage = readIcon(out, e.info);
             } catch (Throwable t) {
                 e.error = t.getMessage();
                 log.error("built-in " + name + " is broken: " + t.getMessage());
@@ -508,6 +517,7 @@ final class PluginManager {
         Entry e = new Entry(file, signature);
         try {
             e.info = readInfo(pluginsDir.resolve(file), file);
+            e.iconImage = readIcon(pluginsDir.resolve(file), e.info);
             if (trustEveryone) trusted.add(e.info.id());
             else e.untrusted = !trusted.contains(e.info.id()) && !Catalog.trusted(trustFile, Files.readAllBytes(pluginsDir.resolve(file)));
             for (Entry other : entries.values()) {
@@ -658,13 +668,45 @@ final class PluginManager {
             if (!validId(id)) throw new IOException(file + ": id must be lowercase letters, digits, - or _ (and not a Windows device name)");
             if (id.equals("prism")) throw new IOException(file + ": the id 'prism' is reserved");
             PluginInfo info = new PluginInfo(id, cap(p.getProperty("name", id), 60), cap(p.getProperty("version", "0"), 40), main,
-                    cap(p.getProperty("description", ""), 300), p.getProperty("prism", ""));
+                    cap(p.getProperty("description", ""), 300), p.getProperty("prism", ""), cap(p.getProperty("icon", "").trim(), 120));
             if (!info.minPrism().isEmpty() && Versions.compare(info.minPrism(), Prism.VERSION) > 0) {
                 throw new IOException(info.name() + " needs Prism " + info.minPrism() + " or newer (this is " + Prism.VERSION + ")");
             }
             return info;
         } catch (java.util.zip.ZipException e) {
             throw new IOException(file + " is not a valid jar");
+        }
+    }
+
+    /** Biggest icon=<file>.png Prism reads (bytes, and pixels across). */
+    static final int ICON_BYTES = 256 * 1024, ICON_PIXELS = 512;
+
+    /**
+     * A plugin's own icon: icon=<path>.png inside its jar. Null for a named icon, none, or a PNG that
+     * can't be read (the menu then shows the default icon; the reason goes to the log).
+     */
+    private java.awt.image.BufferedImage readIcon(Path jar, PluginInfo info) {
+        String path = info.icon();
+        if (!path.toLowerCase(java.util.Locale.ROOT).endsWith(".png")) return null;
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            ZipEntry entry = zip.getEntry(path.startsWith("/") ? path.substring(1) : path);
+            if (entry == null) throw new IOException("no " + path + " in the jar");
+            byte[] buf = new byte[ICON_BYTES + 1];
+            int n = 0, r;
+            try (InputStream in = zip.getInputStream(entry)) {
+                while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) n += r;
+            }
+            if (n > ICON_BYTES) throw new IOException(path + " is over " + ICON_BYTES / 1024 + " KB");
+            java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(
+                    new javax.imageio.stream.MemoryCacheImageInputStream(new java.io.ByteArrayInputStream(buf, 0, n)));
+            if (img == null) throw new IOException(path + " is not a PNG");
+            if (img.getWidth() > ICON_PIXELS || img.getHeight() > ICON_PIXELS) {
+                throw new IOException(path + " is over " + ICON_PIXELS + " pixels across");
+            }
+            return img;
+        } catch (Throwable t) {
+            log.warn(info.name() + "'s icon: " + t.getMessage());
+            return null;
         }
     }
 
@@ -799,6 +841,8 @@ final class PluginManager {
         String error;
         /** In the plugins folder by hand (not from the catalog) and the player hasn't said yes yet: kept off. */
         boolean untrusted;
+        /** icon=<file>.png, read from the jar; null for a named or the default icon. */
+        java.awt.image.BufferedImage iconImage;
 
         Entry(String file, String signature) {
             this.file = file;

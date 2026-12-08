@@ -259,7 +259,7 @@ public final class Menu implements View {
                 Paint.round(x + 6, iy, w - 12, 16, R_CTRL, T.navHover);
             }
             int ink = sel ? T.navActiveText : (p.enabled() ? T.navText : T.muted);
-            Icons.draw(p.id(), x + 17, iy + 8, sel ? T.navActiveText : Paint.alpha(ink, 0.8f));
+            Icons.draw(p, x + 17, iy + 8, sel ? T.navActiveText : Paint.alpha(ink, 0.8f));
             int dot = p.error() != null ? T.bad : !p.enabled() ? T.faint : p.toggleable() ? T.good : 0;   // Prism's own pages: none
             if (dot != 0) Paint.circle(x + w - 14, iy + 8, 1.6f, dot);
             Text.draw(Text.fit(p.title(), w - 44, BODY, sel), x + 27, iy + (16 - Text.height(BODY)) / 2, BODY, ink, sel);
@@ -514,7 +514,7 @@ public final class Menu implements View {
             Paint.round(x, y, w, rowH, R_CTRL, T.rowHover);
         }
         int ink = p.enabled() ? T.text : T.muted;
-        Icons.draw(p.id(), x + 10, y + rowH / 2, Paint.alpha(ink, 0.8f));
+        Icons.draw(p, x + 10, y + rowH / 2, Paint.alpha(ink, 0.8f));
         if (p.error() != null) Paint.circle(x + 16, y + rowH / 2 - 4, 1.6f, T.bad);
         float nameW = w - 60;
         Text.draw(Text.fit(p.title(), nameW, BODY, true), x + 20, y + (rowH - Text.height(BODY)) / 2, BODY, ink, true);

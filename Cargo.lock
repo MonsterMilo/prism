@@ -1690,6 +1690,7 @@ name = "prism-app"
 version = "0.52.0"
 dependencies = [
  "eframe",
+ "png",
  "prism-inject",
  "ring",
  "serde_json",

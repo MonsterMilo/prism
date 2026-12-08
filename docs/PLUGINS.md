@@ -32,6 +32,7 @@ version=1.0.0
 main=bedtimer.BedTimerPlugin
 description=Counts down to bed destruction
 prism=0.16.0
+icon=bed
 ```
 
 | Key | Meaning |
@@ -42,6 +43,33 @@ prism=0.16.0
 | `main` | Your class that implements `Plugin`, with a public no-argument constructor. |
 | `description` | One line, shown in the menu (what it does, 300 characters at most). |
 | `prism` | The oldest Prism version your plugin works with. Older Prism versions refuse to load it. |
+| `icon` | Its icon in the menu and the app: a name from the icon set below, or your own PNG. Optional. |
+
+### Icon
+
+Pick the icon that says what your plugin does. Prism draws it in the in-game menu, the app's sidebar
+and its plugin lists, in the theme's colours.
+
+**From the icon set**: `icon=<name>`, one of these:
+
+![Prism's icons](images/icons.png)
+
+`block`, `gear`, `key`, `plus`, `bars`, `chart`, `person`, `people`, `tag`, `hourglass`, `clock`,
+`shield`, `eye`, `map`, `compass`, `globe`, `home`, `dice`, `mask`, `hat`, `sparkle`, `star`, `heart`,
+`speaker`, `headphones`, `mic`, `music`, `chat`, `bell`, `bolt`, `fire`, `flag`, `bed`, `sword`,
+`pickaxe`, `crosshair`, `trophy`, `gem`, `cube`, `book`, `list`, `search`, `filter`, `bug`, `camera`,
+`lock`, `ban`, `check`, `terminal`, `wand`, `wrench`.
+
+The set lives in [`icons.txt`](../java/core/src/main/resources/prism/icons.txt) (a few lines of
+shapes per icon). Missing one that fits? Open a pull request that adds it there.
+
+**Your own**: put a PNG in your jar and name its path, like `icon=icon.png` (next to
+`plugin.properties`). Prism uses only its alpha (how see-through each pixel is) and tints it like
+the drawn icons, so draw it in one colour on a transparent background, as line art about 2 px thick
+at 64x64 to match the others. Square, at most 512x512 and 256 KB.
+
+With no `icon`, an unknown name or a PNG Prism can't read, the plugin gets the default icon (`block`).
+Older Prism versions ignore the line.
 
 ## 3. The plugin class
 

@@ -187,6 +187,7 @@ impl App {
 
     fn sidebar(&mut self, ctx: &egui::Context, clicks: &mut Clicks) {
         let t = self.theme;
+        self.sync_pictures(ctx);
         let panel = egui::SidePanel::left("nav")
             .exact_width(228.0)
             .resizable(false)
@@ -259,7 +260,7 @@ impl App {
                             for p in builtins {
                                 let page = Page::Plugin(p.file.clone());
                                 let on = !searching && self.page == page;
-                                if nav_item(ui, &t, on, Lead::Dot(dot_of(p)), &p.name, None).clicked() && !on {
+                                if nav_item(ui, &t, on, Lead::Plugin(self.look(p), dot_of(p)), &p.name, None).clicked() && !on {
                                     clicks.page = Some(page);
                                 }
                             }
@@ -275,7 +276,7 @@ impl App {
                                 .iter()
                                 .any(|(pid, _)| pid == &id)
                                 .then(|| "↑".to_string());
-                            let r = nav_item(ui, &t, on, Lead::Dot(dot), &p.name, badge)
+                            let r = nav_item(ui, &t, on, Lead::Plugin(self.look(p), dot), &p.name, badge)
                                 .on_hover_text(&p.file);
                             if r.clicked() && !on {
                                 clicks.page = Some(page);
@@ -1254,7 +1255,7 @@ impl App {
                         let mut on = !self.disabled.contains(&id);
                         widgets::card(ui, |ui| {
                             ui.horizontal(|ui| {
-                                widgets::letter_tile(ui, &p.name, if on { t.accent } else { t.muted }, 38.0);
+                                plugin_tile(ui, &self.look(&p), if on { t.accent } else { t.muted }, 38.0);
                                 ui.add_space(4.0);
                                 ui.vertical(|ui| {
                                     ui.set_max_width(ui.available_width() - 70.0);
@@ -1325,7 +1326,11 @@ impl App {
             let offer = self.offer(e);
             widgets::card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    widgets::letter_tile(ui, &e.name, t.accent, 44.0);
+                    // an installed plugin shows its icon; others their first letter
+                    match self.plugins.iter().find(|p| p.id.as_deref() == Some(e.id.as_str())) {
+                        Some(p) => plugin_tile(ui, &self.look(p), t.accent, 44.0),
+                        None => widgets::letter_tile(ui, &e.name, t.accent, 44.0),
+                    }
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.set_max_width(ui.available_width() - 130.0);
@@ -1525,6 +1530,27 @@ impl App {
 
     // -----------------------------------------------------------------------------------------
 
+    /// Textures for plugins' own icon pictures: made once per picture, dropped when it's gone.
+    fn sync_pictures(&mut self, ctx: &egui::Context) {
+        let pics: Vec<&std::sync::Arc<crate::icons::Picture>> = self.plugins.iter().filter_map(|p| p.picture.as_ref()).collect();
+        self.picture_textures.retain(|k, _| pics.iter().any(|p| &p.key == k));
+        for pic in pics {
+            if !self.picture_textures.contains_key(&pic.key) {
+                let img = egui::ColorImage::from_rgba_unmultiplied(pic.size, &pic.rgba);
+                let tex = ctx.load_texture(format!("plugin-icon-{}", pic.key), img, crate::icons::picture_options());
+                self.picture_textures.insert(pic.key.clone(), tex);
+            }
+        }
+    }
+
+    /// How plugin `p`'s icon is drawn.
+    fn look(&self, p: &files::PluginFile) -> PluginLook {
+        PluginLook {
+            name: p.icon.clone(),
+            picture: p.picture.as_ref().and_then(|pic| self.picture_textures.get(&pic.key).cloned()),
+        }
+    }
+
     /// Installed plugins with a newer version on the website: (plugin id, catalog entry).
     fn plugin_updates(&self) -> Vec<(String, catalog::Entry)> {
         let mut out = Vec::new();
@@ -1712,7 +1738,31 @@ impl App {
 
 enum Lead {
     Icon(Icon),
-    Dot(Color32),
+    /// a plugin: its icon on the left, its state as a dot on the right
+    Plugin(PluginLook, Color32),
+}
+
+/// A rounded tile with a plugin's icon, like widgets::letter_tile.
+fn plugin_tile(ui: &mut Ui, look: &PluginLook, color: Color32, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    ui.painter().rect_filled(rect, size * 0.28, color.gamma_multiply(0.14));
+    look.paint(ui.painter(), rect.shrink(size * 0.24), color);
+}
+
+/// How a plugin's icon is drawn: its picture, else its named icon (or the default).
+#[derive(Clone)]
+pub(crate) struct PluginLook {
+    name: String,
+    picture: Option<egui::TextureHandle>,
+}
+
+impl PluginLook {
+    fn paint(&self, p: &egui::Painter, rect: Rect, color: Color32) {
+        match &self.picture {
+            Some(tex) => crate::icons::paint_picture(p, rect, tex, color),
+            None => crate::icons::paint_named(p, rect, &self.name, color),
+        }
+    }
 }
 
 /// A sidebar entry, filled when it's the page shown.
@@ -1796,18 +1846,19 @@ fn nav_item(
     }
     let lead_c = pos2(rect.left() + 22.0, rect.center().y);
     let text_col = if on { t.nav_active_text } else { t.nav_text };
-    match lead {
+    match &lead {
         Lead::Icon(icon) => {
             let col = if on { t.accent } else { t.nav_text };
             widgets::paint_icon(
                 p,
                 Rect::from_center_size(lead_c, vec2(16.0, 16.0)),
-                icon,
+                *icon,
                 col,
             );
         }
-        Lead::Dot(c) => {
-            p.circle_filled(lead_c, 4.0, c);
+        Lead::Plugin(look, _) => {
+            let col = if on { t.accent } else { t.nav_text };
+            look.paint(p, Rect::from_center_size(lead_c, vec2(17.0, 17.0)), col);
         }
     }
     let fnt = if on {
@@ -1815,7 +1866,11 @@ fn nav_item(
     } else {
         widgets::font(14.0)
     };
-    let right = if badge.is_some() { 40.0 } else { 12.0 };
+    let dot = match &lead {
+        Lead::Plugin(_, c) => Some(*c),
+        _ => None,
+    };
+    let right = if badge.is_some() { 40.0 } else { 12.0 } + if dot.is_some() { 12.0 } else { 0.0 };
     let max_w = rect.width() - 40.0 - right;
     let galley = p.layout(label.to_string(), fnt, text_col, f32::INFINITY);
     let galley = if galley.size().x > max_w {
@@ -1838,11 +1893,14 @@ fn nav_item(
         galley,
         text_col,
     );
+    if let Some(c) = dot {
+        p.circle_filled(pos2(rect.right() - 14.0, rect.center().y), 3.0, c);
+    }
     if let Some(b) = badge {
         let g = p.layout_no_wrap(b, widgets::semi_font(11.0), t.accent_text);
         let w = (g.size().x + 12.0).max(20.0);
         let r = Rect::from_center_size(
-            pos2(rect.right() - 12.0 - w / 2.0, rect.center().y),
+            pos2(rect.right() - 12.0 - if dot.is_some() { 12.0 } else { 0.0 } - w / 2.0, rect.center().y),
             vec2(w, 18.0),
         );
         p.rect_filled(r, 9.0, t.accent);

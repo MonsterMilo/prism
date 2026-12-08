@@ -260,6 +260,8 @@ final class MenuService implements MenuModel {
         @Override public boolean enabled() { return s.enabled; }
         @Override public String error() { return s.error; }
         @Override public String group() { return s.builtin ? "Built-in" : "Plugins"; }
+        @Override public String icon() { return s.info == null || s.info.icon().isEmpty() ? null : s.info.icon(); }
+        @Override public java.awt.image.BufferedImage iconImage() { return s.iconImage; }
 
         @Override
         public void setEnabled(boolean on) {
