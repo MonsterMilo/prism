@@ -4,6 +4,21 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- Pregame: tagged party members no longer trigger Auto Dodge or get added to your snipers
+- Pregame: a party member who doesn't lead no longer dodges alone right after joining a party
+- Pregame: Auto Dodge on tagged players also covers "Hacker or Sniper"
+- Pregame: a player who talked in your last lobby no longer makes you dodge the next one
+- Pregame: /sniper list counts online players right; /sniper add says when the lookup failed instead of "No player named"
+- Blacklist Tags: only in Bed Wars, Duels and SkyWars games (not SkyBlock, Pit or Housing)
+- Blacklist Tags: no 5 s wait when your Hypixel key is refused; lookups waiting when you turn it off finish
+- Stats: watched replays no longer count in your session
+- Nicks: auto block skips nicks when your party is bigger than a team; a TrickAPI retry asks only TrickAPI
+- Cheat checks: [WDR] no longer eats your next menu (the shop) after a report that didn't go; a waiting report says when the game ended it
+- Cheat checks: points scored while the server lags don't count; a small Displace no longer mutes Kill Aura
+- Cheat checks: "Fast Mine" and "Auto Block" (your settings stay)
+- Shorter text in Pregame, Nicks, Blacklist Tags, Stats and Cheat checks; key hints all point to Sources and keys
+
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)
 - The app's sidebar shows each plugin's icon, with its on/off dot on the right

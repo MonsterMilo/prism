@@ -386,7 +386,7 @@ wait_for "$O" "${TAG}§7§e⚠ §7Add your Hypixel key"
 printf '{"off": ["aurora"], "keys": {"hypixel": "plain:%s"}}\n' "$(printf expiredkey | base64)" > "$W/home/config/prism.sources.json"
 wait_for "$W/home/config/prism.sources.state.json" '"status": "key refused"'
 printf '{"off": [], "keys": {"hypixel": "plain:%s"}}\n' "$(printf expiredkey | base64)" > "$W/home/config/prism.sources.json"
-wait_for "$O" "Stats from Aurora.*Hypixel refused your key.*out of date"
+wait_for "$O" "Stats from Aurora.*your Hypixel key was refused.*out of date"
 printf '{"off": ["aurora"]}\n' > "$W/home/config/prism.sources.json"   # Aurora off again, so Stats' columns can't come and go during this test
 for _ in $(seq 1 50); do python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if any(x["id"]=="aurora" and not x["enabled"] for x in s.get("sources", s) if isinstance(x, dict)) else 1)' "$W/home/config/prism.sources.state.json" 2>/dev/null && break; sleep 0.1; done; sleep 0.5
 say "/tabcol"
@@ -902,7 +902,7 @@ say "/prism set stats tab.columns Monthly FKDR, Monthly finals, Stars"
 wait_for "$C/stats.json" '"tab.columns": \["Monthly FKDR", "Monthly finals", "Stars"\]'
 flag location "mini4F BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"
 wait_for "$L" "location .*mini4F"
-wait_for "$O" "Add an Aurora or Urchin key in Stats to see monthly stats"
+wait_for "$O" "Add an Aurora or Urchin key in Sources and keys to see monthly stats"
 printf '{"keys": {"hypixel": "plain:%s", "urchin": "plain:%s"}}\n' "$(printf hypkey | base64)" "$(printf urkey | base64)" > "$C/prism.sources.json"
 for _ in $(seq 1 50); do tabkey; tabframe | grep -q "GAME TEXT §f2.50 at" && break; sleep 0.2; done
 F=$(tabframe)
@@ -1085,7 +1085,7 @@ flag system "Unblocked RealAuto."
 sleep 1
 grep "GAME CHAT" "$O" | grep -q "Unblocked RealAuto\." && fail "the auto unblock's line showed in chat"
 # an auto block says so in chat with an Unblock button (/unblock): Hypixel's lines hidden, even wrapped in dividers
-grep -q "${TAG}§7Auto-blocked §.AutoNick §a\[Unblock\] HOVER{§7Nobody could name this nick.* BUTTON{§a\[Unblock\]|§7Click to unblock §fAutoNick|RUN_COMMAND /unblock AutoNick}" "$O" || fail "no Auto-blocked line with an Unblock button"
+grep -q "${TAG}§7Auto-blocked §.AutoNick §a\[Unblock\] HOVER{§7Blocked until this nick is named.* BUTTON{§a\[Unblock\]|§7Click to unblock §fAutoNick|RUN_COMMAND /unblock AutoNick}" "$O" || fail "no Auto-blocked line with an Unblock button"
 flag team "UndoNick Blue §9§lB §9"
 flag tabadd "00000000-0000-1000-8000-0000000000a9 UndoNick -"
 for _ in $(seq 1 250); do [ "$(sent "/block add UndoNick")" -gt 0 ] && break; sleep 0.1; done   # lists first, as above
@@ -1173,7 +1173,7 @@ say "/tag TagGuy queue sniping"
 wait_for "$O" "Tagged §.TagGuy §7as a §cSniper §8(Urchin)"
 tr -d ' \n' < "$W/api-posts" | grep -q '/v3/tags?uuid=000000000000400080000000000000b1{"type":"sniper","reason":"queuesniping"}' || fail "/tag sent the wrong thing: $(cat "$W/api-posts")"
 say "/tag SkinNick he snipes"
-wait_for "$O" "SkinNick isn't in your game (nicks can't be tagged)"
+wait_for "$O" "SkinNick isn't in your game, or is a nick"
 grep -q '"key": "sources.source-urchin"' "$C/tags.schema.json" || fail "no Urchin key box in Blacklist Tags"
 grep -q '"source": "aurora"' "$C/nicks.schema.json" || fail "no Aurora key box in Nicks"
 grep -q "urkey\|trickkey\|xadkey" "$L" && fail "a key reached the log"
@@ -1440,7 +1440,7 @@ grep -q "Mate §7flagged" "$O" && fail "a teammate was flagged"
 say "/check Cheater"
 wait_for "$O" "${TAG}§7Cheat checks §8» §7§9Cheater"
 wait_for "$O" "§8├ §7Auto Block-Hit §8- §7§cflagged §8(VL 2) HOVER{§dAuto Block-Hit|.*|§7Last time: §fblocked with their sword"
-wait_for "$O" "§8├ §7AutoBlock §8- §7§eVL 1§8/2"
+wait_for "$O" "§8├ §7Auto Block §8- §7§eVL 1§8/2"
 say "/check Nobody"
 wait_for "$O" "Nothing seen from §.Nobody"
 # the [WDR] button: /wdr goes once you've stood still for a second
