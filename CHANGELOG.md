@@ -16,6 +16,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - App: each page and setup step opens at its own scroll position, not the last page's
 - App: folded sections show their description, like the menu
 - Shorter, plainer text in the app and on Visuals ("Chat heads" everywhere, "Saves instantly")
+- README: built-in features list and privacy notes are up to date
 
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)
