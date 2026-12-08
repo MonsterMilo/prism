@@ -21,7 +21,7 @@ import prism.api.settings.Section;
 import prism.api.settings.Setting;
 
 /**
- * Visuals: chat tabs, search, faces and a chat cleaner; the hotbar's selection sliding; hitboxes in
+ * Visuals: chat tabs, search, heads and a chat cleaner; the hotbar's selection sliding; hitboxes in
  * team colours; lobby sounds muted.
  */
 public final class VisualsPlugin implements Plugin {
@@ -49,13 +49,13 @@ public final class VisualsPlugin implements Plugin {
         Section c = ctx.settings().section("chat", "Chat");
         tabsOn = c.toggle("tabs", "Chat tabs", true).describe("Tabs on the line you type in: All, Party and Guild");
         searchOn = c.toggle("search", "Chat search", true).describe("A Search tab that finds recent messages as you type");
-        // faces need the chat drawn the game's way (not on Lunar): no switch where they can't show
-        if (chat != null && chat.headsAvailable()) headsOn = c.toggle("heads", "Chat heads", false).describe("Player faces before their messages");
+        // heads need the chat drawn the game's way (not on Lunar): no switch where they can't show
+        if (chat != null && chat.headsAvailable()) headsOn = c.toggle("heads", "Chat heads", false).describe("Player heads before their messages");
         cleaner.settings(ctx.settings().section("cleaner", "Chat cleaner"));
         Section g = ctx.settings().section("game", "In game");
         hotbarOn = g.toggle("hotbar", "Hotbar slide", false).describe("The selection box slides between slots");
-        hitboxesOn = g.toggle("hitboxes", "Team hitboxes", true).describe("Hitboxes (F3+B) in each player's team colour, arrows in their shooter's");
-        Setting<Boolean> storeAd = g.toggle("storead", "Hide tab ads", true).describe("Takes the MC.HYPIXEL.NET and STORE.HYPIXEL.NET lines out of the tab list");
+        hitboxesOn = g.toggle("hitboxes", "Team hitboxes", true).describe("F3+B hitboxes in each player's team colour");
+        Setting<Boolean> storeAd = g.toggle("storead", "Hide tab ads", true).describe("Hides the Hypixel IP and store lines in tab");
         storeAd.onChange(v -> applyStoreAd(v));
         applyStoreAd(storeAd.get());
         lobbyMute = g.toggle("lobbymute", "Mute lobby sounds", false).describe("Silences server sounds in main lobbies");

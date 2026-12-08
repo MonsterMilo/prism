@@ -296,6 +296,7 @@ final class Blocks {
             } else if (COOLDOWN.matcher(l).find() && lastCommand != null && now - lastCommandAt < 3000 && lines.length == 1) {
                 if (retried) {   // twice: it's dropped
                     retried = false;
+                    autoAdding.remove(lastCommand.substring(lastCommand.lastIndexOf(' ') + 1).toLowerCase(Locale.ROOT));
                     return false;
                 }
                 retried = true;   // once more, a turn later

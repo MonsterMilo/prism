@@ -11,6 +11,7 @@ public final class Button {
     private Button(String text, String hover, String command) {
         if (text == null || text.isEmpty()) throw new IllegalArgumentException("a button needs text");
         if (command == null || command.isEmpty()) throw new IllegalArgumentException("a button needs a command");
+        if (!command.startsWith("/")) throw new IllegalArgumentException("a button's command starts with /");
         this.text = text;
         this.hover = hover;
         this.command = command;
@@ -18,7 +19,9 @@ public final class Button {
 
     /**
      * A button: {@code text} (e.g. {@code "§a[Claim]"}), {@code hover} shown when the mouse is over
-     * it (null: none), {@code command} run when it's clicked.
+     * it (null: none), {@code command} run when it's clicked. The command starts with {@code /}.
+     *
+     * @throws IllegalArgumentException if text or command is empty, or the command doesn't start with {@code /}
      */
     public static Button of(String text, String hover, String command) { return new Button(text, hover, command); }
 

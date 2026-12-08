@@ -78,6 +78,7 @@ public final class Menu implements View {
         dragging = null;
         screens.open(mc);          // the screen it replaces gets its "closed" first
         MenuBridge.attach(this);
+        Keys.repeat(true);
     }
 
     boolean isOpen(Object mc) { return MenuBridge.attached() == this && screens.isOpen(mc); }
@@ -97,6 +98,7 @@ public final class Menu implements View {
 
     @Override
     public void closed() {
+        Keys.repeat(false);
         commitText();
         dragging = null;
         // these hold plugins' settings (and through them their class loaders): nothing kept once closed
@@ -178,10 +180,10 @@ public final class Menu implements View {
         }
         float opacity = model.opacity();
         Paint.rect(0, 0, W, H, T.dim);
-        float ww = clamp(W * 0.8f, 300, 520), wh = clamp(H * 0.84f, 190, 320);
+        float ww = clamp(W * 0.8f, 300, 520), wh = clamp(H * (H < 300 ? 0.9f : 0.84f), 190, 320);
         float rise = (1 - Paint.fade) * 6;
         float wx = Math.round((W - ww) / 2), wy = Math.round((H - wh) / 2 + rise);
-        float sw = Math.round(clamp(ww * 0.27f, 96, 140));
+        float sw = Math.round(clamp(ww * 0.27f, 112, 140));
 
         if (T.shadow != 0) Paint.shadow(wx, wy, ww, wh, R_WIN, 18, 4, T.shadow);
         if (T.glow != 0) Paint.shadow(wx, wy, ww, wh, R_WIN, 8, Paint.alpha(T.glow, 0.3f));
@@ -262,7 +264,7 @@ public final class Menu implements View {
             Icons.draw(p, x + 17, iy + 8, sel ? T.navActiveText : Paint.alpha(ink, 0.8f));
             int dot = p.error() != null ? T.bad : !p.enabled() ? T.faint : p.toggleable() ? T.good : 0;   // Prism's own pages: none
             if (dot != 0) Paint.circle(x + w - 14, iy + 8, 1.6f, dot);
-            Text.draw(Text.fit(p.title(), w - 44, BODY, sel), x + 27, iy + (16 - Text.height(BODY)) / 2, BODY, ink, sel);
+            Text.draw(Text.fit(p.title(), w - (dot != 0 ? 46 : 35), BODY, sel), x + 27, iy + (16 - Text.height(BODY)) / 2, BODY, ink, sel);
             String id = p.id();
             if (iy >= listTop && iy + 16 <= listBottom) hit("page:" + id, x + 6, iy, w - 12, 16, () -> {
                 clearSearch();
@@ -1990,6 +1992,7 @@ public final class Menu implements View {
             if (!h.id.startsWith(String.valueOf(colorOpen))) colorOpen = null;
             if (!h.id.startsWith(String.valueOf(listOpen))) listOpen = null;
             if (!h.id.startsWith(String.valueOf(addOpen))) closeAdd();
+            if (!h.id.equals(capturing)) capturing = null;   // clicked elsewhere: stop waiting for a key
             if (button == 1) {
                 Runnable back = prevChoice.get(h.id);
                 if (back != null) back.run();
@@ -2051,7 +2054,9 @@ public final class Menu implements View {
     @SuppressWarnings("unchecked")
     @Override
     public void keyTyped(char c, int key) {
+        if (Keys.repeated() && !searchFocused && focused == null) return;   // held keys repeat only while typing
         if (capturing != null) {
+            if (key == 0) return;                        // AltGr, dead keys: not a key to bind
             Setting<Integer> s = (Setting<Integer>) capturingSetting;
             capturing = null;
             if (key == 1) return;                        // Escape: cancel
@@ -2112,7 +2117,8 @@ public final class Menu implements View {
             close();
             return;
         }
-        if (c > 32 && c != 127 && !Character.isISOControl(c)) {   // typing anywhere starts a search
+        boolean catalog = "Drawer".equals(model.layout()) && drawerCatalog;   // no search box there
+        if (!catalog && c > 32 && c != 127 && !Character.isISOControl(c)) {   // typing anywhere starts a search
             commitText();
             searchFocused = true;
             search.append(c);

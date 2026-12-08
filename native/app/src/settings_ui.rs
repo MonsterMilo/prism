@@ -68,15 +68,18 @@ pub fn show(
                         }
                     });
                 });
-                if !open {
-                    return;
-                }
             } else {
                 widgets::section_label(ui, &sec.label);
             }
             if !sec.description.is_empty() {
+                // shown folded too, like the menu: it says what the section is
                 ui.label(RichText::new(&sec.description).size(12.5).color(t.muted));
-                ui.add_space(6.0); // room between the description and a lit row
+                if open {
+                    ui.add_space(6.0); // room between the description and a lit row
+                }
+            }
+            if !open {
+                return;
             }
             ui.spacing_mut().item_spacing.y = 2.0;
             if !sec.columns.is_empty() {

@@ -9,6 +9,11 @@ import java.util.function.Consumer;
 public interface EventBus {
     <E> Subscription on(Class<E> type, Consumer<? super E> handler);
 
-    /** Posts an event to every plugin. Returns the event so callers can read results back. */
+    /**
+     * Posts an event to every plugin. Returns the event so callers can read results back.
+     *
+     * @throws IllegalArgumentException for events only Prism posts: {@code prism.api.event.*},
+     *     {@code NickNamedEvent}, {@code PlayerTaggedEvent} and {@code PregameEvent}
+     */
     <E> E post(E event);
 }

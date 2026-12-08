@@ -287,8 +287,13 @@ final class Catalog {
             String sha = str(jar.get("sha256")).toLowerCase(Locale.ROOT);
             long size = jar.get("size") instanceof Number ? ((Number) jar.get("size")).longValue() : 0;
             String allowed = (downloads + repo + "/releases/download/").toLowerCase(Locale.ROOT);
-            boolean ok = PluginManager.validId(id) && !repo.isEmpty() && !repo.contains("..")
+            // what's left after ".../releases/download/" is exactly "<tag>/<file>"
+            String rest = jarUrl.length() >= allowed.length() ? jarUrl.substring(allowed.length()) : "";
+            String[] parts = rest.split("/", -1);
+            boolean ok = PluginManager.validId(id) && !builtinId(id) && validRepo(repo)
                     && jarUrl.toLowerCase(Locale.ROOT).startsWith(allowed) && !jarUrl.contains("..")
+                    && jarUrl.chars().noneMatch(c -> "%?#\\".indexOf(c) >= 0)
+                    && parts.length == 2 && !parts[0].isEmpty() && !parts[1].isEmpty()
                     && sha.matches("[0-9a-f]{64}") && size > 0 && size <= MAX_JAR;
             if (!ok) continue;
             String name = str(p.get("name"));
@@ -300,6 +305,19 @@ final class Catalog {
         }
         out.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
         return out;
+    }
+
+    /** "owner/name" as GitHub allows them. */
+    static boolean validRepo(String repo) {
+        int slash = repo.indexOf('/');
+        if (slash < 0) return false;
+        String owner = repo.substring(0, slash), name = repo.substring(slash + 1);
+        return owner.matches("[A-Za-z0-9-]{1,39}") && name.matches("[A-Za-z0-9._-]{1,100}") && !name.equals(".") && !name.equals("..");
+    }
+
+    /** A built-in plugin's id (or Prism's): the website can't offer one in its place. */
+    static boolean builtinId(String id) {
+        return id.equals("prism") || java.util.Arrays.asList(PluginManager.BUILTINS).contains(id);
     }
 
     static int compare(String a, String b) { return Versions.compare(a, b); }

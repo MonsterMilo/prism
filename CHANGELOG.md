@@ -6,6 +6,44 @@ next release go under "Unreleased" (main only releases when the version changes)
 
 ## Unreleased
 - Plugin API: `ChatReceiveEvent.byPrism()` tells when a chat line is the server showing what Prism or a plugin sent (like an auto `/pc` line), not something you typed
+- Pregame: tagged party members no longer trigger Auto Dodge or get added to your snipers
+- Pregame: a party member who doesn't lead no longer dodges alone right after joining a party
+- Pregame: Auto Dodge on tagged players also covers "Hacker or Sniper"
+- Pregame: a player who talked in your last lobby no longer makes you dodge the next one
+- Pregame: /sniper list counts online players right; /sniper add says when the lookup failed instead of "No player named"
+- Blacklist Tags: only in Bed Wars, Duels and SkyWars games (not SkyBlock, Pit or Housing)
+- Blacklist Tags: no 5 s wait when your Hypixel key is refused; lookups waiting when you turn it off finish
+- Stats: watched replays no longer count in your session
+- Nicks: auto block skips nicks when your party is bigger than a team; a TrickAPI retry asks only TrickAPI
+- Cheat checks: [WDR] no longer eats your next menu (the shop) after a report that didn't go; a waiting report says when the game ended it
+- Cheat checks: points scored while the server lags don't count; a small Displace no longer mutes Kill Aura
+- Cheat checks: "Fast Mine" and "Auto Block" (your settings stay)
+- Shorter text in Pregame, Nicks, Blacklist Tags, Stats and Cheat checks; key hints all point to Sources and keys
+- Sources: a "too many requests" answer with a decimal wait (like Discord's) now waits that long, not a minute
+- Plugin API: Button.of needs a command that starts with /
+- Plugins: the log warns when a plugin's command or alias is a server command like /p
+- Plugins: an icon PNG too big to use is refused before it's loaded
+- Plugin API: Scheduler.Task is a Subscription; TagsRequest, PlayerTaggedEvent and PregameEvent may still change
+- Plugin guide: covers Tab completion, live picks, alert buttons, keyRefused, Controls, TagsRequest and server command names; says plugins have full access
+- /prism plugins: says "No other plugins yet" under the built-in list
+- Get plugins in game: catalog entries are checked as strictly as in the app
+- Sniper finder: saves its list at world changes instead of every 30 seconds, so no hitch mid-game
+- Alert cards: waiting cards that went stale are dropped, and at most 20 wait
+- Start with Prism: works with a Windows user name in other alphabets when Windows has a short name for it, else says to use Inject
+- App: Reload no longer spins forever when the old Prism stays loaded in the game
+- Bug reports: the Windows profile folder name is taken out too, in any case
+- Helpers: the emerald timer no longer keeps the last game's Emerald III time
+- Helpers: Team status keeps showing "DC" and "out" after a teammate leaves the tab list
+- HUD editor: Reset all asks "Sure?" first, like the menu's Reset
+- Menu: holding Backspace or a letter repeats while typing, and held arrows keep nudging in the HUD editor
+- Menu: typing in Get plugins (Drawer layout) no longer starts a hidden search
+- Menu: clicking elsewhere stops waiting for a key, and AltGr or dead keys no longer unbind it
+- Stats: 3100+ stars show Hypixel's ✥
+- Menu: page names fit the sidebar at GUI scale 3 and 4, and the window uses more of small screens
+- App: each page and setup step opens at its own scroll position, not the last page's
+- App: folded sections show their description, like the menu
+- Shorter, plainer text in the app and on Visuals ("Chat heads" everywhere, "Saves instantly")
+- README: built-in features list and privacy notes are up to date
 
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)

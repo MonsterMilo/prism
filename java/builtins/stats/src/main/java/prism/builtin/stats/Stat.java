@@ -120,7 +120,7 @@ enum Stat {
         "aaab991", "44ccb33", "11955d1", "ccaa399", "55cc66e"};   // prestiges 2000 to 4000
 
     static String symbol(int star) {
-        return star < 1100 ? "✫" : star < 2100 ? "✪" : "⚝";
+        return star < 1100 ? "✫" : star < 2100 ? "✪" : star < 3100 ? "⚝" : "✥";
     }
 
     /** "[1234✪]" with each character in Hypixel's prestige colour. */

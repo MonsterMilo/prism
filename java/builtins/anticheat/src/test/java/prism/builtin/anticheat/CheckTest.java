@@ -466,6 +466,18 @@ public final class CheckTest {
         }
     }
 
+    /** A Displace point that doesn't flag leaves Kill Aura on; one that flags mutes it for a moment. */
+    static void overlap() {
+        Engine e = new Engine((p, check, vl, reason, t) -> { }, new Cfg());
+        Engine.Player p = new Engine.Player(1, "u", 0);
+        e.addDisplace(p, 1, "small turn", 1000);
+        ran++;
+        if (p.displaceFlagAt != 0) failed.add("Displace overlap: a point under the limit muted Kill Aura");
+        e.addDisplace(p, 1, "small turn", 1500);
+        ran++;
+        if (p.displaceFlagAt != 1500) failed.add("Displace overlap: a flag didn't mute Kill Aura");
+    }
+
     public static void main(String[] args) {
         blockHit();
         autoBlock();
@@ -483,6 +495,7 @@ public final class CheckTest {
         killAura();
         displace();
         antiFireball();
+        overlap();
         for (String f : failed) System.err.println("FAIL " + f);
         if (!failed.isEmpty()) System.exit(1);
         System.out.println("check test ok (" + ran + " moments)");

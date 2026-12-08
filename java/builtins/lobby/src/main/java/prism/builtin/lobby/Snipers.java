@@ -236,7 +236,8 @@ final class Snipers {
             String id = r.ok() ? Json.str(Json.parse(r.body()), "id") : null;
             String real = r.ok() ? Json.str(Json.parse(r.body()), "name") : null;
             if (id == null || id.length() != 32) {
-                ctx.game().say("No player named " + Style.VALUE + name);
+                boolean none = r.ok() || r.status() == 204 || r.status() == 404;
+                ctx.game().say(none ? "No player named " + Style.VALUE + name : "Couldn't look up " + Style.VALUE + name + Style.TEXT + ", try again");
                 return;
             }
             UUID uuid = UUID.fromString(id.replaceFirst("(\\w{8})(\\w{4})(\\w{4})(\\w{4})(\\w{12})", "$1-$2-$3-$4-$5"));
@@ -247,6 +248,7 @@ final class Snipers {
             finder.get(uuid).priority = true;   // ahead of the rest whenever due, until the game closes
             urgent.add(uuid);
             dirty = true;
+            save();
             ctx.game().say("Added " + ctx.game().name(real) + " to your snipers" + (on.get() ? "" : Style.DIM + " (Sniper finder is off)"));
         }));
     }
@@ -260,6 +262,7 @@ final class Snipers {
         finder.remove(e.id);
         urgent.remove(e.id);
         dirty = true;
+        save();
         ctx.game().say("Removed " + ctx.game().name(e.name));
     }
 
@@ -269,19 +272,20 @@ final class Snipers {
         int own = 0;
         for (Finder.Entry e : finder.all()) if (e.why == null || !e.why.startsWith(Finder.URCHIN) || e.manual) own++;
         if (own == 0) {
-            ctx.game().say("Nothing to clear" + Style.DIM + " (Urchin's snipers stay)");
+            ctx.game().say("Nothing to clear" + Style.DIM + " · Urchin's snipers stay");
             return;
         }
         if (now - clearAskedAt > CLEAR_CONFIRM) {
             clearAskedAt = now;
-            ctx.game().say("Clear " + Style.NUMBER + own + Style.TEXT + " snipers from your games and /sniper add? Type "
-                    + Style.VALUE + "/sniper clear" + Style.TEXT + " again to confirm" + Style.DIM + " (Urchin's stay)");
+            ctx.game().say("Clear " + Style.NUMBER + own + Style.TEXT + " of your snipers? Type "
+                    + Style.VALUE + "/sniper clear" + Style.TEXT + " again" + Style.DIM + " · Urchin's stay");
             return;
         }
         clearAskedAt = 0;
         int n = finder.clearOwn();
         urgent.removeIf(id -> finder.get(id) == null);
         dirty = true;
+        save();
         ctx.game().say("Cleared your snipers" + Style.DASH + Style.NUMBER + n);
     }
 
@@ -290,14 +294,15 @@ final class Snipers {
     private void showList(int page) {
         List<Finder.Entry> list = new ArrayList<>(finder.all());
         if (list.isEmpty()) {
-            ctx.game().say("No snipers yet" + Style.DASH + "players Blacklist Tags marks are added, or /sniper add <name>");
+            ctx.game().say("No snipers yet" + Style.DASH + "tagged snipers show up here, or /sniper add <name>"
+                    + (on.get() ? "" : Style.DIM + " · Sniper finder is off"));
             return;
         }
         long now = System.currentTimeMillis();
         list.sort(Comparator.comparingInt((Finder.Entry e) -> e.state.ordinal() == 0 ? 9 : e.state.ordinal()).thenComparingLong(e -> -e.onlineAt));
         int bw = 0, hidden = 0;
         for (Finder.Entry e : list) {
-            if (e.state == Finder.State.BEDWARS) bw++;
+            if (e.state == Finder.State.BEDWARS || e.state == Finder.State.ONLINE) bw++;
             if (e.state == Finder.State.HIDDEN) hidden++;
         }
         int pages = (list.size() + PAGE - 1) / PAGE;
@@ -332,6 +337,7 @@ final class Snipers {
     // ------------------------------------------------------------------ pregame
 
     private void onLocation(Location loc) {
+        if (dirty) save();   // the screen changes now, so a short hitch doesn't show
         boolean bw = loc != null && loc.is("BEDWARS") && loc.inGame() && loc.map() != null && loc.mode() != null;
         if (bw && pregame != null && loc.mode().equals(pregame.mode) && loc.map().equals(pregame.map) && !pregame.started
                 && System.currentTimeMillis() - pregame.at < 5_000) return;   // the same server told twice
@@ -436,7 +442,7 @@ final class Snipers {
             prunedAt = now;
             if (finder.prune(now) > 0) dirty = true;
         }
-        if (dirty && now - savedAt > 30_000) save();
+        if (dirty && now - savedAt > SAVE_EVERY) save();   // in case the game crashes; mostly saved at world changes
     }
 
     private void ask(Finder.Entry e, Source src, String path, Pregame p) {
@@ -489,6 +495,9 @@ final class Snipers {
             ctx.log().warn("couldn't read the sniper list: " + e.getMessage());
         }
     }
+
+    /** The list is saved at world changes and on stop; the timer only catches long stays in one world. */
+    private static final long SAVE_EVERY = 5 * 60_000L;
 
     private void save() {
         savedAt = System.currentTimeMillis();

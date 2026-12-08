@@ -43,12 +43,15 @@ pub fn send(home: &Path, note: &str) -> Result<(), String> {
 /// What's sent: the note, Prism's version, the system, and each log's end, cleaned.
 fn body(home: &Path, note: &str) -> Value {
     let keys = saved_keys(home);
-    let user = std::env::var("USERNAME").unwrap_or_default();
+    // the profile folder can differ from the user name (renamed account, Microsoft account)
+    let profile = std::env::var("USERPROFILE").unwrap_or_default();
+    let folder = profile.rsplit(['\\', '/']).next().unwrap_or_default().to_string();
+    let users = [std::env::var("USERNAME").unwrap_or_default(), folder];
     let mut logs = serde_json::Map::new();
     for name in LOGS {
         let Ok(text) = std::fs::read_to_string(home.join("logs").join(name)) else { continue };
         if !text.is_empty() {
-            logs.insert(name.into(), Value::String(scrub(tail(&text, LOG_TAIL), &keys, &user)));
+            logs.insert(name.into(), Value::String(scrub(tail(&text, LOG_TAIL), &keys, &users)));
         }
     }
     json!({
@@ -73,17 +76,37 @@ fn tail(text: &str, max: usize) -> &str {
 }
 
 /// Takes the player's keys and Windows user name out (logs never hold keys, but a report must not
-/// be how one leaks if a line ever did).
-fn scrub(text: &str, keys: &[String], user: &str) -> String {
+/// be how one leaks if a line ever did). `users`: the user name and the profile folder's name.
+fn scrub(text: &str, keys: &[String], users: &[String]) -> String {
     let mut out = text.to_string();
     for k in keys {
         out = out.replace(k.as_str(), "[key]");
     }
-    if user.len() >= 2 {
+    let mut users: Vec<&String> = users.iter().filter(|u| u.len() >= 2).collect();
+    users.sort_by_key(|u| std::cmp::Reverse(u.len()));   // "alice" before "al"
+    for user in users {
         for sep in ['\\', '/'] {
-            out = out.replace(&format!("{sep}Users{sep}{user}"), &format!("{sep}Users{sep}you"));
+            out = replace_folder(&out, &format!("{sep}users{sep}{user}"), &format!("{sep}Users{sep}you"));
         }
     }
+    out
+}
+
+/// Replaces `find` ignoring ASCII case (Windows paths do), only where a whole folder name ends.
+fn replace_folder(text: &str, find: &str, with: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let find = find.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while let Some(i) = lower[at..].find(&find) {
+        let start = at + i;
+        let end = start + find.len();
+        let whole = text[end..].chars().next().is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '.' | '_' | '-')));
+        out.push_str(&text[at..start]);
+        out.push_str(if whole { with } else { &text[start..end] });
+        at = end;
+    }
+    out.push_str(&text[at..]);
     out
 }
 
@@ -145,8 +168,14 @@ mod tests {
         let keys = saved_keys(&dir);
         assert_eq!(keys, vec!["secret-key-123".to_string()]);
         let log = std::fs::read_to_string(dir.join("logs").join("prism.log")).unwrap();
-        let clean = scrub(&log, &keys, "steve");
+        let clean = scrub(&log, &keys, &["steve".into(), String::new()]);
         assert_eq!(clean, "asked with [key]\nC:\\Users\\you\\AppData\\Roaming\\Prism\n");
+        // the profile folder's name, in any case, with either slash; a longer name that starts the same stays
+        let users = ["Steve".to_string(), "steve.home".to_string()];
+        assert_eq!(
+            scrub("C:\\USERS\\Steve.Home\\x c:/users/steve/y C:\\Users\\steven\\z", &[], &users),
+            "C:\\Users\\you\\x c:/Users/you/y C:\\Users\\steven\\z"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

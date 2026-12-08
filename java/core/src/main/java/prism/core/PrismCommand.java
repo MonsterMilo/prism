@@ -64,7 +64,7 @@ final class PrismCommand {
         List<PluginManager.State> builtin = new java.util.ArrayList<>(), own = new java.util.ArrayList<>();
         for (PluginManager.State s : plugins.states()) (s.builtin ? builtin : own).add(s);
         if (!builtin.isEmpty()) call.reply(line("Built in", builtin));
-        call.reply(own.isEmpty() ? "No plugins. Drop .jar files in the plugins folder." : line("Plugins §8(" + own.size() + ")", own));
+        call.reply(own.isEmpty() ? "No other plugins yet — /prism browse" : line("Plugins §8(" + own.size() + ")", own));
     }
 
     private static String line(String title, List<PluginManager.State> list) {

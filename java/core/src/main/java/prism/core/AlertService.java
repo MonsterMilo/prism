@@ -329,6 +329,7 @@ final class AlertService {
         final List<Part> parts = new ArrayList<>();
         final long born = System.currentTimeMillis();
         long duration, shown, expires;   // shown/expires 0 while waiting
+        long touched = born;   // the last alert added to it
 
         Card(String owner, String player, String key) {
             this.owner = owner;
@@ -359,15 +360,32 @@ final class AlertService {
         else part.text = text;
         card.parts.sort((a, b) -> Integer.compare(b.priority(), a.priority()));
         card.duration = Math.max(card.duration, ms);
+        card.touched = now;
         if (card.shown != 0) card.expires = Math.max(card.expires, now + ms);
         promote(now);
     }
 
-    /** Drops cards whose time is up and shows waiting ones while there's room. */
+    /** At most this many cards wait; past it, the lowest priority (then oldest) goes. */
+    static final int MAX_WAITING = 20;
+
+    /**
+     * Drops cards whose time is up and waiting ones gone stale (older than twice their time, at least
+     * 20 s: they're about a lobby you've likely left), keeps the queue short, and shows waiting ones while there's room.
+     */
     private void promote(long now) {
+        int waiting = 0;
         for (Iterator<Card> it = cards.iterator(); it.hasNext(); ) {
             Card c = it.next();
-            if (c.shown != 0 && now >= c.expires) it.remove();
+            if (c.shown != 0 ? now >= c.expires : now - c.touched > Math.max(2 * c.duration, 20_000)) it.remove();
+            else if (c.shown == 0) waiting++;
+        }
+        for (; waiting > MAX_WAITING; waiting--) {
+            Card drop = null;
+            for (Card c : cards) {
+                if (c.shown != 0) continue;
+                if (drop == null || c.priority() < drop.priority() || (c.priority() == drop.priority() && c.touched < drop.touched)) drop = c;
+            }
+            cards.remove(drop);
         }
         int max = Math.max(1, onScreen.get());
         while (true) {
