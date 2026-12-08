@@ -14,6 +14,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - /prism plugins: says "No other plugins yet" under the built-in list
 - Get plugins in game: catalog entries are checked as strictly as in the app
 - Sniper finder: saves its list at world changes instead of every 30 seconds, so no hitch mid-game
+- Alert cards: waiting cards that went stale are dropped, and at most 20 wait
 
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)
