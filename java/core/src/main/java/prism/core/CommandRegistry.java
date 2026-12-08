@@ -226,6 +226,12 @@ final class CommandRegistry {
                 log.warn(PREFIX + command.name() + " is already " + taken.ownerName + "'s; " + name
                         + "'s is " + PREFIX + id + ":" + command.name());
             }
+            if (SERVER.contains(command.name())) {
+                log.warn(PREFIX + command.name() + " is a server command; " + name + "'s is " + PREFIX + id + ":" + command.name());
+            }
+            for (String alias : command.aliases()) {
+                if (SERVER.contains(alias)) log.warn(PREFIX + alias + " is a server command, so " + name + "'s alias " + alias + " doesn't answer");
+            }
             entries.add(e);
             mine.add(e);
             return () -> {
