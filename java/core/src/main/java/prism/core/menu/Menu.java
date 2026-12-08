@@ -78,6 +78,7 @@ public final class Menu implements View {
         dragging = null;
         screens.open(mc);          // the screen it replaces gets its "closed" first
         MenuBridge.attach(this);
+        Keys.repeat(true);
     }
 
     boolean isOpen(Object mc) { return MenuBridge.attached() == this && screens.isOpen(mc); }
@@ -97,6 +98,7 @@ public final class Menu implements View {
 
     @Override
     public void closed() {
+        Keys.repeat(false);
         commitText();
         dragging = null;
         // these hold plugins' settings (and through them their class loaders): nothing kept once closed
@@ -1990,6 +1992,7 @@ public final class Menu implements View {
             if (!h.id.startsWith(String.valueOf(colorOpen))) colorOpen = null;
             if (!h.id.startsWith(String.valueOf(listOpen))) listOpen = null;
             if (!h.id.startsWith(String.valueOf(addOpen))) closeAdd();
+            if (!h.id.equals(capturing)) capturing = null;   // clicked elsewhere: stop waiting for a key
             if (button == 1) {
                 Runnable back = prevChoice.get(h.id);
                 if (back != null) back.run();
@@ -2051,7 +2054,9 @@ public final class Menu implements View {
     @SuppressWarnings("unchecked")
     @Override
     public void keyTyped(char c, int key) {
+        if (Keys.repeated() && !searchFocused && focused == null) return;   // held keys repeat only while typing
         if (capturing != null) {
+            if (key == 0) return;                        // AltGr, dead keys: not a key to bind
             Setting<Integer> s = (Setting<Integer>) capturingSetting;
             capturing = null;
             if (key == 1) return;                        // Escape: cancel
@@ -2112,7 +2117,8 @@ public final class Menu implements View {
             close();
             return;
         }
-        if (c > 32 && c != 127 && !Character.isISOControl(c)) {   // typing anywhere starts a search
+        boolean catalog = "Drawer".equals(model.layout()) && drawerCatalog;   // no search box there
+        if (!catalog && c > 32 && c != 127 && !Character.isISOControl(c)) {   // typing anywhere starts a search
             commitText();
             searchFocused = true;
             search.append(c);
