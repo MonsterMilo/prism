@@ -697,16 +697,34 @@ final class PluginManager {
                 while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) n += r;
             }
             if (n > ICON_BYTES) throw new IOException(path + " is over " + ICON_BYTES / 1024 + " KB");
-            java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(
-                    new javax.imageio.stream.MemoryCacheImageInputStream(new java.io.ByteArrayInputStream(buf, 0, n)));
-            if (img == null) throw new IOException(path + " is not a PNG");
-            if (img.getWidth() > ICON_PIXELS || img.getHeight() > ICON_PIXELS) {
-                throw new IOException(path + " is over " + ICON_PIXELS + " pixels across");
-            }
-            return img;
+            return decodeIcon(buf, n, path);
         } catch (Throwable t) {
             log.warn(info.name() + "'s icon: " + t.getMessage());
             return null;
+        }
+    }
+
+    /** Decodes a PNG, checking the size in its header first so a huge picture is never set aside in memory. */
+    static java.awt.image.BufferedImage decodeIcon(byte[] buf, int n, String path) throws IOException {
+        try (javax.imageio.stream.ImageInputStream in = new javax.imageio.stream.MemoryCacheImageInputStream(
+                new java.io.ByteArrayInputStream(buf, 0, n))) {
+            java.util.Iterator<javax.imageio.ImageReader> readers = javax.imageio.ImageIO.getImageReadersByFormatName("png");
+            if (!readers.hasNext()) throw new IOException("can't read PNGs here");
+            javax.imageio.ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                int w, h;
+                try {
+                    w = reader.getWidth(0);
+                    h = reader.getHeight(0);
+                } catch (IOException e) {
+                    throw new IOException(path + " is not a PNG");
+                }
+                if (w > ICON_PIXELS || h > ICON_PIXELS) throw new IOException(path + " is over " + ICON_PIXELS + " pixels across");
+                return reader.read(0);
+            } finally {
+                reader.dispose();
+            }
         }
     }
 
