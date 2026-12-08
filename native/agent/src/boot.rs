@@ -238,12 +238,13 @@ extern "system" fn n_add_to_boot(env: *mut JNIEnv, _: jclass, jar: jstring) -> j
 }
 
 fn retransform(_env: *mut JNIEnv, target: jclass, transformer: jobject) -> jint {
+    // the lock first: finish() clears JVMTI under it, so the pointer read after it is still live
+    let _one = RETRANSFORM.lock().unwrap_or_else(|e| e.into_inner());
     let p = JVMTI.load(Ordering::SeqCst);
     if p.is_null() || target.is_null() {
         return -1;
     }
     let ti: Jvmti = unsafe { std::mem::transmute(p) };
-    let _one = RETRANSFORM.lock().unwrap_or_else(|e| e.into_inner());
     ACTIVE.with(|a| a.set(Some((target as usize, transformer as usize))));
     ti.class_file_load_hook_events(true);
     let r = ti.retransform(target);
