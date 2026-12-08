@@ -56,14 +56,69 @@ pub fn start(l: &Launcher, dll: &Path, bin: &Path, build: &str) -> Result<(), St
     if prism_inject::running(&l.exe) {
         return Err(format!("Close {} first (also from the tray), then press Start again", l.name));
     }
+    let dll = ansi_path(dll)
+        .ok_or("Start with Prism doesn't work with this Windows user name. Use Inject instead.")?;
     std::fs::write(bin.join("launch-build"), build).map_err(|e| format!("Couldn't save: {e}"))?;
-    let opts = tool_options(std::env::var("JAVA_TOOL_OPTIONS").ok().as_deref(), dll);
+    let opts = tool_options(std::env::var("JAVA_TOOL_OPTIONS").ok().as_deref(), &dll);
     let mut cmd = std::process::Command::new(&l.exe);
     cmd.env("JAVA_TOOL_OPTIONS", opts);
     if let Some(dir) = l.exe.parent() {
         cmd.current_dir(dir);
     }
     cmd.spawn().map(|_| ()).map_err(|e| format!("Couldn't start {}: {e}", l.name))
+}
+
+/// The DLL's path as the game's Java can read it: Java reads JAVA_TOOL_OPTIONS in the ANSI code
+/// page, and an -agentpath it can't open stops the game from starting. A path with characters outside
+/// that code page goes by its short (8.3) name; None when there's none.
+#[cfg(windows)]
+fn ansi_path(dll: &Path) -> Option<PathBuf> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows_sys::Win32::Globalization::{GetACP, WideCharToMultiByte, CP_ACP, CP_UTF8, WC_NO_BEST_FIT_CHARS};
+    use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+
+    fn fits(p: &Path) -> bool {
+        if p.to_string_lossy().is_ascii() || unsafe { GetACP() } == CP_UTF8 {
+            return true;
+        }
+        let wide: Vec<u16> = p.as_os_str().encode_wide().collect();
+        let mut lossy = 0;
+        let n = unsafe {
+            WideCharToMultiByte(
+                CP_ACP,
+                WC_NO_BEST_FIT_CHARS,
+                wide.as_ptr(),
+                wide.len() as i32,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null(),
+                &mut lossy,
+            )
+        };
+        n > 0 && lossy == 0
+    }
+
+    if fits(dll) {
+        return Some(dll.to_path_buf());
+    }
+    let wide: Vec<u16> = dll.as_os_str().encode_wide().chain(Some(0)).collect();
+    let need = unsafe { GetShortPathNameW(wide.as_ptr(), std::ptr::null_mut(), 0) };
+    if need == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; need as usize];
+    let n = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), need) };
+    if n == 0 || n >= need {
+        return None;
+    }
+    buf.truncate(n as usize);
+    let short = PathBuf::from(std::ffi::OsString::from_wide(&buf));
+    fits(&short).then_some(short)
+}
+
+#[cfg(not(windows))]
+fn ansi_path(dll: &Path) -> Option<PathBuf> {
+    Some(dll.to_path_buf())
 }
 
 #[cfg(test)]
