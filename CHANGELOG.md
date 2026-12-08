@@ -4,6 +4,9 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- Sources: a "too many requests" answer with a decimal wait (like Discord's) now waits that long, not a minute
+
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)
 - The app's sidebar shows each plugin's icon, with its on/off dot on the right

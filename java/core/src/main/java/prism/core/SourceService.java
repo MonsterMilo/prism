@@ -517,6 +517,9 @@ final class SourceService {
     }
 
     private Reply request(Def d, String hostName, boolean optional, String method, String path, String body, boolean testing) {
+        if (!testing) synchronized (d) {   // a 429 came in while this one waited its turn
+            if (System.currentTimeMillis() < d.restUntil) return Answer.refused("rate limited");
+        }
         if (!testing && !isEnabled(d.id)) return Answer.refused("turned off");
         String key = null;
         if (d.where != null) {
@@ -670,18 +673,46 @@ final class SourceService {
 
     private static final long REST_MS = 60_000;
     private static final java.util.regex.Pattern REMAINING_MS = java.util.regex.Pattern.compile("\"timeRemainingMs\"\\s*:\\s*(\\d{1,9})");
+    private static final java.util.regex.Pattern RETRY_AFTER = java.util.regex.Pattern.compile("\"retry_after\"\\s*:\\s*(\\d{1,6}(?:\\.\\d{1,6})?)");
 
-    /** A 429: the source rests as long as it says (Retry-After, or TrickAPI's timeRemainingMs), else a minute. */
+    /**
+     * A 429: the source rests as long as it says (Retry-After in seconds, TrickAPI's timeRemainingMs, or Discord's
+     * retry_after in seconds), else a minute.
+     */
     private void blockOther(Def d, Answer a) {
-        Integer after = number(a.header("Retry-After"));
-        long ms = after != null ? after * 1000L : REST_MS;
-        java.util.regex.Matcher m = REMAINING_MS.matcher(a.body == null ? "" : a.body);
-        if (after == null && m.find()) ms = Long.parseLong(m.group(1));
-        ms = Math.min(Math.max(ms, 1_000), 15 * 60_000L);
+        long ms = restMs(a.header("Retry-After"), a.body);
         synchronized (d) {
             d.restUntil = Math.max(d.restUntil, System.currentTimeMillis() + ms);
         }
         setStatus(d, false, "rate limited");
+    }
+
+    /** How long a 429 says to wait, between 1 s and 15 min. */
+    static long restMs(String retryAfter, String body) {
+        Long ms = seconds(retryAfter);
+        String b = body == null ? "" : body;
+        if (ms == null) {
+            java.util.regex.Matcher m = REMAINING_MS.matcher(b);
+            if (m.find()) ms = Long.parseLong(m.group(1));
+        }
+        if (ms == null) {
+            java.util.regex.Matcher m = RETRY_AFTER.matcher(b);
+            if (m.find()) ms = seconds(m.group(1));
+        }
+        if (ms == null) ms = REST_MS;
+        return Math.min(Math.max(ms, 1_000), 15 * 60_000L);
+    }
+
+    /** "2" or "0.4" seconds, as ms rounded up; null when it isn't a number. */
+    private static Long seconds(String s) {
+        if (s == null) return null;
+        try {
+            double v = Double.parseDouble(s.trim());
+            if (Double.isNaN(v) || v < 0 || v > 86_400) return null;
+            return (long) Math.ceil(v * 1000);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /** A request went through: a "rate limited" from earlier is over. */
