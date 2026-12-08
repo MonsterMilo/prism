@@ -11,6 +11,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Plugins: an icon PNG too big to use is refused before it's loaded
 - Plugin API: Scheduler.Task is a Subscription; TagsRequest, PlayerTaggedEvent and PregameEvent may still change
 - Plugin guide: covers Tab completion, live picks, alert buttons, keyRefused, Controls, TagsRequest and server command names; says plugins have full access
+- /prism plugins: says "No other plugins yet" under the built-in list
 
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)
