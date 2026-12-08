@@ -57,6 +57,10 @@ final class Snipers {
     private static final long READY_WAIT = 2_500, ROUND_EVERY = 15_000, JOIN_ROUND_GAP = 3_000;
     /** "No snipers found" waits this long for the first round's answers. */
     private static final long NONE_WAIT = 20_000;
+    /** "No snipers found" isn't said this close to the start, or once the game started. */
+    private static final long NONE_LATE = 5_000;
+    /** Time left before the game starts (from Pregame), Long.MAX_VALUE when unknown. */
+    java.util.function.LongSupplier timeLeft = () -> Long.MAX_VALUE;
     private static final String START_LINE = "Protect your bed and destroy the enemy beds.";
     /** How often the shared Urchin list is asked for changes, and again after a failure. */
     private static final long SYNC_EVERY = 5 * 60_000, SYNC_RETRY = 60_000;
@@ -411,6 +415,7 @@ final class Snipers {
         boolean allIn = p.answered.containsAll(p.firstRound);
         if (!allIn && now - p.firstRoundAt < NONE_WAIT) return;
         p.noneSaid = true;
+        if (p.started || timeLeft.getAsLong() < NONE_LATE) return;
         if (!p.alerted.isEmpty()) return;
         int checked = 0;
         for (UUID id : p.firstRound) if (p.answered.contains(id)) checked++;

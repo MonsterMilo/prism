@@ -99,8 +99,6 @@ public final class LobbyPlugin implements Plugin {
     private final Set<String> party = new HashSet<>();
     private int partyCount = -1;   // from the Mod API (you too), -1 = not known
     private boolean asked, answered, askDone;
-    /** Whether you lead your party (true when you're not in one), from the Mod API. */
-    private boolean leading = true;
     private long askAt;
 
     // dodging, across lobbies
@@ -115,7 +113,7 @@ public final class LobbyPlugin implements Plugin {
     // this lobby
     private int lobbyId;
     private boolean pregame, started, dodged, openDodged, mineWaiting;
-    /** A dodge command went out for this lobby (not just decided: a non-leader doesn't leave). */
+    /** A dodge command went out for this lobby. */
     private boolean leaving;
     private long startAt;
     private int count, max, before;
@@ -170,6 +168,7 @@ public final class LobbyPlugin implements Plugin {
         command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge").needs(dodgeOn);
         dodgeAlert = ctx.alerts().kind("dodge", "Dodge", 0xFF55FFFF, Route.SOUND).sound("note.pling", 0.8f);
 
+        snipers.timeLeft = this::timeLeft;
         snipers.start(ctx, ctx.settings().section("snipers", "Sniper finder").describe("Known snipers on your mode and map"));
 
         Section pc = ctx.settings().section("partychat", "Party chat").describe("Only while you're in a party");
@@ -366,8 +365,6 @@ public final class LobbyPlugin implements Plugin {
             if (lobby != lobbyId) return;
             if (p != null) {
                 partyCount = p.inParty() ? p.members().size() : 0;
-                java.util.UUID me = ctx.game().player() == null ? null : ctx.game().player().uuid();
-                leading = !p.inParty() || p.leader() == null || p.leader().equals(me);
                 answered = true;
             }
             askDone = true;
@@ -380,10 +377,7 @@ public final class LobbyPlugin implements Plugin {
         for (Pattern re : PARTY_ADD) {
             Matcher m = re.matcher(text);
             if (m.matches()) {
-                if (text.startsWith("You have joined")) {   // someone else's party: they lead it
-                    party.clear();
-                    leading = false;
-                }
+                if (text.startsWith("You have joined")) party.clear();
                 if (!m.group(1).equalsIgnoreCase(me)) party.add(m.group(1).toLowerCase(Locale.ROOT));
                 partyCount = -1;
                 return true;
@@ -401,7 +395,6 @@ public final class LobbyPlugin implements Plugin {
             if (re.matcher(text).matches()) {
                 party.clear();
                 partyCount = 0;
-                leading = true;
                 return true;
             }
         }
@@ -843,11 +836,6 @@ public final class LobbyPlugin implements Plugin {
     }
 
     private void dodge(String what, String partyNotice) {
-        if (partySize() > 1 && !leading) {   // leaving alone would split the party: only its leader dodges
-            dodged = true;
-            say(what + " §8· not dodging, you're not party leader");
-            return;
-        }
         dodged = true;
         say("§cDodging" + Style.SEP + what);
         leaving = true;
