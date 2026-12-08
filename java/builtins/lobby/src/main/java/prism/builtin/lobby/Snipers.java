@@ -248,6 +248,7 @@ final class Snipers {
             finder.get(uuid).priority = true;   // ahead of the rest whenever due, until the game closes
             urgent.add(uuid);
             dirty = true;
+            save();
             ctx.game().say("Added " + ctx.game().name(real) + " to your snipers" + (on.get() ? "" : Style.DIM + " (Sniper finder is off)"));
         }));
     }
@@ -261,6 +262,7 @@ final class Snipers {
         finder.remove(e.id);
         urgent.remove(e.id);
         dirty = true;
+        save();
         ctx.game().say("Removed " + ctx.game().name(e.name));
     }
 
@@ -283,6 +285,7 @@ final class Snipers {
         int n = finder.clearOwn();
         urgent.removeIf(id -> finder.get(id) == null);
         dirty = true;
+        save();
         ctx.game().say("Cleared your snipers" + Style.DASH + Style.NUMBER + n);
     }
 
@@ -334,6 +337,7 @@ final class Snipers {
     // ------------------------------------------------------------------ pregame
 
     private void onLocation(Location loc) {
+        if (dirty) save();   // the screen changes now, so a short hitch doesn't show
         boolean bw = loc != null && loc.is("BEDWARS") && loc.inGame() && loc.map() != null && loc.mode() != null;
         if (bw && pregame != null && loc.mode().equals(pregame.mode) && loc.map().equals(pregame.map) && !pregame.started
                 && System.currentTimeMillis() - pregame.at < 5_000) return;   // the same server told twice
@@ -438,7 +442,7 @@ final class Snipers {
             prunedAt = now;
             if (finder.prune(now) > 0) dirty = true;
         }
-        if (dirty && now - savedAt > 30_000) save();
+        if (dirty && now - savedAt > SAVE_EVERY) save();   // in case the game crashes; mostly saved at world changes
     }
 
     private void ask(Finder.Entry e, Source src, String path, Pregame p) {
@@ -491,6 +495,9 @@ final class Snipers {
             ctx.log().warn("couldn't read the sniper list: " + e.getMessage());
         }
     }
+
+    /** The list is saved at world changes and on stop; the timer only catches long stays in one world. */
+    private static final long SAVE_EVERY = 5 * 60_000L;
 
     private void save() {
         savedAt = System.currentTimeMillis();

@@ -530,6 +530,7 @@ impl App {
         self.busy.retain(|pid| live.contains(pid) && !injected.contains(pid));
         // Prism stayed in the game after an unload: nothing more will happen until it restarts
         self.unloading.retain(|pid| snap.agent.get(pid).map(String::as_str) != Some("stayed loaded"));
+        self.reloading.retain(|pid| snap.agent.get(pid).map(String::as_str) != Some("stayed loaded"));
         for (pid, line) in &snap.agent {
             if self.agent.get(pid) != Some(line) {
                 if let Some(why) = line.strip_prefix("failed: ") {

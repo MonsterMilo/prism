@@ -19,6 +19,19 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Cheat checks: points scored while the server lags don't count; a small Displace no longer mutes Kill Aura
 - Cheat checks: "Fast Mine" and "Auto Block" (your settings stay)
 - Shorter text in Pregame, Nicks, Blacklist Tags, Stats and Cheat checks; key hints all point to Sources and keys
+- Sources: a "too many requests" answer with a decimal wait (like Discord's) now waits that long, not a minute
+- Plugin API: Button.of needs a command that starts with /
+- Plugins: the log warns when a plugin's command or alias is a server command like /p
+- Plugins: an icon PNG too big to use is refused before it's loaded
+- Plugin API: Scheduler.Task is a Subscription; TagsRequest, PlayerTaggedEvent and PregameEvent may still change
+- Plugin guide: covers Tab completion, live picks, alert buttons, keyRefused, Controls, TagsRequest and server command names; says plugins have full access
+- /prism plugins: says "No other plugins yet" under the built-in list
+- Get plugins in game: catalog entries are checked as strictly as in the app
+- Sniper finder: saves its list at world changes instead of every 30 seconds, so no hitch mid-game
+- Alert cards: waiting cards that went stale are dropped, and at most 20 wait
+- Start with Prism: works with a Windows user name in other alphabets when Windows has a short name for it, else says to use Inject
+- App: Reload no longer spins forever when the old Prism stays loaded in the game
+- Bug reports: the Windows profile folder name is taken out too, in any case
 
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)

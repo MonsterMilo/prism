@@ -945,7 +945,7 @@ impl App {
             }
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Keys are encrypted and only sent to each source's own site. Plugins run in your game: install ones you trust.")
+                RichText::new("Keys stay encrypted on this PC; Prism sends each only to its own site. Plugins have full access: install only ones you trust.")
                     .size(12.0)
                     .color(t.faint),
             );
@@ -1242,7 +1242,7 @@ impl App {
                     }
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("Keys stay encrypted on this PC and only go to each source's own site.")
+                        RichText::new("Keys stay encrypted on this PC; Prism sends each only to its own site. Plugins have full access: install only ones you trust.")
                             .size(12.0)
                             .color(t.faint),
                     );

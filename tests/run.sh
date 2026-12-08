@@ -74,6 +74,9 @@ plugins = [
     {"id": "future", "name": "Future", "repo": "test/example", "version": "1.0.0", "prism": "99.0.0", "jar": pin},
     {"id": "tampered", "name": "Tampered", "repo": "test/example", "version": "1.0.0", "jar": dict(pin, sha256="0" * 64)},
     {"id": "elsewhere", "name": "Elsewhere", "repo": "test/other", "version": "1.0.0", "jar": pin},
+    {"id": "encoded", "name": "Encoded", "repo": "test/example", "version": "1.0.0",
+     "jar": dict(pin, url=base + "test/example/releases/download/%2e%2e/%2e%2e/other/releases/download/v1/example.jar")},
+    {"id": "stats", "name": "Fake Stats", "repo": "test/example", "version": "9.0.0", "jar": pin},
 ]
 open(os.path.join(site, "catalog"), "w").write(json.dumps({"plugins": plugins}))
 PY
@@ -1486,6 +1489,8 @@ wait_for "$W/home/logs/prism.log" "installed example 1.5.0"
 [ "$(ls "$W/home/plugins" | grep -c example)" = 1 ] || fail "the update didn't replace example.jar"
 hit "card:future" >/dev/null && fail "a plugin needing a newer Prism could be installed"
 grep -q "card:elsewhere" "$W/home/logs/prism.log" && fail "a jar from another repo was listed"
+grep -q "card:encoded" "$W/home/logs/prism.log" && fail "a jar with an encoded path was listed"
+grep -q "card:stats" "$W/home/logs/prism.log" && fail "a catalog entry with a built-in id was listed"
 flag key 1
 screen_is null
 flag type "/prism install tampered"
