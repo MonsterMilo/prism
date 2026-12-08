@@ -369,14 +369,14 @@ final class AlertService {
     static final int MAX_WAITING = 20;
 
     /**
-     * Drops cards whose time is up and waiting ones gone stale (older than twice their time, at least
-     * 20 s: they're about a lobby you've likely left), keeps the queue short, and shows waiting ones while there's room.
+     * Drops cards whose time is up and waiting ones gone stale (older than four times their time, at least
+     * 45 s: they're about a lobby you've likely left), keeps the queue short, and shows waiting ones while there's room.
      */
     private void promote(long now) {
         int waiting = 0;
         for (Iterator<Card> it = cards.iterator(); it.hasNext(); ) {
             Card c = it.next();
-            if (c.shown != 0 ? now >= c.expires : now - c.touched > Math.max(2 * c.duration, 20_000)) it.remove();
+            if (c.shown != 0 ? now >= c.expires : now - c.touched > Math.max(4 * c.duration, 45_000)) it.remove();
             else if (c.shown == 0) waiting++;
         }
         for (; waiting > MAX_WAITING; waiting--) {

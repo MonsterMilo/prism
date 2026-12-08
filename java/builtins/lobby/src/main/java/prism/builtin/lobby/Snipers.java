@@ -60,7 +60,7 @@ final class Snipers {
     /** "No snipers found" waits this long for the first round's answers. */
     private static final long NONE_WAIT = 20_000;
     /** "No snipers found" isn't said this close to the start, or once the game started. */
-    private static final long NONE_LATE = 5_000;
+    private static final long NONE_LATE = 2_000;
     /** Time left before the game starts (from Pregame), Long.MAX_VALUE when unknown. */
     java.util.function.LongSupplier timeLeft = () -> Long.MAX_VALUE;
     private static final String START_LINE = "Protect your bed and destroy the enemy beds.";

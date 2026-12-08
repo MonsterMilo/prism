@@ -11,6 +11,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Sniper finder: listed snipers in your Bed Wars lobby's tab count as online, even if they hide their status
 - Sniper finder: new "Scan lobbies" option adds Aurora-tagged snipers seen in Bed Wars lobbies
 - Plugin API: `TagsScan` asks Blacklist Tags which of up to 100 players Aurora tags
+- Sniper finder: "No snipers found" still shows until 2 seconds before the start
 
 ## 1.0.0
 - Cheat checks: fixed the game freezing (and crashing) when a player flagged, mostly while watching replays
