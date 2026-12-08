@@ -16,6 +16,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Sniper finder: saves its list at world changes instead of every 30 seconds, so no hitch mid-game
 - Alert cards: waiting cards that went stale are dropped, and at most 20 wait
 - Start with Prism: works with a Windows user name in other alphabets when Windows has a short name for it, else says to use Inject
+- App: Reload no longer spins forever when the old Prism stays loaded in the game
 
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)
