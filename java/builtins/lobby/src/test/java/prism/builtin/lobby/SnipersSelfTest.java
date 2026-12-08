@@ -9,6 +9,7 @@ public final class SnipersSelfTest {
 
     public static void main(String[] args) {
         long t = 1_000_000_000L;
+        Finder.zone = java.time.ZoneOffset.UTC;
         Finder f = new Finder();
         UUID a = UUID.randomUUID(), b = UUID.randomUUID(), c = UUID.randomUUID();
 
@@ -18,7 +19,7 @@ public final class SnipersSelfTest {
         check(f.next(t, Collections.<UUID>emptySet()) == f.get(a), "new player due at once");
         f.status(f.get(a), false, null, null, null, t + 10_000);
         check(f.get(a).state == Finder.State.HIDDEN, "offline right after your game = hidden");
-        check(Finder.due(f.get(a)) == Long.MAX_VALUE, "hidden never checked");
+        check(Finder.due(f.get(a), t) == Long.MAX_VALUE, "hidden never checked");
 
         // an offline player added by hand is just offline, and comes back after 20 minutes
         f.add(b, "Bravo", "Added", t, false);
@@ -33,7 +34,7 @@ public final class SnipersSelfTest {
         check(f.get(c).state == Finder.State.BEDWARS, "in Bed Wars");
         long later = t + Finder.OFFLINE_EVERY + Finder.BEDWARS_EVERY;
         check(f.next(later, Collections.<UUID>emptySet()) == f.get(c), "Bed Wars before offline");
-        check(f.candidates(t + 1000).size() == 1, "one candidate");
+        check(f.candidates(t + 1000, "BEDWARS_EIGHT_TWO").size() == 1, "one candidate");
         check(f.next(t + 1000, Collections.singleton(c)) == f.get(c), "urgent first");
 
         // one you added this session goes before the rest whenever due, even an offline one before Bed Wars
@@ -56,7 +57,7 @@ public final class SnipersSelfTest {
 
         // failures wait; saving and loading keeps everything
         f.failed(f.get(b), later, 30_000);
-        check(Finder.due(f.get(b)) >= later + 30_000, "failed check waits");
+        check(Finder.due(f.get(b), later) >= later + 30_000, "failed check waits");
         Finder g = new Finder();
         g.load(prism.api.json.Json.parse(prism.api.json.Json.write(f.save())));
         check(g.size() == 3 && g.get(c).map.equals("Aquarium") && g.get(a).state == Finder.State.HIDDEN, "save + load");
@@ -73,9 +74,9 @@ public final class SnipersSelfTest {
         q.status(q.get(m2), true, "BEDWARS", "LOBBY", null, t + 1_000);
         q.add(m3, "Gone", "Sniper", t, false);
         q.status(q.get(m3), false, null, null, null, t);
-        java.util.List<Finder.Entry> cand = q.candidates(t + 3_000);
+        java.util.List<Finder.Entry> cand = q.candidates(t + 3_000, "BEDWARS_EIGHT_TWO");
         check(cand.size() == 2 && cand.get(0).id.equals(m2) && cand.get(1).id.equals(m1), "online candidates, Bed Wars first");
-        check(q.candidates(t + Finder.RECENT + 5_000).isEmpty(), "not seen lately: not a candidate");
+        check(q.candidates(t + Finder.RECENT + 5_000, "BEDWARS_EIGHT_TWO").isEmpty(), "not seen lately: not a candidate");
 
         // the shared Urchin list: new snipers on, taken-back tags off (not ones you added), unknown removals ignored
         Finder u = new Finder();
@@ -97,6 +98,79 @@ public final class SnipersSelfTest {
         check(u2.get(y).manual, "manual saved");
         check(Finder.tagName("possible_sniper").equals("Possible Sniper"), "tag name");
         check(Finder.tagName("LEGIT SNIPER").equals("Legit Sniper"), "tag name caps");
+
+        // back-off: offline checks in a row slow a player down; being seen online resets it
+        Finder k = new Finder();
+        UUID k1 = UUID.randomUUID();
+        k.add(k1, "Quiet", "Sniper", t, false);
+        Finder.Entry ke = k.get(k1);
+        long at = t;
+        for (int i = 0; i < Finder.SLOW_AFTER; i++) k.status(ke, false, null, null, null, at += Finder.OFFLINE_EVERY);
+        check(ke.misses == Finder.SLOW_AFTER && Finder.offlineEvery(ke, at) == Finder.SLOW_EVERY, "slows down after misses");
+        ke.misses = Finder.RARE_AFTER;
+        check(Finder.offlineEvery(ke, at) == Finder.RARE_EVERY, "rare after many misses");
+        check(Finder.due(ke, at) == at + Finder.RARE_EVERY, "due follows back-off");
+        k.status(ke, true, "BEDWARS", "BEDWARS_FOUR_FOUR", "Lotus", at);
+        check(ke.misses == 0 && ke.modes.get("BEDWARS_FOUR_FOUR") == 1, "online resets misses, counts the mode");
+        k.status(ke, false, null, null, null, at + 60_000);
+        check(Finder.offlineEvery(ke, at + 60_000) == Finder.ACTIVE_EVERY, "seen today: checked often");
+
+        // usual hours: two sittings at an hour make it usual; then twice as often, and a pregame candidate
+        Finder hb = new Finder();
+        UUID h1 = UUID.randomUUID();
+        long day = 24 * 60 * 60_000L, base = 20L * day + 20 * 60 * 60_000L;   // 20:00 UTC
+        hb.add(h1, "Habit", "Sniper", base - 3 * day, false);
+        Finder.Entry he = hb.get(h1);
+        hb.status(he, true, "BEDWARS", "BEDWARS_EIGHT_TWO", "Lotus", base - 2 * day);
+        hb.status(he, true, "BEDWARS", "BEDWARS_EIGHT_TWO", "Lotus", base - 2 * day + 60_000);   // same sitting
+        check(he.hours[20] == 1, "one sitting counted once");
+        hb.status(he, true, "BEDWARS", "BEDWARS_EIGHT_TWO", "Lotus", base - day);
+        check(he.hours[20] == 2 && Finder.usualHour(he, base), "usual hour");
+        hb.status(he, false, null, null, null, base - day + 60_000);
+        for (int i = 0; i < Finder.SLOW_AFTER; i++) hb.status(he, false, null, null, null, base - day + 120_000 + i);
+        check(Finder.offlineEvery(he, base) == Finder.SLOW_EVERY / 2, "usual hour halves the wait");
+        check(Finder.offlineEvery(he, base + 6 * 60 * 60_000L) == Finder.SLOW_EVERY, "other hours don't");
+        check(hb.candidates(base, "BEDWARS_EIGHT_TWO").size() == 1, "usual player in their mode: a pregame candidate");
+        check(hb.candidates(base, "BEDWARS_FOUR_FOUR").isEmpty(), "not their mode: not a candidate");
+        Finder hb2 = new Finder();
+        hb2.load(hb.save());
+        check(hb2.get(h1).hours[20] == 2 && hb2.get(h1).misses == he.misses && hb2.get(h1).modes.containsKey("BEDWARS_EIGHT_TWO"), "habits saved");
+
+        // a list saved before misses existed: long-offline players start slowed down
+        java.util.Map<String, Object> old = new java.util.LinkedHashMap<>(hb.save().get(0));
+        old.remove("misses");
+        old.put("online", 0L);
+        old.put("state", "OFFLINE");
+        old.put("added", 0L);
+        old.put("checked", 2 * day);
+        Finder hb3 = new Finder();
+        hb3.load(Collections.singletonList(old));
+        check(hb3.get(h1).misses == Finder.SLOW_AFTER, "old saves start slowed down");
+
+        // lobby sightings: in Bed Wars right now, even when they hide their status
+        Finder ls = new Finder();
+        UUID l1 = UUID.randomUUID();
+        ls.add(l1, "Hider", "Sniper", t, true);
+        ls.status(ls.get(l1), false, null, null, null, t + 1_000);
+        check(ls.get(l1).state == Finder.State.HIDDEN, "hidden first");
+        check(ls.sighted(ls.get(l1), "Hider2", t + 5_000), "lobby sighting is news");
+        check(!ls.sighted(ls.get(l1), null, t + 15_000), "still there: not news");
+        check(ls.get(l1).state == Finder.State.BEDWARS && "LOBBY".equals(ls.get(l1).mode) && ls.get(l1).name.equals("Hider2"), "in a Bed Wars lobby, name updated");
+        check(ls.candidates(t + 20_000, "BEDWARS_EIGHT_ONE").size() == 1, "lobby sighting: a pregame candidate");
+        check(!Finder.inYourGame(ls.get(l1), "BEDWARS_EIGHT_ONE", "Lotus", t + 20_000), "a lobby isn't your game");
+
+        // regular party mates: 3 games in 14 days
+        Finder pm = new Finder();
+        UUID p1 = UUID.randomUUID();
+        pm.partyGame(Collections.singleton(p1), t);
+        pm.partyGame(Collections.singleton(p1), t + 1_000);
+        check(!pm.regular(p1, t + 2_000), "two games: not yet");
+        pm.partyGame(Collections.singleton(p1), t + 2_000);
+        check(pm.regular(p1, t + 3_000), "three games: a regular");
+        check(!pm.regular(p1, t + Finder.MATE_DAYS + 1_000), "forgotten after 14 days");
+        Finder pm2 = new Finder();
+        pm2.loadMates(prism.api.json.Json.parse(prism.api.json.Json.write(pm.saveMates())), t + 3_000);
+        check(pm2.regular(p1, t + 3_000), "mates saved");
 
         if (failed > 0) {
             System.out.println(failed + " sniper finder checks failed");

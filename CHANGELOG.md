@@ -4,6 +4,14 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- Sniper finder: players who keep showing offline are checked less often, so snipers who play get checked every few minutes
+- Sniper finder: learns the hours and modes each sniper plays, and checks the usual ones first in your pregame
+- Sniper finder: never warns about your party or people you often party with
+- Sniper finder: listed snipers in your Bed Wars lobby's tab count as online, even if they hide their status
+- Sniper finder: new "Scan lobbies" option adds Aurora-tagged snipers seen in Bed Wars lobbies
+- Plugin API: `TagsScan` asks Blacklist Tags which of up to 100 players Aurora tags
+
 ## 1.0.0
 - Cheat checks: fixed the game freezing (and crashing) when a player flagged, mostly while watching replays
 - Plugin API: `ChatReceiveEvent.byPrism()` tells when a chat line is the server showing what Prism or a plugin sent (like an auto `/pc` line), not something you typed
