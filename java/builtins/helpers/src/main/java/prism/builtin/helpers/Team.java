@@ -63,7 +63,9 @@ final class Team {
             if (watching && m.state == null) died(m, now);
             else if (!watching && m.state == State.RESPAWNING && now >= m.until) m.state = null;
         }
-        mates.keySet().retainAll(here);
+        // a mate who quit or was final-killed leaves tab: keep them for their "DC" / "out" line
+        mates.entrySet().removeIf(en -> !here.contains(en.getKey())
+                && en.getValue().state != State.DISCONNECTED && en.getValue().state != State.OUT);
     }
 
     private void died(Mate m, long now) {

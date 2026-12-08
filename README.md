@@ -9,9 +9,14 @@ one-click plugin installs and updates that install themselves.
   <img src="docs/images/drawer.png" width="49%" alt="The drawer layout, with a plugin's settings open">
 </p>
 
-> Status: the platform is done (injection, plugins with hot reload, events, packets, chat,
-> commands, settings, game data, the menu, the plugin catalog and self-updates). Built-in
-> features are arriving category by category: Stats (Bed Wars and Duels stats in the tab list, above names and in /player; your session in /session), Nicks, Blacklist Tags, Pregame (parties joining your pregame lobby, Auto Dodge, a sniper finder) and Anticheat (16 cheat checks on the players in your Bed Wars games and /replay).
+Built-in features:
+- **Stats**: Bed Wars, Duels, SkyWars and other games' stats in tab, above names and in /player; /session
+- **Nicks**: spots nicked players and finds who they are
+- **Blacklist Tags**: who in your game is on a blacklist
+- **Pregame**: parties and snipers in your lobby, Auto Dodge
+- **Anticheat**: cheat checks on the players in your Bed Wars games
+- **Helpers**: generator and event timers, team status
+- **Visuals**: chat tabs, search, chat heads, team hitboxes
 
 ## Using it
 
@@ -26,7 +31,7 @@ one-click plugin installs and updates that install themselves.
    anything a program on your PC can). Plugins reload by themselves when a jar changes.
 5. Press **Right Ctrl** in game (or type `/prism`) to open the menu (a window, or a drawer on the right: Prism → Layout): switch plugins on or off and
    change their settings. Pick the menu's colours under **Prism → Theme** (Classic by default, or Frost, Neon,
-   Midnight, Cozy or Mono). The app can do the same, even while the game is closed, and uses the same theme. Commands work too:
+   Midnight, Cozy or Mono). The app can do the same, even while the game is closed (once Prism has run in a game), and uses the same theme. Commands work too:
    `/prism plugins`, `/prism off <plugin>`, `/prism settings <plugin>`, `/prism set <plugin> <setting> <value>`.
 
 The app checks for new versions every hour (click the version to check now) and shows **Update** when one is out; one click installs it and
@@ -88,9 +93,13 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 ### Privacy
 
-Prism doesn't collect or send any data about you. It only connects to:
+Prism doesn't collect any data about you. It only connects to:
 - GitHub (`api.github.com`, `github.com`), to check for and download Prism updates and plugins;
-- the Prism website's plugin list (`bedwars-backend.onrender.com`), to show the approved plugins.
+- the Prism website's plugin list (`bedwars-backend.onrender.com`), to show the approved plugins;
+- the sources on **Sources and keys** (Mojang, Aurora, and any you add a key for), to look up players
+  you meet. Turn any source off there.
+
+Plugins you add yourself can connect to other sites.
 
 Prism only changes files in its own folder (`%APPDATA%\Prism`) and the folder `Prism.exe` is in
 (for updates). To uninstall, delete both.

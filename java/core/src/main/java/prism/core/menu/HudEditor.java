@@ -42,6 +42,10 @@ final class HudEditor implements View {
     private String lastLayout = "";
     // the bottom bar's buttons
     private float resetX, doneX, buttonY, resetW, doneW, buttonH;
+    /** When "Reset all" was first clicked: it says "Sure?" for 3 s. */
+    private long resetAt;
+
+    private boolean armed() { return System.currentTimeMillis() - resetAt < 3000; }
 
     HudEditor(HudService hud, ScreenFactory screens, Supplier<String> themeName, Logger log) {
         this.hud = hud;
@@ -58,6 +62,7 @@ final class HudEditor implements View {
         changed = false;
         screens.open(mc);          // the screen it replaces (the menu) gets its "closed" first
         MenuBridge.attach(this);
+        Keys.repeat(true);
     }
 
     void close(Object mc) {
@@ -182,7 +187,8 @@ final class HudEditor implements View {
         resetX = bx + 10 + hw + 12;
         boolean rh = inside(mouseX, mouseY, resetX, buttonY, resetW, buttonH);
         Paint.round(resetX, buttonY, resetW, buttonH, 5, rh ? T.ctrlHover : T.ctrl);
-        Text.draw("Reset all", resetX + 8, buttonY + (buttonH - Text.height(bs)) / 2, bs, T.text, false);
+        String reset = armed() ? "Sure?" : "Reset all";
+        Text.draw(reset, resetX + (resetW - Text.width(reset, bs, false)) / 2, buttonY + (buttonH - Text.height(bs)) / 2, bs, T.text, false);
         doneX = resetX + resetW + 5;
         boolean dh = inside(mouseX, mouseY, doneX, buttonY, doneW, buttonH);
         if (T.glow != 0) Paint.shadow(doneX, buttonY, doneW, buttonH, 5, 6, T.glow);
@@ -268,6 +274,11 @@ final class HudEditor implements View {
             return;
         }
         if (button == 0 && inside(x, y, resetX, buttonY, resetW, buttonH)) {
+            if (!armed()) {   // like the menu's Reset: the second click within 3 s resets
+                resetAt = System.currentTimeMillis();
+                return;
+            }
+            resetAt = 0;
             hud.resetAll();
             changed = true;
             save();
@@ -380,6 +391,8 @@ final class HudEditor implements View {
 
     @Override
     public void keyTyped(char c, int key) {
+        boolean arrow = key == KEY_UP || key == KEY_DOWN || key == KEY_LEFT || key == KEY_RIGHT;
+        if (Keys.repeated() && !arrow) return;   // held arrows keep nudging; nothing else repeats
         if (key == KEY_ESC) {
             close(minecraft);
             return;
@@ -416,6 +429,7 @@ final class HudEditor implements View {
 
     @Override
     public void closed() {
+        Keys.repeat(false);
         dragging = null;
         guideX = guideY = Float.NaN;
         save();

@@ -38,4 +38,21 @@ public final class Keys {
         if (code > 0 && code < NAMES.length && NAMES[code] != null) return NAMES[code];
         return "Key " + code;
     }
+
+    /** Held keys send repeated presses while true (like chat); off again when a Prism screen closes. */
+    static void repeat(boolean on) {
+        try {
+            org.lwjgl.input.Keyboard.enableRepeatEvents(on);
+        } catch (Throwable t) {   // no LWJGL 2 keyboard on this client
+        }
+    }
+
+    /** True for a press the keyboard repeated because the key is held. */
+    static boolean repeated() {
+        try {
+            return org.lwjgl.input.Keyboard.isRepeatEvent();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 }

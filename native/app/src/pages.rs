@@ -32,7 +32,7 @@ pub enum Page {
 const SETUP_KEYS: &[(&str, &str, &str, &str)] = &[
     ("hypixel", "Hypixel", "Stats in the tab list, above names and in /player", "https://developer.hypixel.net/"),
     ("urchin", "Urchin", "Blacklist tags and monthly stats", "https://urchin.ws/"),
-    ("aurora", "Aurora", "Monthly stats and the number denicker (tags work without a key)", "https://api.bordic.xyz/"),
+    ("aurora", "Aurora", "Monthly stats and the number denicker; tags need no key", "https://api.bordic.xyz/"),
 ];
 
 /// Good news stays this long in the footer, then fades.
@@ -499,9 +499,11 @@ impl App {
         ui.add_space(16.0);
     }
 
-    /// The page's scrolling content, leaving room for the scroll bar on the right.
-    fn body(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    /// The page's scrolling content, leaving room for the scroll bar on the right. Each page
+    /// keeps its own scroll position.
+    fn body(ui: &mut Ui, page: impl std::hash::Hash, add: impl FnOnce(&mut Ui)) {
         egui::ScrollArea::vertical()
+            .id_salt(("body", page))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_max_width(ui.available_width() - 30.0);
@@ -523,7 +525,7 @@ impl App {
             n => format!("{n} games running"),
         };
         self.header(ui, "Home", &sub, |_| {});
-        Self::body(ui, |ui| {
+        Self::body(ui, "home", |ui| {
             if let Err(e) = &self.install {
                 notice(ui, &t, Icon::Close, t.bad, "Prism can't run", e);
             }
@@ -655,7 +657,7 @@ impl App {
                         let (_, start) = widgets::row(
                             ui,
                             l.name,
-                            "Opens it with Prism loaded at the game's start. For when injecting fails",
+                            "Starts it with Prism already loaded. Use it if injecting fails",
                             70.0,
                             |ui| Btn::secondary("Start").small().enabled(self.install.is_ok()).show(ui).clicked(),
                         );
@@ -793,7 +795,7 @@ impl App {
             }
         });
         let game_running = self.games.iter().any(|g| g.injected);
-        Self::body(ui, |ui| match self.schemas.get(core) {
+        Self::body(ui, "prism", |ui| match self.schemas.get(core) {
             Some(sections) => {
                 let empty = Map::new();
                 let values = self.values.get(core).unwrap_or(&empty);
@@ -869,7 +871,7 @@ impl App {
         }
         groups.retain(|(_, secs)| !secs.is_empty());
         let game_running = self.games.iter().any(|g| g.injected);
-        Self::body(ui, |ui| {
+        Self::body(ui, "search", |ui| {
             if jumps.is_empty() && groups.is_empty() {
                 widgets::card(ui, |ui| {
                     widgets::empty(ui, Icon::Search, "Nothing matches", "Try another word.");
@@ -928,14 +930,14 @@ impl App {
                 clicks.tests.push(None);
             }
         });
-        Self::body(ui, |ui| {
+        Self::body(ui, "sources", |ui| {
             let Some(list) = sources.filter(|s| !s.is_empty()) else {
                 widgets::card(ui, |ui| {
                     widgets::empty(
                         ui,
                         Icon::Key,
                         "No sources yet",
-                        "When a plugin uses a web source, it shows up here for your key.",
+                        "Sources that need a key show up here.",
                     );
                 });
                 return;
@@ -945,7 +947,7 @@ impl App {
             }
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Keys stay encrypted on this PC; Prism sends each only to its own site. Plugins have full access: install only ones you trust.")
+                RichText::new("Keys are encrypted and only sent to their own site. Plugins can read them: install only ones you trust.")
                     .size(12.0)
                     .color(t.faint),
             );
@@ -992,7 +994,7 @@ impl App {
         });
         let game_running = self.games.iter().any(|g| g.injected);
         let asked = self.confirm_remove.as_deref() == Some(file);
-        Self::body(ui, |ui| {
+        Self::body(ui, ("plugin", file), |ui| {
             // version, file, update
             ui.horizontal(|ui| {
                 if !p.version.is_empty() {
@@ -1027,7 +1029,7 @@ impl App {
                     Icon::Plugin,
                     t.bad,
                     "Not from the Prism catalog",
-                    "Plugins can do anything a program on your PC can. Turn it on only if you trust where it came from.",
+                    "Plugins can do anything on your PC. Only turn it on if you trust where it came from.",
                 );
             }
             match self.schemas.get(&id).filter(|_| p.id.is_some()) {
@@ -1120,7 +1122,7 @@ impl App {
             self.catalog_error = None;
             self.load_catalog();
         }
-        Self::body(ui, |ui| {
+        Self::body(ui, "catalog", |ui| {
             if let Some(e) = self.catalog_error.clone() {
                 let retry = widgets::card(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1191,7 +1193,7 @@ impl App {
         let step = (step as usize).min(steps - 1);
         let (title, sub) = match step {
             0 => ("Welcome to Prism", "Add your keys. You can skip any and add them later."),
-            1 => ("Pick your features", "Everything starts on. Anything you switch off can be turned back on anytime."),
+            1 => ("Pick your features", "Everything starts on. You can change it anytime."),
             _ => ("Add plugins", "Extra features from other players, approved on the Prism website."),
         };
         self.header(ui, title, sub, |ui| {
@@ -1212,6 +1214,7 @@ impl App {
         let game_running = self.games.iter().any(|g| g.injected);
         let mut next = false;
         egui::ScrollArea::vertical()
+            .id_salt(("setup", step))
             .auto_shrink([false, false])
             .max_height((ui.available_height() - 72.0).max(120.0))
             .show(ui, |ui| {
@@ -1242,7 +1245,7 @@ impl App {
                     }
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("Keys stay encrypted on this PC; Prism sends each only to its own site. Plugins have full access: install only ones you trust.")
+                        RichText::new("Keys are encrypted and only sent to their own site. Plugins can read them: install only ones you trust.")
                             .size(12.0)
                             .color(t.faint),
                     );
@@ -1977,7 +1980,7 @@ fn saves_instantly(ui: &mut Ui, t: &Theme) {
         let (r, _) = ui.allocate_exact_size(vec2(13.0, 13.0), Sense::hover());
         widgets::paint_icon(ui.painter(), r, Icon::Check, t.faint);
         ui.label(
-            RichText::new("Changes save instantly")
+            RichText::new("Saves instantly")
                 .size(12.5)
                 .color(t.faint),
         );
