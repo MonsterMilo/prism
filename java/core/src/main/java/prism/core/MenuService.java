@@ -167,7 +167,7 @@ final class MenuService implements MenuModel {
     private final class CatalogPage implements Page {
         @Override public String id() { return CATALOG; }
         @Override public String title() { return "Get plugins"; }
-        @Override public String subtitle() { return "Plugins approved on the Prism website."; }
+        @Override public String subtitle() { return "Approved on the Prism website."; }
         @Override public boolean toggleable() { return false; }
         @Override public boolean enabled() { return true; }
         @Override public String error() { return null; }
