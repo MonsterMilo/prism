@@ -39,6 +39,13 @@ final class ChatService {
     private Method sendChatMessage;
     private boolean sendResolved, sendBroken;
 
+    /** What Game.sendChat sent lately, to know the server's echo of it. */
+    private final SentChat sent = new SentChat();
+    /** Your name and shown name (client thread), to tell your echoed lines from others'. */
+    private volatile java.util.function.Supplier<java.util.List<String>> myNames = java.util.Collections::emptyList;
+
+    void myNames(java.util.function.Supplier<java.util.List<String>> names) { this.myNames = names; }
+
     ChatService(String mappings, ClassLoader loader, Bus bus, CommandRegistry commands) {
         this.mappings = mappings;
         this.loader = loader;
@@ -62,7 +69,8 @@ final class ChatService {
             String plain = (String) plainText.invoke(component);
             // servers often put colour codes inside the text itself ("§a[VIP] Name§f: hi")
             if (plain.indexOf('\u00A7') >= 0) plain = plain.replaceAll("\u00A7.", "");
-            ChatReceiveEvent e = bus.post(new ChatReceiveEvent(t, plain, (String) formattedText.invoke(component), component));
+            boolean byPrism = t != ChatReceiveEvent.Type.ACTION_BAR && sent.echo(plain, myNames);
+            ChatReceiveEvent e = bus.post(new ChatReceiveEvent(t, plain, (String) formattedText.invoke(component), component, byPrism));
             if (e.isCancelled()) return true;
             if (e.replacement() != null) componentField.set(packet, textComponent.newInstance(e.replacement()));
             else if (!e.edits().isEmpty()) edit(component, e.edits(), 0);
@@ -201,6 +209,7 @@ final class ChatService {
                 }
                 SENDING.set(Boolean.TRUE);
                 try {
+                    sent.sent(message, System.currentTimeMillis());
                     sendChatMessage.invoke(player, message);
                 } finally {
                     SENDING.remove();

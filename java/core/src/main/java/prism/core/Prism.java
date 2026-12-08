@@ -76,6 +76,12 @@ public final class Prism {
             CommandRegistry commands = new CommandRegistry(game);
             ChatService chat = new ChatService(mappings, minecraft.getClassLoader(), bus, commands);
             game.chatService(chat);
+            chat.myNames(() -> {
+                prism.api.game.LocalPlayer me = game.player();
+                if (me == null) return java.util.Collections.emptyList();
+                String shown = me.shownName() == null ? "" : me.shownName().replaceAll("\u00A7.", "");
+                return java.util.Arrays.asList(me.name(), shown);
+            });
             TabService tabService = new TabService(CoreLog.forSource("tab"));
             prism.core.game.TabRenderer tabRenderer = new prism.core.game.TabRenderer(mappings, minecraft.getClassLoader(),
                     ClientThread::minecraft, CoreLog.forSource("tab"));

@@ -18,9 +18,15 @@ public final class ChatReceiveEvent extends Cancellable {
     private final Type type;
     private final String message, formatted;
     private final Object component;
+    private final boolean byPrism;
     private String replacement;
 
     public ChatReceiveEvent(Type type, String message, String formatted, Object component) {
+        this(type, message, formatted, component, false);
+    }
+
+    public ChatReceiveEvent(Type type, String message, String formatted, Object component, boolean byPrism) {
+        this.byPrism = byPrism;
         this.type = type;
         this.message = message;
         this.formatted = formatted;
@@ -28,6 +34,14 @@ public final class ChatReceiveEvent extends Cancellable {
     }
 
     public Type type() { return type; }
+
+    /**
+     * True when this is the server showing a message that Prism or a plugin sent with
+     * {@link prism.api.Game#sendChat(String)}, like an automatic party chat line ({@code /pc ...}),
+     * not one you typed. Each sent message marks one line: the next one within 15 seconds that ends
+     * in {@code ": " + text} with your name before it.
+     */
+    public boolean byPrism() { return byPrism; }
 
     /** The text without colour codes, e.g. {@code "[MVP+] Steve: hi"}. */
     public String message() { return message; }
