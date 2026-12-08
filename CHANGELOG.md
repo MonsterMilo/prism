@@ -4,7 +4,7 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
+## 1.0.0
 - Cheat checks: fixed the game freezing (and crashing) when a player flagged, mostly while watching replays
 - Plugin API: `ChatReceiveEvent.byPrism()` tells when a chat line is the server showing what Prism or a plugin sent (like an auto `/pc` line), not something you typed
 - Pregame: tagged party members no longer trigger Auto Dodge or get added to your snipers

@@ -1369,10 +1369,15 @@ echo "$F" | grep -q "GAME CHATLINE §b\[MVP§c+§b\] Alice§f: hello all at 11$"
 echo "$F" | grep -q "GAME FACE at 2," || fail "no face drawn: $F"
 echo "$F" | grep -q "GAME FACEBG at 324,-[0-9]* to 333$" || fail "a line with a face didn't get a wider background: $F"
 echo "$F" | grep -q "GAME CHATLINE §2G > §7Pal§f: guild hi at 2$" || fail "a line moved for a player not in the tab list: $F"
-ROW=$(echo "$F" | grep "^GAME CHATLINE" | grep -n "Alice§f: hello all" | cut -d: -f1)
-MY=$((208 - (ROW - 1) * 9))   # Alice's line (row 0 is the newest, at y 208)
-flag mouse "30 $MY"
-flag click "30 $MY"   # the word under the mouse is found past the face
+# a chat line arriving late moves Alice's row: work it out from a fresh frame and try again
+for try in 1 2 3; do
+  F=$(chatframe)
+  ROW=$(echo "$F" | grep "^GAME CHATLINE" | grep -n "Alice§f: hello all" | cut -d: -f1)
+  MY=$((208 - (ROW - 1) * 9))   # Alice's line (row 0 is the newest, at y 208)
+  flag mouse "30 $MY"
+  flag click "30 $MY"   # the word under the mouse is found past the face
+  for _ in $(seq 1 20); do grep -q "GAME CHAT HOVER x=18 §b\[MVP§c+§b\] Alice" "$O" && break 2; sleep 0.1; done
+done
 wait_for "$O" "GAME CHAT HOVER x=18 §b\[MVP§c+§b\] Alice"
 # the tabs sit at the right end of the input line; where each one is comes from the debug line
 TABS_AT=$(grep "^PRISM CHAT TABS" "$O" | tail -1)
