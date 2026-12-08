@@ -98,7 +98,7 @@ public final class StatsPlugin implements Plugin {
                 Columns.options(BEDWARS)).describe("Drag to reorder").needs(show);
         sort = tab.choice("sort", "Sort teams by", Stat.INDEX.label, Stat.labels()).describe("Stronger players first in each team").needs(show);
         replays = tab.toggle("replays", "In replays", false).describe("Stats for the players in a Hypixel replay").needs(show);
-        aurora = ctx.sources().source("aurora", "Aurora", "Monthly stats, and stats without a Hypixel key", "api.bordic.xyz").key("?key")
+        aurora = ctx.sources().source("aurora", "Aurora", "Monthly stats, stats without a Hypixel key", "api.bordic.xyz").key("?key")
                 .optionalKey();   // its saved Hypixel profiles need no key
         Source urchin = ctx.sources().source("urchin", "Urchin", "Monthly stats", "api.urchin.gg").key("X-API-Key");
         monthly = new Monthly(aurora, urchin, () -> period != null && "This month".equals(period.get()));
@@ -118,9 +118,9 @@ public final class StatsPlugin implements Plugin {
         skyTagPicks = sw.picks("nametags", "Stats above names", TAG_STATS, list("Level", "KDR"), SkyStat.labels());
         Section og = ctx.settings().section("others", "Other games").fold()
                 .describe("Murder Mystery, Mega Walls, UHC, Blitz, Pit, Wool Games and other PvP games");
-        others = og.toggle("on", "Stats in other games", true).describe("A few columns for each game, and the first two above names");
+        others = og.toggle("on", "Stats in other games", true).describe("Tab columns and name tags in these games");
         Section month = ctx.settings().section("monthly", "Monthly stats").fold()
-                .describe("For the Monthly columns. Aurora is used first");
+                .describe("Where the Monthly columns come from");
         period = month.choice("period", "Period", "Last 30 days", "Last 30 days", "This month")
                 .describe("Which days the monthly columns count");
         month.source(aurora);
@@ -360,7 +360,7 @@ public final class StatsPlugin implements Plugin {
 
     /** Once a session for each reason: stats come from Aurora's saved profiles, which can be behind. */
     void auroraNote() {
-        String why = hypixel.hasKey() ? "Hypixel refused your key (expired?)" : "no Hypixel key";
+        String why = hypixel.hasKey() ? "your Hypixel key was refused" : "no Hypixel key";
         if (why.equals(toldAurora)) return;
         toldAurora = why;
         ctx.game().say("Stats from Aurora" + Style.SEP + why + ", so they can be out of date");
@@ -386,7 +386,7 @@ public final class StatsPlugin implements Plugin {
     private void noMonthKey() {
         if (toldNoMonthKey) return;
         toldNoMonthKey = true;
-        ctx.game().say(Style.WARN + "Add an Aurora or Urchin key in Stats to see monthly stats");
+        ctx.game().say(Style.WARN + "Add an Aurora or Urchin key in Sources and keys to see monthly stats");
     }
 
     /** What Hypixel said about a player, asking again when it's old (or never asked). */

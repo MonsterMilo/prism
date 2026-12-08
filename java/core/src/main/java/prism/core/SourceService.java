@@ -123,6 +123,8 @@ final class SourceService {
         KNOWN.put("caramel", java.util.Arrays.asList("foo.aurevelle.men"));
         KNOWN.put("antisniper", java.util.Arrays.asList("api.antisniper.net"));
         KNOWN.put("denicker", java.util.Arrays.asList("http://denicker.ignorelist.com:5025"));
+        KNOWN.put("bedlify", java.util.Arrays.asList("api.bedlify.xyz"));
+        KNOWN.put("shmeado", java.util.Arrays.asList("www.shmeado.club"));
     }
 
     /** Domains where anyone can have a name: two hosts under one of these aren't one site. */
@@ -362,7 +364,7 @@ final class SourceService {
 
     /** Hypixel player lookups are shared by every plugin for a while: asking again costs no request. */
     private static final String SHARED_PATH = "/v2/player?uuid=";
-    private static final long SHARED_MS = 10 * 60_000L;
+    private static final long SHARED_MS = 60_000L;   // only so near-simultaneous asks share one request
     private final Map<String, Object[]> shared = new LinkedHashMap<String, Object[]>(16, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) { return size() > 64; }
     };

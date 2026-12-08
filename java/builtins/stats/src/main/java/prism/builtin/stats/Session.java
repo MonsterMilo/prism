@@ -149,7 +149,7 @@ final class Session {
     // ------------------------------------------------------------------ reading the games
 
     private void moved(Location loc) {
-        String kind = stats.game();
+        String kind = stats.replay() ? null : stats.game();   // a watched replay isn't your game
         if (kind != null && !kind.equals("bedwars") && !kind.equals("duels")) kind = null;   // sessions count Bed Wars and Duels
         if (current != null && (kind == null || !kind.equals(current.kind) || !same(loc, current))) finish(null);
         if (current == null && kind != null) {

@@ -85,6 +85,8 @@ public final class NicksPlugin implements Plugin {
         volatile boolean asking;
         /** Times the lists were asked again after one couldn't say. */
         int tries;
+        /** Every list but TrickAPI answered the first time: a retry asks TrickAPI alone. */
+        boolean othersSaid;
         volatile boolean told;
         /** When it showed up in tab, and whether auto block has looked at it. */
         final long spottedAt = System.currentTimeMillis();
@@ -102,8 +104,8 @@ public final class NicksPlugin implements Plugin {
         this.ctx = ctx;
         Section gen = ctx.settings().section("general", "General");
         skins = gen.toggle("skins", "Skin check", true).describe("Finds who a nick is from their skin");
-        blocks = gen.toggle("blocks", "Block list", false).describe("Reads your /block list now and then to name nicks you blocked");
-        autoBlock = gen.toggle("autoBlock", "Auto block nicks", false).describe("Blocks nicks on other teams nobody could name, and unblocks them once named");
+        blocks = gen.toggle("blocks", "Block list", false).describe("Names nicks you blocked, from your /block list");
+        autoBlock = gen.toggle("autoBlock", "Auto block nicks", false).describe("Blocks unnamed nicks on other teams until they're named");
         labels = gen.toggle("labels", "Labels in tab", true).describe("[NICK], or their real name once found");
         tags = gen.toggle("tags", "Labels above names", false).describe("The same label over their head");
         aurora = ctx.sources().source("aurora", "Aurora", "Number denicker", "bordic.xyz")
@@ -117,7 +119,7 @@ public final class NicksPlugin implements Plugin {
         range = ext.choice("range", "Number range", "200", RANGES).describe("How far off a number may be").needs(numbers);
         ext.source(denickerApi);
         denicker = ext.toggle("denicker", "Denicker API", true).describe("Looks nicks up in the Denicker database").needs(denickerApi);
-        submit = ext.toggle("submit", "Submit to Denicker", false).describe("Sends nicks named from skins and numbers, if your key can add nicks").needs(denicker);
+        submit = ext.toggle("submit", "Submit to Denicker", false).describe("Adds nicks Prism names to Denicker, if your key allows").needs(denicker);
         bedlifyApi = ctx.sources().source("bedlify", "Bedlify", "Nick lookups", "api.bedlify.xyz")
                 .key("X-API-Key").test("/nick?nick=Technoblade&limit=1");
         ext.source(bedlifyApi);
@@ -128,7 +130,7 @@ public final class NicksPlugin implements Plugin {
         ext.source(trickApi);
         trick = ext.toggle("trick", "TrickAPI", true).describe("Looks nicks up in TrickAPI's queue records").needs(trickApi);
         mine = ext.customSources("custom", "Your sources", "Nick lookups", "{nick}")
-                .describe("Paste a URL with {nick} where the nick goes, and {key} where your key goes");
+                .describe("A URL with {nick} in it, and {key} if it needs one");
         ext.fold();
         lists = new NickLists(denickerApi, denicker::get, bedlifyApi, bedlify::get, trickApi, trick::get, this::customs, ctx.log());
         lists.scheduler(ctx.scheduler());
@@ -156,7 +158,7 @@ public final class NicksPlugin implements Plugin {
         blockList.auto = autoBlock.get();
         autoBlock.onChange(v -> blockList.auto = v);
         ctx.commands().register(Command.builder("unblock")
-                .description("Unblocks a player (auto block leaves them alone for a day)")
+                .description("Unblocks a player")
                 .usage("<name>")
                 .executes(call -> {
                     String name = call.arg(0);
@@ -236,7 +238,7 @@ public final class NicksPlugin implements Plugin {
     private static final long BLOCK_AFTER = Long.getLong("prism.nicks.blockAfter", 5000L);
 
     /** The hover on an auto block line. */
-    private static final String AUTO_BLOCKED = "§7Nobody could name this nick, so it was blocked.\n§7It's unblocked once it's named.";
+    private static final String AUTO_BLOCKED = "§7Blocked until this nick is named.";
 
     /** In a Bed Wars game: nicks on other teams that nothing named in BLOCK_AFTER are blocked. */
     private void autoBlock(List<TabEntry> tab, LocalPlayer me) {
@@ -245,6 +247,7 @@ public final class NicksPlugin implements Plugin {
         String myTeam = null;
         for (TabEntry e : tab) if (me.uuid() != null && me.uuid().equals(e.uuid()) && e.team() != null) myTeam = e.team().name();
         if (myTeam == null) return;   // teams not known yet (pregame): nobody can be told apart from a teammate
+        if (partyIds.size() > teamSize(loc.mode())) return;   // your party spans teams: a nick may be one of them
         long now = System.currentTimeMillis();
         for (TabEntry e : tab) {
             Nick n = e.uuid() == null ? null : nicks.get(e.uuid());
@@ -253,6 +256,16 @@ public final class NicksPlugin implements Plugin {
             n.blockLooked = true;
             if (blockList.autoBlock(n.name)) ctx.log().info("Auto block: " + n.name);
         }
+    }
+
+    /** Players on a team in this Bed Wars mode. */
+    static int teamSize(String mode) {
+        String m = mode == null ? "" : mode.toUpperCase(Locale.ROOT);
+        if (m.contains("EIGHT_ONE")) return 1;
+        if (m.contains("EIGHT_TWO")) return 2;
+        if (m.contains("FOUR_THREE")) return 3;
+        if (m.contains("CASTLE")) return 40;
+        return 4;
     }
 
     private void relabel() {
@@ -299,14 +312,22 @@ public final class NicksPlugin implements Plugin {
         List<NickLists.Ask> asks = askedLately ? java.util.Collections.emptyList() : lists.asks(n.name);
         if (!asks.isEmpty()) {
             n.asking = true;
-            NickLists.all(asks, ctx.scheduler()).thenAccept(found -> ctx.scheduler().runOnClientThread(() -> fromLists(n, found)));
+            NickLists.all(asks, ctx.scheduler()).thenAccept(found -> ctx.scheduler().runOnClientThread(() -> fromLists(n, found, false)));
             return;
         }
         unnamed(n);
     }
 
+    /** TrickAPI's turn was free again: only TrickAPI is asked, the other lists already answered. */
+    private void askTrickAgain(Nick n) {
+        List<NickLists.Ask> asks = lists.asks(n.name, true);
+        if (asks.isEmpty()) return;
+        n.asking = true;
+        NickLists.all(asks, ctx.scheduler()).thenAccept(found -> ctx.scheduler().runOnClientThread(() -> fromLists(n, found, true)));
+    }
+
     /** Every nick list's answer is in (or out of time): the newest record names the nick. */
-    private void fromLists(Nick n, List<NickLists.Found> found) {
+    private void fromLists(Nick n, List<NickLists.Found> found, boolean trickOnly) {
         n.asking = false;
         if (stopped || current(n) != n || n.real != null) return;
         NickLists.Found best = NickLists.newest(found);
@@ -314,15 +335,19 @@ public final class NicksPlugin implements Plugin {
             name(n, best.real, best.source, false);
             return;
         }
-        boolean allSaid = true, soon = false;
+        boolean allSaid = !trickOnly || n.othersSaid, soon = false, others = true;
         for (NickLists.Found f : found) {
             if (!f.answered) allSaid = false;
             if (f.soon) soon = true;
+            if (!f.answered && !"TrickAPI".equals(f.source)) others = false;
         }
+        if (!trickOnly) n.othersSaid = others;
         if (allSaid) unknown.put(n.name.toLowerCase(Locale.ROOT), System.currentTimeMillis());
         else if (soon && n.tries++ < 2) {   // TrickAPI's turn was taken: ask again once it's free
             ctx.scheduler().later(NickLists.AGAIN, () -> ctx.scheduler().runOnClientThread(() -> {
-                if (!stopped && current(n) == n && n.real == null && !n.asking) spot(n, null);
+                if (stopped || current(n) != n || n.real != null || n.asking) return;
+                if (n.othersSaid) askTrickAgain(n);
+                else spot(n, null);
             }));
         }
         unnamed(n);

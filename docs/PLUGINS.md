@@ -322,7 +322,7 @@ ctx.sources().hypixel().get("/v2/player?uuid=" + uuid);   // Prism's Hypixel sou
 - The host can carry a port (`"api.example.com:8080"`). An API without https takes `"http://"` in front;
   its key then travels unencrypted, so use it only when the API offers nothing else.
 - Hypixel: Prism tracks its rate limit for all plugins together, and `/v2/player?uuid=` answers are
-  shared by every plugin for 10 minutes, so asking again costs nothing. Cache answers, ask only about players in
+  shared by every plugin for a minute, so asking again costs nothing. Cache answers, ask only about players in
   your game, and never ship a key in your plugin (Hypixel's rules).
 
 ## 11. Game data

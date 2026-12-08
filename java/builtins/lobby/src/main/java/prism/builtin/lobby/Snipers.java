@@ -236,7 +236,8 @@ final class Snipers {
             String id = r.ok() ? Json.str(Json.parse(r.body()), "id") : null;
             String real = r.ok() ? Json.str(Json.parse(r.body()), "name") : null;
             if (id == null || id.length() != 32) {
-                ctx.game().say("No player named " + Style.VALUE + name);
+                boolean none = r.ok() || r.status() == 204 || r.status() == 404;
+                ctx.game().say(none ? "No player named " + Style.VALUE + name : "Couldn't look up " + Style.VALUE + name + Style.TEXT + ", try again");
                 return;
             }
             UUID uuid = UUID.fromString(id.replaceFirst("(\\w{8})(\\w{4})(\\w{4})(\\w{4})(\\w{12})", "$1-$2-$3-$4-$5"));
@@ -269,13 +270,13 @@ final class Snipers {
         int own = 0;
         for (Finder.Entry e : finder.all()) if (e.why == null || !e.why.startsWith(Finder.URCHIN) || e.manual) own++;
         if (own == 0) {
-            ctx.game().say("Nothing to clear" + Style.DIM + " (Urchin's snipers stay)");
+            ctx.game().say("Nothing to clear" + Style.DIM + " · Urchin's snipers stay");
             return;
         }
         if (now - clearAskedAt > CLEAR_CONFIRM) {
             clearAskedAt = now;
-            ctx.game().say("Clear " + Style.NUMBER + own + Style.TEXT + " snipers from your games and /sniper add? Type "
-                    + Style.VALUE + "/sniper clear" + Style.TEXT + " again to confirm" + Style.DIM + " (Urchin's stay)");
+            ctx.game().say("Clear " + Style.NUMBER + own + Style.TEXT + " of your snipers? Type "
+                    + Style.VALUE + "/sniper clear" + Style.TEXT + " again" + Style.DIM + " · Urchin's stay");
             return;
         }
         clearAskedAt = 0;
@@ -290,14 +291,15 @@ final class Snipers {
     private void showList(int page) {
         List<Finder.Entry> list = new ArrayList<>(finder.all());
         if (list.isEmpty()) {
-            ctx.game().say("No snipers yet" + Style.DASH + "players Blacklist Tags marks are added, or /sniper add <name>");
+            ctx.game().say("No snipers yet" + Style.DASH + "tagged snipers show up here, or /sniper add <name>"
+                    + (on.get() ? "" : Style.DIM + " · Sniper finder is off"));
             return;
         }
         long now = System.currentTimeMillis();
         list.sort(Comparator.comparingInt((Finder.Entry e) -> e.state.ordinal() == 0 ? 9 : e.state.ordinal()).thenComparingLong(e -> -e.onlineAt));
         int bw = 0, hidden = 0;
         for (Finder.Entry e : list) {
-            if (e.state == Finder.State.BEDWARS) bw++;
+            if (e.state == Finder.State.BEDWARS || e.state == Finder.State.ONLINE) bw++;
             if (e.state == Finder.State.HIDDEN) hidden++;
         }
         int pages = (list.size() + PAGE - 1) / PAGE;

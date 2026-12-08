@@ -138,6 +138,8 @@ public final class TagsPlugin implements Plugin {
     private final Map<UUID, String> extra = new ConcurrentHashMap<>();
     /** Requests waiting for their answer, with when they give up waiting. Client thread. */
     private final List<Object[]> waiting = new ArrayList<>();
+    /** Goes up on every server change: an answer asked for on an older server isn't shared. Client thread. */
+    private int here;
     /** The longest a request waits for every blacklist. */
     private static final long ASK_WAIT = 5000;
 
@@ -168,9 +170,9 @@ public final class TagsPlugin implements Plugin {
         Section gen = ctx.settings().section("general", "General");
         icons = gen.toggle("icons", "Icons in tab", true).describe("A tag's icon after their name");
         above = gen.toggle("above", "Icons above names", false).describe("The same icons over their head");
-        score = gen.toggle("score", "Sniper score", true).describe("Tints risky players' rows in tab: orange from 50, dark orange from 150");
+        score = gen.toggle("score", "Sniper score", true).describe("Tints risky players' rows in tab");
         verified = gen.toggle("verified", "Checked tags only", false).describe("Leaves out automatic and unconfirmed tags");
-        dcStart = gen.toggle("dcstart", "Disconnects at game start", false).describe("At game start, says which risky players often disconnect");
+        dcStart = gen.toggle("dcstart", "Disconnects at game start", false).describe("Says which risky players often disconnect");
         Section src = ctx.settings().section("sources", "Blacklists").describe("All but Aurora need your own key");
         src.source(urchin);
         src.source(aurora);
@@ -182,7 +184,7 @@ public final class TagsPlugin implements Plugin {
         src.source(caramel);
         src.source(antisniper);
         mine = src.customSources("custom", "Your sources", "Blacklist tags", "{uuid}", "{name}")
-                .describe("Paste a Cubelify-style URL with {uuid} or {name}, and {key} where your key goes");
+                .describe("A Cubelify-style URL with {uuid} or {name}, and {key}");
         src.fold();
         loadCustoms();
         mine.onChange(v -> loadCustoms());
@@ -200,11 +202,12 @@ public final class TagsPlugin implements Plugin {
         });
         ctx.events().on(ChatReceiveEvent.class, e -> {
             if (e.type() != ChatReceiveEvent.Type.ACTION_BAR && e.message().trim().equals(START_LINE)) {
-                startAt = dcStart.get() && hypixel.hasKey() ? System.currentTimeMillis() : 0;
+                startAt = dcStart.get() && hypixelOk() ? System.currentTimeMillis() : 0;
             }
         });
         ctx.events().on(TagsRequest.class, this::onRequest);
         ctx.events().on(LocationEvent.class, e -> {
+            here++;
             extra.clear();
             forgetOld();
             startAt = 0;
@@ -239,6 +242,8 @@ public final class TagsPlugin implements Plugin {
     @Override
     public void onDisable() {
         stopped = true;   // Prism takes the labels, colours and name tag line away itself
+        for (Object[] w : waiting) ((TagsRequest) w[0]).answer().complete(new TagsRequest.Answer(new ArrayList<>(), "", 0));
+        waiting.clear();
         saveCache();
     }
 
@@ -294,7 +299,7 @@ public final class TagsPlugin implements Plugin {
             String path = (String) c[1];
             each(cs, cs.label(), players, now, id -> fill(path, id), b -> Tag.cubelify(cs.label(), b));
         }
-        if (score.get() && hypixel.hasKey()) {
+        if (score.get() && hypixelOk()) {
             for (UUID id : due("hypixel", players, now, Integer.MAX_VALUE)) {
                 hypixel.get("/v2/player?uuid=" + Tag.plain(id)).thenAccept(r -> {
                     if (!r.ok()) return;   // asked again in a while
@@ -327,7 +332,7 @@ public final class TagsPlugin implements Plugin {
         if (stopped) return;
         e.take();
         extra.put(e.account(), e.name());
-        waiting.add(new Object[] {e, System.currentTimeMillis() + ASK_WAIT});
+        waiting.add(new Object[] {e, System.currentTimeMillis() + ASK_WAIT, here});
         refresh();
     }
 
@@ -338,7 +343,7 @@ public final class TagsPlugin implements Plugin {
             Map<UUID, List<Tag>> m = found.get(s);
             if (m == null || !m.containsKey(id)) return false;
         }
-        if (score.get() && hypixel.hasKey()) {
+        if (score.get() && hypixelOk()) {
             Map<UUID, List<Tag>> m = found.get("hypixel");
             if (m == null || !m.containsKey(id)) return false;
         }
@@ -366,7 +371,10 @@ public final class TagsPlugin implements Plugin {
                 if (!shown.contains(tag)) shown.add(tag);
             }
             // someone in your pregame lobby: other plugins (auto dodge, the sniper finder) hear about them now
-            if (inGame() && (!tags.isEmpty() || points >= RED)) share(r.account(), tags, points);
+            // (not your party, and not someone from the server you just left)
+            Set<UUID> mates = party;
+            boolean mate = mates != null && mates.contains(r.account());
+            if (inGame() && !mate && (Integer) w[2] == here && (!tags.isEmpty() || points >= RED)) share(r.account(), tags, points);
             r.answer().complete(new TagsRequest.Answer(shown, hover.toString(), points));
         }
     }
@@ -447,6 +455,9 @@ public final class TagsPlugin implements Plugin {
     }
 
     private static boolean usable(Source s) { return s.usable(); }
+
+    /** Hypixel can answer: a key that it hasn't refused, and the source on. */
+    private boolean hypixelOk() { return hypixel.usable() && !hypixel.keyRefused(); }
 
     /** Players the source hasn't been asked about yet (or whose lookup failed a while ago), at most `max`. */
     private List<UUID> due(String source, List<UUID> players, long now, int max) {
@@ -799,7 +810,7 @@ public final class TagsPlugin implements Plugin {
     /** In a game (not a lobby): from Hypixel's Mod API, or else the scoreboard. */
     private boolean inGame() {
         Location loc = ctx.hypixel().location();
-        if (loc != null) return loc.inGame();
+        if (loc != null) return loc.inGame() && (loc.is("BEDWARS") || loc.is("DUELS") || loc.is("SKYWARS"));
         Sidebar side = ctx.game().sidebar();
         if (side == null || side.lobby()) return false;
         String title = side.title().replaceAll("§.", "").toUpperCase(Locale.ROOT);
@@ -834,7 +845,7 @@ public final class TagsPlugin implements Plugin {
 
     private void tagCommand(CommandCall call) throws CommandException {
         if (call.args().size() < 2) throw CommandException.usage();
-        if (!urchin.hasKey()) throw new CommandException("Add your Urchin key in Blacklist Tags (or Sources and keys) first");
+        if (!urchin.hasKey()) throw new CommandException("Add your Urchin key in Sources and keys first");
         if (!urchin.enabled()) throw new CommandException("Urchin is turned off in Blacklist Tags");
         String name = call.arg(0);
         String reason = call.rawArgs().substring(call.rawArgs().indexOf(name) + name.length()).trim();
@@ -842,7 +853,7 @@ public final class TagsPlugin implements Plugin {
         for (TabEntry e : ctx.game().tabList()) {
             if (e.name().equalsIgnoreCase(name) && e.uuid() != null && e.uuid().version() == 4) id = e.uuid();
         }
-        if (id == null) throw new CommandException(name + " isn't in your game (nicks can't be tagged)");
+        if (id == null) throw new CommandException(name + " isn't in your game, or is a nick");
         UUID who = id;
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("type", "sniper");

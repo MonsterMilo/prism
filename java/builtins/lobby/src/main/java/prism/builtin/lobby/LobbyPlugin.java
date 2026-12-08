@@ -154,11 +154,11 @@ public final class LobbyPlugin implements Plugin {
         joins = p.toggle("joins", "Party joins", true).describe("Says when a party joins, and how big it is");
         leaves = p.toggle("leaves", "Party leaves", false).describe("Says when a party leaves");
         nickAlerts = p.toggle("nicks", "Nick joins", true).describe("Says when a nick joins");
-        fullHere = p.toggle("full", "No full party there", true).describe("Says when nobody already in the lobby is likely a full party");
+        fullHere = p.toggle("full", "No full party here", true).describe("Says when no full party is already in the lobby");
         window = p.choice("window", "Party window", "100 ms", WINDOWS).describe("Join lines this close together count as one party");
 
-        Section d = ctx.settings().section("dodge", "Auto dodge").describe("Leaves the lobby for you when one of these joins. Never in the last 2 seconds");
-        dodgeOn = d.toggle("on", "Auto dodge", false).describe("Master switch for the dodges below");
+        Section d = ctx.settings().section("dodge", "Auto dodge").describe("Leaves the lobby when one of these joins");
+        dodgeOn = d.toggle("on", "Auto dodge", false).describe("Turns on the dodges below");
         partyOn = d.toggle("parties", "Parties", false).describe("Dodges when a party joins").needs(dodgeOn);
         partyDodge = d.choice("partysize", "Party size", "3+", PARTY_SIZES).describe("How big a party it dodges").needs(partyOn);
         nickOn = d.toggle("nicks", "Nicks", false).describe("Dodges when nicks are in the lobby").needs(dodgeOn);
@@ -166,7 +166,7 @@ public final class LobbyPlugin implements Plugin {
         openOn = d.toggle("open", "Lobby already had players", false).describe("Dodges when players were in the lobby before you").needs(dodgeOn);
         openDodge = d.choice("opencount", "Players there", "2+", COUNTS).describe("How many players it dodges").needs(openOn);
         split = d.toggle("split", "Party didn't all get in", false).describe("Dodges when your party doesn't all make it in").needs(dodgeOn);
-        tagOn = d.toggle("tagged", "Tagged players", false).describe("Dodges when someone who talks is tagged as a sniper or cheater").needs(dodgeOn);
+        tagOn = d.toggle("tagged", "Tagged players", false).describe("Dodges when a tagged sniper or cheater talks").needs(dodgeOn);
         command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge").needs(dodgeOn);
         dodgeAlert = ctx.alerts().kind("dodge", "Dodge", 0xFF55FFFF, Route.SOUND).sound("note.pling", 0.8f);
 
@@ -380,7 +380,10 @@ public final class LobbyPlugin implements Plugin {
         for (Pattern re : PARTY_ADD) {
             Matcher m = re.matcher(text);
             if (m.matches()) {
-                if (text.startsWith("You have joined")) party.clear();
+                if (text.startsWith("You have joined")) {   // someone else's party: they lead it
+                    party.clear();
+                    leading = false;
+                }
                 if (!m.group(1).equalsIgnoreCase(me)) party.add(m.group(1).toLowerCase(Locale.ROOT));
                 partyCount = -1;
                 return true;
@@ -398,6 +401,7 @@ public final class LobbyPlugin implements Plugin {
             if (re.matcher(text).matches()) {
                 party.clear();
                 partyCount = 0;
+                leading = true;
                 return true;
             }
         }
@@ -799,6 +803,7 @@ public final class LobbyPlugin implements Plugin {
     /** At your own join line: the lobby is already open past the setting even if all the others were your party. */
     private void openQueueEarly() {
         if (dodged || started || !groups.isEmpty() || !dodgeOn() || openMin() == 0) return;
+        if (!askDone && partyCount < 0) return;   // party unknown: splitMine checks once the Mod API answers
         boolean known = askDone || partyCount >= 0;
         int mates = Math.max(0, (known ? partySize() : Math.max(partySize(), teamSize())) - 1);
         int strangers = count - 1 - mates;
@@ -820,12 +825,12 @@ public final class LobbyPlugin implements Plugin {
 
     /** Tags worth leaving for: snipers, cheaters, boosters (not Replays Needed, Caution, Annoying...). */
     private static final Set<String> SERIOUS = new HashSet<>(java.util.Arrays.asList("Sniper", "Possible Sniper", "Legit Sniper",
-            "Confirmed Cheater", "Blatant Cheater", "Closet Cheater", "Cheater", "Hacker", "Booster", "Botting"));
+            "Confirmed Cheater", "Blatant Cheater", "Closet Cheater", "Cheater", "Hacker", "Hacker or Sniper", "Booster", "Botting"));
 
     /** Blacklist Tags found someone (in pregame: someone who talked). */
     private void onTagged(prism.api.tags.PlayerTaggedEvent e) {
         if (!pregame || started || dodged || leaving || !dodgeOn() || !tagOn.get()) return;
-        if (party.contains(e.name().toLowerCase(java.util.Locale.ROOT))) return;
+        if (mate(e.name())) return;
         List<String> bad = new ArrayList<>();
         for (String t : e.tags()) if (SERIOUS.contains(t) && !bad.contains(t)) bad.add(t);
         if (bad.isEmpty()) return;
@@ -840,7 +845,7 @@ public final class LobbyPlugin implements Plugin {
     private void dodge(String what, String partyNotice) {
         if (partySize() > 1 && !leading) {   // leaving alone would split the party: only its leader dodges
             dodged = true;
-            say(what + " §8(not dodging: you're not the party leader)");
+            say(what + " §8· not dodging, you're not party leader");
             return;
         }
         dodged = true;
@@ -868,7 +873,7 @@ public final class LobbyPlugin implements Plugin {
             dodgeNext = null;
             dodgeTimer = ctx.scheduler().later(wait, () -> {
                 if (started) return;
-                if (timeLeft() < CUTOFF) say("§cDodge didn't go through §8(too close to the start after the slow down)");
+                if (timeLeft() < CUTOFF) say("§cDodge didn't go through §8· too close to the start");
                 else sendDodge(tries);
             });
             return;
@@ -902,7 +907,7 @@ public final class LobbyPlugin implements Plugin {
         dodgeNext = null;
         cancel(dodgeTimer);
         if (++slowTries > SLOW_TRIES) {
-            say("§cDodge didn't go through §8(Hypixel kept saying slow down)");
+            say("§cDodge didn't go through §8· Hypixel said slow down");
             return;
         }
         say("§cHypixel says slow down, dodging again in " + SLOW_WAIT / 1000 + "s");
