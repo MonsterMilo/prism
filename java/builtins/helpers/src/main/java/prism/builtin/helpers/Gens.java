@@ -35,6 +35,7 @@ final class Gens {
     void start(long now, boolean bigTeams) {
         big = bigTeams;
         running = true;
+        forget();
         tier[DIAMOND] = tier[EMERALD] = 1;
         synced[DIAMOND] = synced[EMERALD] = false;
         known[DIAMOND] = known[EMERALD] = true;
@@ -47,11 +48,17 @@ final class Gens {
         if (running) return;
         big = bigTeams;
         running = true;
+        forget();
         tier[DIAMOND] = tier[EMERALD] = 1;
         synced[DIAMOND] = synced[EMERALD] = known[DIAMOND] = known[EMERALD] = false;
     }
 
     void stop() { running = false; }
+
+    /** Learned times are per game: other modes have other gens. */
+    private void forget() {
+        for (int[] a : learned) java.util.Arrays.fill(a, 0);
+    }
 
     boolean running() { return running; }
 
