@@ -32,7 +32,7 @@ public interface Sources {
      * Hypixel's API (api.hypixel.net), with the player's own key. Prism keeps to Hypixel's rate
      * limit for every plugin together: when it's nearly used up, requests answer "rate limited"
      * without asking Hypixel. Cache what you get; ask only for players in your game. Player lookups
-     * ({@code /v2/player?uuid=}) are shared by every plugin for 10 minutes, so asking again is free.
+     * ({@code /v2/player?uuid=}) are shared by every plugin for a minute, so asking again is free.
      */
     Source hypixel();
 
