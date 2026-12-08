@@ -6,6 +6,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 
 ## Unreleased
 - Sources: a "too many requests" answer with a decimal wait (like Discord's) now waits that long, not a minute
+- Plugin API: Button.of needs a command that starts with /
 
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)
