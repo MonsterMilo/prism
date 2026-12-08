@@ -13,6 +13,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Plugin guide: covers Tab completion, live picks, alert buttons, keyRefused, Controls, TagsRequest and server command names; says plugins have full access
 - /prism plugins: says "No other plugins yet" under the built-in list
 - Get plugins in game: catalog entries are checked as strictly as in the app
+- Sniper finder: saves its list at world changes instead of every 30 seconds, so no hitch mid-game
 
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)
