@@ -210,6 +210,10 @@ pub struct PluginFile {
     pub error: Option<String>,
     /// Shipped inside Prism (a category like Stats): can be switched off, not removed.
     pub builtin: bool,
+    /// icon= from plugin.properties: a name from Prism's icon set ("" or unknown = the default icon)
+    pub icon: String,
+    /// icon=<file>.png: the picture from the jar, drawn in place of a named icon
+    pub picture: Option<std::sync::Arc<crate::icons::Picture>>,
 }
 
 /// Menu order of Prism's built-in categories (the core's PluginManager.BUILTINS). Any other
@@ -255,6 +259,8 @@ fn read_builtins() -> Vec<PluginFile> {
             description: get("description").unwrap_or_default(),
             error: None,
             builtin: true,
+            icon: get("icon").unwrap_or_default(),
+            picture: None,
         });
     }
     out
@@ -289,6 +295,35 @@ pub fn jar_properties(jar: impl Read + std::io::Seek) -> Result<Vec<(String, Str
         .collect())
 }
 
+/// A plugin's icon=<file>.png from its jar, decoded once per jar version (the list is read often).
+fn jar_picture(jar: &Path, entry: &str) -> Option<std::sync::Arc<crate::icons::Picture>> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    type Cache = Mutex<std::collections::HashMap<String, Option<Arc<crate::icons::Picture>>>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let meta = fs::metadata(jar).ok()?;
+    let time = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
+    let key = format!("{}|{}|{}|{}", jar.display(), meta.len(), time, entry);
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(hit) = cache.lock().unwrap().get(&key) {
+        return hit.clone();
+    }
+    let read = || -> Option<Arc<crate::icons::Picture>> {
+        let mut zip = zip::ZipArchive::new(fs::File::open(jar).ok()?).ok()?;
+        let mut f = zip.by_name(entry.trim_start_matches('/')).ok()?;
+        let mut bytes = Vec::new();
+        (&mut f).take(crate::icons::MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+        if bytes.len() as u64 > crate::icons::MAX_BYTES {
+            return None;
+        }
+        crate::icons::decode(key.clone(), &bytes).map(Arc::new)
+    };
+    let pic = read();
+    let mut c = cache.lock().unwrap();
+    c.retain(|k, _| !k.starts_with(&format!("{}|", jar.display())));   // older versions of this jar
+    c.insert(key, pic.clone());
+    pic
+}
+
 pub fn plugins(home: &Path) -> Vec<PluginFile> {
     let mut out = Vec::new();
     let Ok(rd) = fs::read_dir(home.join("plugins")) else {
@@ -309,7 +344,11 @@ pub fn plugins(home: &Path) -> Vec<PluginFile> {
                     Some(id) => Some(format!("invalid id \"{id}\" (use a-z, 0-9, _ and -)")),
                     None => Some("no id in plugin.properties".to_string()),
                 };
+                let icon = get("icon").unwrap_or_default();
+                let picture = if icon.to_ascii_lowercase().ends_with(".png") { jar_picture(&path, &icon) } else { None };
                 out.push(PluginFile {
+                    icon,
+                    picture,
                     id: id.filter(|_| error.is_none()),
                     name: get("name")
                         .or_else(|| get("id"))
@@ -329,6 +368,8 @@ pub fn plugins(home: &Path) -> Vec<PluginFile> {
                 file,
                 error: Some(err),
                 builtin: false,
+                icon: String::new(),
+                picture: None,
             }),
         }
     }

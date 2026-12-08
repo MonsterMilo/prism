@@ -4,6 +4,7 @@
 
 mod catalog;
 mod files;
+mod icons;
 mod keys;
 mod launch;
 mod pages;
@@ -269,6 +270,8 @@ struct App {
     icon_textures: HashMap<u32, egui::TextureHandle>,
     /// the built-in logos' textures, by client name
     logo_textures: HashMap<String, egui::TextureHandle>,
+    /// plugins' own icon pictures' textures, by picture key
+    picture_textures: HashMap<String, egui::TextureHandle>,
     plugins: Vec<files::PluginFile>,
     /// plugin ids switched off
     disabled: Vec<String>,
@@ -380,6 +383,7 @@ impl App {
             icons: HashMap::new(),
             icon_textures: HashMap::new(),
             logo_textures: HashMap::new(),
+            picture_textures: HashMap::new(),
             plugins: Vec::new(),
             disabled: Vec::new(),
             untrusted: Vec::new(),

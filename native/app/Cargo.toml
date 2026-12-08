@@ -17,6 +17,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 # updates: HTTPS with the system's certificates (Windows certificate store) and proxy settings
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "win-system-proxy"] }
 sha2 = "0.10"
+# plugin icons (icon=<file>.png)
+png = "0.18"
 # Ed25519 check of each update's signature (already used by rustls)
 ring = "0.17"
 

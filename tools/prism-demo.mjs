@@ -73,7 +73,7 @@ const pages = [
 ];
 for (const id of BUILTINS) {
   const p = props(id), s = schema(id);
-  pages.push({ id, title: p.name, subtitle: p.description, icon: ICONS[id], group: 'Built-in', toggleable: true, sections: clean(s.sections) });
+  pages.push({ id, title: p.name, subtitle: p.description, icon: p.icon || ICONS[id], group: 'Built-in', toggleable: true, sections: clean(s.sections) });
 }
 pages.push({ id: 'catalog', title: 'Get plugins', subtitle: 'Plugins approved on the Prism website.', icon: ICONS.catalog,
   note: 'Plugins approved on this website show up here, to install in one click.' });
