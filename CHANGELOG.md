@@ -17,6 +17,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Alert cards: waiting cards that went stale are dropped, and at most 20 wait
 - Start with Prism: works with a Windows user name in other alphabets when Windows has a short name for it, else says to use Inject
 - App: Reload no longer spins forever when the old Prism stays loaded in the game
+- Bug reports: the Windows profile folder name is taken out too, in any case
 
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)
