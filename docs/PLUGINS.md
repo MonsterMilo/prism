@@ -161,8 +161,9 @@ ctx.commands().register(Command.builder("timer")
         .alias("bt")
         .description("Shows the bed timer")
         .usage("[reset]")
+        .completes(args -> Arrays.asList("reset"))   // Tab suggestions; without it, Prism guesses from usage
         .executes(call -> {
-            if (call.args().length > 0 && call.arg(0).equals("reset")) reset();
+            if (!call.args().isEmpty() && call.arg(0).equals("reset")) reset();
             call.reply("§a" + seconds + "s");
         }).build());
 ```
@@ -170,6 +171,12 @@ ctx.commands().register(Command.builder("timer")
 `/timer` then runs your code instead of going to the server. Other `/` commands still reach the
 server. If two plugins pick the same name, `/<pluginid>:timer` always reaches yours, and
 `/prism help` lists everything. Throw `CommandException` to show the player an error.
+
+Names Hypixel players type all the time (`p`, `party`, `pc`, `l`, `msg`, `r`, `g`, `nick`, `who`, `rq` and
+the like) stay the server's: a plugin command or alias with one of those answers only as `/<pluginid>:name`,
+and the log warns.
+
+A button's command must start with `/` (`Button.of` refuses anything else).
 
 ## 7. Settings
 
@@ -235,6 +242,9 @@ tab.columns("columns", "Columns", 6, Arrays.asList("Stars", "FKDR"), Arrays.asLi
 Search in the menu and the app finds settings by label and description, so use the words players
 would type.
 
+Picks whose options change while the game runs (your party, say) use `livePicks(key, label, max)`;
+set the options with `options(list)` from any thread. What's picked stays picked when it's no longer an option.
+
 ## 8. HUD pieces
 
 Add something to the HUD and the player can move, resize and hide it in the HUD editor
@@ -287,6 +297,7 @@ cheat.alert().player("Kalamari_42").text("Scaffold (3 flags)")
 - A card reads the kind's label, then your text: "Nick is nicked". Write the text to follow the
   player's name. When the label is long for the table ("Teammate finals and beds"), give cards a
   shorter word with `tag("Teammate")`.
+- `buttons(...)` puts buttons at the end of the chat line, like `Game.chat`.
 - Party chat sends `/pc [Prism] Kalamari_42 is nicked`, a little apart, cut to 96 characters (the
   game cuts at 100); `party(...)` sets your own message, `party(null)` sends none. Leave it off by default.
 - The table is your settings section `"alerts"`, so don't use that key yourself.
@@ -294,7 +305,9 @@ cheat.alert().player("Kalamari_42").text("Scaffold (3 flags)")
 ## 10. Web sources and keys
 
 For web APIs that need the player's own key. The player pastes each key once on Prism's
-Sources and keys page; plugins aren't handed it, Prism adds it to requests for the source's host.
+Sources and keys page; Prism adds it to requests for the source's host and doesn't hand it to plugins.
+This isn't a sandbox: a plugin runs with full access to the game and the player's files, so players
+should only install plugins they trust.
 Prism's own sources (Mojang, Urchin, Aurora, Tricklist, Xadia, Zumo, Aubrey, Winstreak, Caramel,
 Denicker) can only be declared with
 their real hosts, and another plugin's source with the same id must use the same host or a part of
@@ -315,6 +328,7 @@ ctx.sources().hypixel().get("/v2/player?uuid=" + uuid);   // Prism's Hypixel sou
 
 - Callbacks run on a Prism web thread (or yours): hop to the client thread (`scheduler().runOnClientThread`) before touching the game.
 - A source that's off, has no key, or is rate limited answers at once with status 0 and `error()`.
+- `keyRefused()` is true once the source turned the pasted key down (401 or 403), until the player pastes another.
 - Every plugin naming the same id shares one source and one key; the host can't change, except to
   another host of the same site (`bordic.xyz` and `api.bordic.xyz`). The key stays when a plugin goes.
 - `.optionalKey()`: the API also answers without a key; requests go out either way.
@@ -350,6 +364,21 @@ if (loc != null && loc.is("BEDWARS") && loc.inGame()) { ... }   // loc.mode() is
 ctx.events().on(LocationEvent.class, e -> ...);   // each time you change server
 ctx.hypixel().party().thenAccept(p -> ...);       // your party's members and roles
 ```
+
+`party()` can complete on any thread, even right away: hop to the client thread before touching the game.
+
+### Acting as the player
+
+`ctx.game().controls()` (null where Prism can't) turns the camera (`turn(yaw, pitch, ms)`), picks a hotbar
+slot, uses the held item and clicks entities. `takeNextMenu(ms, menu -> ...)` keeps the next menu the
+server opens off the screen and hands it over as a `ServerMenu` to read and click. Call it on the client
+thread. Only for helpers the player starts (a command, a key), never for playing in their place.
+
+### Blacklist Tags lookups
+
+Post a `prism.api.tags.TagsRequest` on the client thread to have the built-in Blacklist Tags look up a
+player who isn't in tab. If `taken()` is false afterwards, Blacklist Tags is off; otherwise `answer()`
+completes on the client thread. It may change in a minor version, like `PlayerTaggedEvent` and `PregameEvent`.
 
 ### Tab list columns
 
