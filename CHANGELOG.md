@@ -11,6 +11,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Menu: holding Backspace or a letter repeats while typing, and held arrows keep nudging in the HUD editor
 - Menu: typing in Get plugins (Drawer layout) no longer starts a hidden search
 - Menu: clicking elsewhere stops waiting for a key, and AltGr or dead keys no longer unbind it
+- Stats: 3100+ stars show Hypixel's ✥
 
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)

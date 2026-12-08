@@ -25,7 +25,7 @@ final class Text {
 
     private static final int FIRST = 32, LAST = 255;
     /** Symbols past Latin-1, drawn in the atlas's unused slots from 128 (a system font draws them if Inter can't). */
-    private static final String EXTRA = "\u272B\u272A\u269D\u2605\u2764\u2714\u2716\u2654\u25C6\u203A";
+    private static final String EXTRA = "\u272B\u272A\u269D\u2605\u2764\u2714\u2716\u2654\u25C6\u203A\u2725";
     private static final int EXTRA_SLOT = 128;
     private static final int[] MC_COLORS = {
         0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
