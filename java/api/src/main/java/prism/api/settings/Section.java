@@ -112,9 +112,9 @@ public interface Section {
     /**
      * Picks whose options change while the game runs (e.g. who's in your party): starts with none, and
      * {@link Setting#options} sets them. Any short name can be picked, and what's picked stays a chip
-     * (and picked) when it's no longer an option. Needs Prism 0.52.0.
+     * (and picked) when it's no longer an option.
      */
-    default Setting<List<String>> livePicks(String key, String label, int max) { throw new UnsupportedOperationException("needs Prism 0.52.0"); }
+    default Setting<List<String>> livePicks(String key, String label, int max) { throw new UnsupportedOperationException("livePicks"); }
 
     /**
      * Tab list columns: like {@link #picks}, but shown as an example tab list where the player drags

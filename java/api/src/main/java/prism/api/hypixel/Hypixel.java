@@ -17,8 +17,9 @@ public interface Hypixel {
     Location location();
 
     /**
-     * Asks Hypixel for your party. Completes on a Prism thread; fails when you're not on Hypixel
-     * or it doesn't answer within 5 seconds.
+     * Asks Hypixel for your party. Fails when you're not on Hypixel or it doesn't answer within 5
+     * seconds. It may complete on any thread, even right away: hop to the client thread
+     * ({@link prism.api.Scheduler#runOnClientThread}) before touching the game.
      */
     CompletableFuture<Party> party();
 }

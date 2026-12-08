@@ -11,7 +11,9 @@ public interface Scheduler {
     /** Runs on the client thread every {@code periodMs}, starting after one period. */
     Task every(long periodMs, Runnable task);
 
-    interface Task {
+    /** A timer from {@link #later} or {@link #every}; {@link #cancel()} stops it. */
+    interface Task extends Subscription {
+        @Override
         void cancel();
     }
 }

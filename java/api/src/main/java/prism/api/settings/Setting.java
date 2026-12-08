@@ -61,7 +61,7 @@ public interface Setting<T> {
      */
     default Setting<T> options(java.util.List<String> options) { throw new UnsupportedOperationException("only live picks have options to change"); }
 
-        /** Sliders: smallest value. */
+    /** Sliders: smallest value. */
     default double min() { return 0; }
 
     /** Sliders: largest value. Picks: the most that can be picked. */

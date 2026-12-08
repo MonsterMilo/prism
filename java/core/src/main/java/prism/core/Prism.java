@@ -176,7 +176,7 @@ public final class Prism {
             slotTints = !hooks.placed("menu-draw") && hooks.placed("menu-slot");
             conns.attachCurrent(ClientThread.minecraft());
             plugins = new PluginManager(dir, Prism.class.getClassLoader(), bus, game, connections, commands);
-            coreSettings = new PluginSettings(new PluginInfo("prism", "Prism", VERSION, ""), dir.resolve("config"),
+            coreSettings = new PluginSettings(new PluginInfo("prism", "Prism", VERSION, "", "", "", ""), dir.resolve("config"),
                     CoreLog.forSource("settings"), PluginManager.CORE_SETTINGS);
             prism.api.settings.Section menuSection = coreSettings.section("menu", "Menu");
             Setting<Integer> menuKey = menuSection.key("key", "Menu key", 157).describe("Opens this menu");

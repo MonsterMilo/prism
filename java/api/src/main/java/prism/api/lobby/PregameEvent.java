@@ -5,6 +5,7 @@ package prism.api.lobby;
  * the client thread: {@link Kind#READY} once your own join line is handled and the lobby wasn't
  * dodged for being open, {@link Kind#DODGED} when Auto Dodge leaves it. Lets other plugins (the
  * sniper finder) skip work for a lobby you're leaving.
+ * <p>May change in a minor version.
  */
 public final class PregameEvent {
     public enum Kind { READY, DODGED }

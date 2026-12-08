@@ -13,14 +13,20 @@ package prism.api;
  * icon=dice                   # its icon in the menu and the app: a name from Prism's icon set,
  *                             # or a PNG in the jar (icon=icon.png); see docs/PLUGINS.md
  * </pre>
+ *
+ * Made by Prism from plugin.properties; plugins never construct it.
  */
 public final class PluginInfo {
     private final String id, name, version, main, description, prism, icon;
 
+    /** @deprecated Prism uses the full constructor. */
+    @Deprecated
     public PluginInfo(String id, String name, String version, String main) {
         this(id, name, version, main, "", "");
     }
 
+    /** @deprecated Prism uses the full constructor. */
+    @Deprecated
     public PluginInfo(String id, String name, String version, String main, String description, String prism) {
         this(id, name, version, main, description, prism, "");
     }

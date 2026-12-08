@@ -11,6 +11,7 @@ import java.util.concurrent.CompletableFuture;
  * on, it {@link #take() takes} it, looks the player up in every blacklist in use (each once: the same
  * player isn't asked again when the game starts) and completes {@link #answer()} on the client thread.
  * Nobody took it when {@link #taken()} is false after posting: no tags to wait for.
+ * <p>May change in a minor version.
  */
 public final class TagsRequest {
     private final UUID account;
