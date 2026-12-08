@@ -380,6 +380,10 @@ Post a `prism.api.tags.TagsRequest` on the client thread to have the built-in Bl
 player who isn't in tab. If `taken()` is false afterwards, Blacklist Tags is off; otherwise `answer()`
 completes on the client thread. It may change in a minor version, like `PlayerTaggedEvent` and `PregameEvent`.
 
+Post a `prism.api.tags.TagsScan` with up to 100 accounts to ask which of them Aurora tags, without
+showing anything (players seen in a lobby). Only Aurora is asked. `answer()` maps each tagged player to
+their tag types, or is null when the lookup failed; it may change in a minor version too.
+
 ### Tab list columns
 
 Add columns to the tab list, between the names and the ping. Prism draws the tab list like the

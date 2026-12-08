@@ -27,6 +27,12 @@ final class Finder {
         boolean manual;
         /** Added with /sniper add since the game started: checked before everyone else whenever due (not saved). */
         boolean priority;
+        /** Offline checks in a row: the more, the less often they're checked. */
+        int misses;
+        /** Times seen online at each hour of the day (local time), one per sitting. */
+        final int[] hours = new int[24];
+        /** Bed Wars modes they were seen in, with how often. */
+        final Map<String, Integer> modes = new LinkedHashMap<>();
 
         Entry(UUID id, String name) {
             this.id = id;
@@ -36,6 +42,20 @@ final class Finder {
 
     /** How often each kind of sniper is checked. Offline ones go oldest first, with what's left of the budget. */
     static final long BEDWARS_EVERY = 60_000, ONLINE_EVERY = 5 * 60_000, OFFLINE_EVERY = 20 * 60_000;
+    /**
+     * Offline ones slow down the more checks in a row find them offline: every {@link #OFFLINE_EVERY} for
+     * the first {@link #SLOW_AFTER}, then {@link #SLOW_EVERY}, then {@link #RARE_EVERY} after {@link #RARE_AFTER}.
+     * Seen online in the last {@link #DAY}: every {@link #ACTIVE_EVERY} whatever the misses. At an hour
+     * they usually play, twice as often.
+     */
+    static final long ACTIVE_EVERY = 10 * 60_000, SLOW_EVERY = 60 * 60_000, RARE_EVERY = 3 * 60 * 60_000, DAY = 24 * 60 * 60_000L;
+    static final int SLOW_AFTER = 6, RARE_AFTER = 20;
+    /** Online again after this long counts as a new sitting (for the hours they play). */
+    static final long SITTING = 30 * 60_000;
+    /** Snipers who usually play at this hour (and your mode) are checked in pregame if not checked this recently. */
+    static final long HABIT_FRESH = 10 * 60_000;
+    /** The time zone hours are counted in. */
+    static java.time.ZoneId zone = java.time.ZoneId.systemDefault();
     /** Offline at a check this soon after being seen in your game: they hide their status. */
     static final long HIDDEN_WINDOW = 3 * 60_000;
     /** Snipers seen in Bed Wars this recently are checked when you join a pregame. */
@@ -48,6 +68,55 @@ final class Finder {
     static final int PREGAME_MAX = 20;
 
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();
+    /** Your party members at the start of each game, with when (only the last {@link #MATE_DAYS}). */
+    private final Map<UUID, List<Long>> mates = new LinkedHashMap<>();
+    /** Partied with this many games in {@link #MATE_DAYS}: a regular, never warned about. */
+    static final int MATE_GAMES = 3;
+    static final long MATE_DAYS = 14L * 24 * 60 * 60_000;
+
+    /** A game started with these players in your party. */
+    void partyGame(Collection<UUID> party, long now) {
+        for (UUID id : party) mates.computeIfAbsent(id, k -> new ArrayList<>()).add(now);
+        forgetMates(now);
+    }
+
+    /** Someone you've played {@link #MATE_GAMES} games with in your party lately. */
+    boolean regular(UUID id, long now) {
+        List<Long> games = mates.get(id);
+        if (games == null) return false;
+        int n = 0;
+        for (long at : games) if (now - at < MATE_DAYS) n++;
+        return n >= MATE_GAMES;
+    }
+
+    private void forgetMates(long now) {
+        for (java.util.Iterator<List<Long>> it = mates.values().iterator(); it.hasNext(); ) {
+            List<Long> games = it.next();
+            games.removeIf(at -> now - at >= MATE_DAYS);
+            if (games.isEmpty()) it.remove();
+        }
+    }
+
+    Map<String, Object> saveMates() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<UUID, List<Long>> e : mates.entrySet()) out.put(e.getKey().toString(), new ArrayList<Object>(e.getValue()));
+        return out;
+    }
+
+    void loadMates(Object saved, long now) {
+        if (!(saved instanceof Map)) return;
+        for (Map.Entry<?, ?> e : ((Map<?, ?>) saved).entrySet()) {
+            if (!(e.getValue() instanceof List)) continue;
+            try {
+                List<Long> games = new ArrayList<>();
+                for (Object at : (List<?>) e.getValue()) if (at instanceof Number) games.add(((Number) at).longValue());
+                mates.put(UUID.fromString(String.valueOf(e.getKey())), games);
+            } catch (IllegalArgumentException bad) {
+                // a broken row: skipped
+            }
+        }
+        forgetMates(now);
+    }
 
     Collection<Entry> all() { return entries.values(); }
 
@@ -76,7 +145,7 @@ final class Finder {
         if (why != null) e.why = why;
         if (inGame) {
             e.inGameAt = now;
-            e.onlineAt = now;
+            seenOnline(e, now);
             if (e.state == State.HIDDEN || e.state == State.OFFLINE) {
                 e.state = State.NEW;   // seen again: check once more
                 e.checked = 0;
@@ -127,16 +196,63 @@ final class Finder {
     }
 
     /** When this sniper is next due for a status check (Long.MAX_VALUE: never). */
-    static long due(Entry e) {
+    static long due(Entry e, long now) {
         long base;
         switch (e.state) {
             case NEW: base = 0; break;
             case BEDWARS: base = e.checked + BEDWARS_EVERY; break;
             case ONLINE: base = e.checked + ONLINE_EVERY; break;
-            case OFFLINE: base = e.checked + OFFLINE_EVERY; break;
+            case OFFLINE: base = e.checked + offlineEvery(e, now); break;
             default: return Long.MAX_VALUE;
         }
         return Math.max(base, e.retryAt);
+    }
+
+    /** How long an offline sniper waits between checks. */
+    static long offlineEvery(Entry e, long now) {
+        long every = e.onlineAt > 0 && now - e.onlineAt < DAY ? ACTIVE_EVERY
+                : e.misses < SLOW_AFTER ? OFFLINE_EVERY : e.misses < RARE_AFTER ? SLOW_EVERY : RARE_EVERY;
+        return usualHour(e, now) ? every / 2 : every;
+    }
+
+    /** The hour of the day (0-23) in {@link #zone}. */
+    static int hour(long now) { return java.time.Instant.ofEpochMilli(now).atZone(zone).getHour(); }
+
+    /** They were seen online at least twice at this hour or the next. */
+    static boolean usualHour(Entry e, long now) {
+        int h = hour(now);
+        return e.hours[h] + e.hours[(h + 1) % 24] >= 2;
+    }
+
+    /** They played this mode before, or nothing's known about their modes. */
+    static boolean usualMode(Entry e, String mode) {
+        return e.modes.isEmpty() || mode != null && e.modes.containsKey(mode.toUpperCase(Locale.ROOT));
+    }
+
+    /** Online at {@code now}: a new sitting counts toward the hours they play. */
+    private static void seenOnline(Entry e, long now) {
+        if (e.onlineAt == 0 || now - e.onlineAt >= SITTING) e.hours[hour(now)]++;
+        e.onlineAt = now;
+        e.misses = 0;
+    }
+
+    /**
+     * Seen in your Bed Wars lobby's tab list: online in Bed Wars right now, even if they hide their status.
+     * Returns true when that's news (they weren't known to be in a Bed Wars lobby).
+     */
+    boolean sighted(Entry e, String name, long now) {
+        boolean news = e.state != State.BEDWARS || !"LOBBY".equals(e.mode);
+        if (name != null) e.name = name;
+        seenOnline(e, now);
+        e.checked = now;
+        e.retryAt = 0;
+        if (news) {
+            e.state = State.BEDWARS;
+            e.mode = "LOBBY";
+            e.map = null;
+            e.whereSince = now;
+        }
+        return news;
     }
 
     /**
@@ -152,7 +268,7 @@ final class Finder {
         int bestRank = Integer.MAX_VALUE;
         int states = State.values().length;
         for (Entry e : entries.values()) {
-            long due = due(e);
+            long due = due(e, now);
             if (due > now) continue;
             int rank = e.state.ordinal() + (e.priority ? 0 : states);
             if (rank < bestRank || rank == bestRank && e.checked < best.checked) {
@@ -171,9 +287,13 @@ final class Finder {
             boolean justSeen = e.inGameAt > 0 && now - e.inGameAt < HIDDEN_WINDOW;
             e.state = justSeen ? State.HIDDEN : State.OFFLINE;
             e.mode = e.map = null;
+            e.misses++;
             return;
         }
-        e.onlineAt = now;
+        seenOnline(e, now);
+        if ("BEDWARS".equalsIgnoreCase(gameType) && mode != null && !"LOBBY".equalsIgnoreCase(mode) && !mode.equals(e.mode)) {
+            e.modes.merge(mode.toUpperCase(Locale.ROOT), 1, Integer::sum);   // once per game they're seen in
+        }
         State was = e.state;
         String oldMode = e.mode, oldMap = e.map;
         e.state = "BEDWARS".equalsIgnoreCase(gameType) ? State.BEDWARS : State.ONLINE;
@@ -187,16 +307,20 @@ final class Finder {
     void failed(Entry e, long now, long wait) { e.retryAt = now + wait; }
 
     /**
-     * Snipers to check while you're in a pregame: online recently (in Bed Wars or anywhere else, since
-     * someone in the main lobby can queue in a few seconds later), Bed Wars first, then most recently seen.
+     * Snipers to check while you're in a {@code mode} pregame: online recently (in Bed Wars or anywhere
+     * else, since someone in the main lobby can queue in a few seconds later), Bed Wars first, then most
+     * recently seen; then offline ones who usually play now (and your mode), if not checked lately.
      */
-    List<Entry> candidates(long now) {
-        List<Entry> out = new ArrayList<>();
+    List<Entry> candidates(long now, String mode) {
+        List<Entry> out = new ArrayList<>(), habit = new ArrayList<>();
         for (Entry e : entries.values()) {
             if ((e.state == State.BEDWARS || e.state == State.ONLINE) && now - e.onlineAt < RECENT) out.add(e);
+            else if (e.state == State.OFFLINE && now - e.checked >= HABIT_FRESH && usualHour(e, now) && usualMode(e, mode)) habit.add(e);
         }
         out.sort(Comparator.comparingInt((Entry e) -> e.state == State.BEDWARS ? 0 : 1)
                 .thenComparing(Comparator.comparingLong((Entry e) -> e.onlineAt).reversed()));
+        habit.sort(Comparator.comparingLong((Entry e) -> e.onlineAt).reversed());
+        out.addAll(habit);
         return out.size() > PREGAME_MAX ? new ArrayList<>(out.subList(0, PREGAME_MAX)) : out;
     }
 
@@ -268,6 +392,15 @@ final class Finder {
             if (e.map != null) m.put("map", e.map);
             m.put("since", e.whereSince);
             if (e.manual) m.put("manual", true);
+            if (e.misses > 0) m.put("misses", e.misses);
+            List<Object> hours = new ArrayList<>();
+            boolean any = false;
+            for (int h : e.hours) {
+                hours.add(h);
+                any |= h > 0;
+            }
+            if (any) m.put("hours", hours);
+            if (!e.modes.isEmpty()) m.put("modes", new LinkedHashMap<String, Object>(e.modes));
             out.add(m);
         }
         return out;
@@ -289,6 +422,17 @@ final class Finder {
                 e.map = str(m.get("map"));
                 e.whereSince = num(m.get("since"));
                 e.manual = Boolean.TRUE.equals(m.get("manual"));
+                e.misses = (int) num(m.get("misses"));
+                // saved before misses were counted: offline for over a day of checks means slowed down already
+                if (!m.containsKey("misses") && e.state == State.OFFLINE && e.onlineAt == 0 && e.checked - e.added > DAY) e.misses = SLOW_AFTER;
+                Object hours = m.get("hours");
+                if (hours instanceof List && ((List<?>) hours).size() == 24) {
+                    for (int h = 0; h < 24; h++) e.hours[h] = (int) num(((List<?>) hours).get(h));
+                }
+                Object modes = m.get("modes");
+                if (modes instanceof Map) {
+                    for (Map.Entry<?, ?> me : ((Map<?, ?>) modes).entrySet()) e.modes.put(String.valueOf(me.getKey()), (int) num(me.getValue()));
+                }
                 entries.put(e.id, e);
             } catch (RuntimeException bad) {
                 // a broken row: skipped

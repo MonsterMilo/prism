@@ -32,7 +32,9 @@ import prism.api.settings.Section;
 import prism.api.settings.Setting;
 import prism.api.source.Reply;
 import prism.api.source.Source;
+import prism.api.game.TabEntry;
 import prism.api.tags.PlayerTaggedEvent;
+import prism.api.tags.TagsScan;
 
 /**
  * Sniper finder, a section of Pregame: keeps a list of snipers (new Urchin sniper tags from Prism's
@@ -69,7 +71,7 @@ final class Snipers {
 
     private PluginContext ctx;
     private final Finder finder = new Finder();
-    private Setting<Boolean> on, sayNone;
+    private Setting<Boolean> on, sayNone, scanLobbies;
     private Source shmeado, mojang, shared;
     /** The shared Urchin list: changes up to this time (its clock) are in. */
     private long syncedTo, syncAt;
@@ -111,6 +113,7 @@ final class Snipers {
         this.ctx = ctx;
         on = s.toggle("on", "Sniper finder", false).describe("Warns when a known sniper may be in your pregame");
         sayNone = s.toggle("none", "Say when none", true).describe("Says when no sniper was found").needs(on);
+        scanLobbies = s.toggle("scan", "Scan lobbies", true).describe("Adds Aurora-tagged snipers seen in Bed Wars lobbies").needs(on);
 
         shmeado = ctx.sources().source("shmeado", "Shmeado", "Snipers' online status", "www.shmeado.club").optionalKey();
         mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
@@ -118,14 +121,22 @@ final class Snipers {
         sniperAlert = ctx.alerts().kind("sniper", "Sniper", 0xFFFF5555, Route.CARD, Route.CHAT, Route.SOUND).priority(6);
 
         file = ctx.dataFolder().resolve("snipers.json");
+        scanFile = ctx.dataFolder().resolve("scanned.json");
         moveOldList();
         load();
+        loadScanned();
 
         ctx.events().on(PlayerTaggedEvent.class, this::onTagged);
         ctx.events().on(PregameEvent.class, this::onPregame);
         ctx.events().on(LocationEvent.class, e -> ctx.scheduler().runOnClientThread(() -> onLocation(e.location())));
         ctx.events().on(ChatReceiveEvent.class, e -> {
-            if (e.type() != ChatReceiveEvent.Type.ACTION_BAR && pregame != null && e.message().trim().equals(START_LINE)) pregame.started = true;
+            if (e.type() != ChatReceiveEvent.Type.ACTION_BAR && pregame != null && e.message().trim().equals(START_LINE)) {
+                pregame.started = true;
+                if (!party.isEmpty()) {
+                    finder.partyGame(party, System.currentTimeMillis());
+                    dirty = true;
+                }
+            }
         });
         ctx.commands().register(Command.builder("sniper")
                 .alias("snipers")
@@ -141,6 +152,7 @@ final class Snipers {
     void stop() {
         if (timer != null) timer.cancel();
         save();
+        saveScanned();
     }
 
     // ------------------------------------------------------------------ the list
@@ -349,7 +361,140 @@ final class Snipers {
         pregame = bw ? new Pregame(loc.mode(), loc.map(), now) : null;
         if (pregame != null && now - readyAt < 3_000) pregame.nextRound = now;   // Pregame already said it stays
         urgent.clear();
+        lobbyAt = loc != null && loc.is("BEDWARS") && !loc.inGame() ? now : 0;
+        tabAt = 0;
+        askParty();
     }
+
+    // ------------------------------------------------------------------ your party
+
+    /** Your party (from Hypixel's Mod API) without you, asked on each server change; empty until it answers. */
+    private Set<UUID> party = new HashSet<>();
+
+    private void askParty() {
+        ctx.hypixel().party().whenComplete((pt, err) -> ctx.scheduler().runOnClientThread(() -> {
+            if (pt == null) return;   // no answer: keep the last one
+            Set<UUID> mates = new HashSet<>(pt.members().keySet());
+            UUID self = self();
+            if (self != null) mates.remove(self);
+            party = mates;
+        }));
+    }
+
+    private UUID self() {
+        prism.api.game.Player me = ctx.game().player();
+        return me == null ? null : me.uuid();
+    }
+
+    /** Your party now, or someone you often party with: never warned about. */
+    private boolean friendly(UUID id, long now) { return party.contains(id) || finder.regular(id, now); }
+
+    // ------------------------------------------------------------------ Bed Wars lobbies
+
+    /** Lobby tab list: first read this long after you join, then this often. */
+    private static final long TAB_FIRST = 4_000, TAB_EVERY = 10_000;
+    /** Aurora scans: at most one batch this often, each player once per {@link #SCAN_AGAIN}, at most {@link #SCAN_DAY} a day. */
+    private static final long SCAN_GAP = 10_000, SCAN_AGAIN = 7L * 24 * 60 * 60_000;
+    private static final int SCAN_DAY = 3_000;
+    /** When you joined the Bed Wars lobby you're in (0: not in one), and when its tab was last read. */
+    private long lobbyAt, tabAt, scanAt;
+    private boolean scanBusy;
+    /** Lobby players waiting for an Aurora scan: account -> name. */
+    private final java.util.Map<UUID, String> toScan = new java.util.LinkedHashMap<>();
+    /** Players scanned, with when (for {@link #SCAN_AGAIN}); today's count. Saved in scanned.json. */
+    private final java.util.Map<UUID, Long> scanned = new java.util.HashMap<>();
+    private int scanCount;
+    private String scanDay = "";
+    private boolean scanDirty;
+    private Path scanFile;
+
+    /**
+     * In a Bed Wars lobby: listed snipers in the tab list are online in Bed Wars right now (status hiding
+     * doesn't hide them here), and everyone else can be scanned on Aurora for sniper tags.
+     */
+    private void readLobby(long now) {
+        if (lobbyAt == 0 || now - lobbyAt < TAB_FIRST || now - tabAt < TAB_EVERY) return;
+        tabAt = now;
+        List<TabEntry> tab;
+        try {
+            tab = ctx.game().tabList();
+        } catch (RuntimeException e) {
+            return;
+        }
+        UUID self = self();
+        int seen = 0;
+        for (TabEntry t : tab) {
+            UUID id = t.uuid();
+            String name = t.name();
+            if (id == null || id.version() != 4 || id.equals(self) || name == null || !name.matches("\\w{1,16}")) continue;   // nicks and NPCs aren't v4
+            Finder.Entry e = finder.get(id);
+            if (e != null) {
+                if (finder.sighted(e, name, now)) seen++;
+                dirty = true;
+            } else if (scanLobbies.get() && !party.contains(id)) {
+                Long at = scanned.get(id);
+                if (at == null || now - at >= SCAN_AGAIN) toScan.put(id, name);
+            }
+        }
+        if (seen > 0) ctx.log().info("snipers: " + seen + " seen in your lobby");
+    }
+
+    /** Sends the next batch of lobby players to Aurora (through Blacklist Tags); sniper tags go on the list. */
+    private void scan(long now) {
+        if (scanBusy || toScan.isEmpty() || now - scanAt < SCAN_GAP) return;
+        if (!scanLobbies.get()) {
+            toScan.clear();
+            return;
+        }
+        String today = java.time.LocalDate.now().toString();
+        if (!today.equals(scanDay)) {
+            scanDay = today;
+            scanCount = 0;
+        }
+        if (scanCount >= SCAN_DAY) {
+            toScan.clear();
+            return;
+        }
+        java.util.Map<UUID, String> part = new java.util.LinkedHashMap<>();
+        for (java.util.Iterator<java.util.Map.Entry<UUID, String>> it = toScan.entrySet().iterator();
+             it.hasNext() && part.size() < Math.min(TagsScan.MAX, SCAN_DAY - scanCount); ) {
+            java.util.Map.Entry<UUID, String> e = it.next();
+            it.remove();
+            part.put(e.getKey(), e.getValue());
+        }
+        TagsScan ask = new TagsScan(new ArrayList<>(part.keySet()));
+        ctx.events().post(ask);
+        scanAt = now;
+        if (!ask.taken()) {   // Blacklist Tags off, or Aurora not in use
+            toScan.clear();
+            return;
+        }
+        scanBusy = true;
+        ask.answer().whenComplete((tagged, err) -> ctx.scheduler().runOnClientThread(() -> {
+            scanBusy = false;
+            if (tagged == null) return;   // failed: these players come up again next time they're seen
+            long t = System.currentTimeMillis();
+            for (UUID id : part.keySet()) scanned.put(id, t);
+            scanCount += part.size();
+            scanDirty = true;
+            int added = 0;
+            for (java.util.Map.Entry<UUID, List<String>> e : tagged.entrySet()) {
+                Set<String> kept = new LinkedHashSet<>();
+                for (String tag : e.getValue()) if (KEEP.contains(tag)) kept.add(tag);
+                if (kept.isEmpty() || finder.get(e.getKey()) != null) continue;
+                finder.add(e.getKey(), part.get(e.getKey()), AURORA + String.join(", ", kept), t, false);
+                finder.sighted(finder.get(e.getKey()), null, t);   // in your lobby right now
+                added++;
+            }
+            if (added > 0) {
+                dirty = true;
+                ctx.log().info("snipers: " + added + " new from a lobby scan");
+            }
+        }));
+    }
+
+    /** Why a player is on the list when a lobby scan put them there. */
+    private static final String AURORA = "Aurora: ";
 
     /** When Pregame last said a lobby stays: its word can come just before the new location does. */
     private long readyAt;
@@ -373,7 +518,8 @@ final class Snipers {
         p.rounds++;
         p.lastRound = now;
         p.nextRound = now + ROUND_EVERY;
-        List<Finder.Entry> list = finder.candidates(now);
+        List<Finder.Entry> list = finder.candidates(now, p.mode);
+        list.removeIf(e -> friendly(e.id, now));
         if (p.rounds == 1) {
             p.firstRoundAt = now;
             for (Finder.Entry e : list) p.firstRound.add(e.id);
@@ -399,7 +545,7 @@ final class Snipers {
     private void checkPregame(Finder.Entry e, Pregame p) {
         if (p == null || p != pregame) return;
         p.answered.add(e.id);
-        if (!Finder.inYourGame(e, p.mode, p.map, p.at) || !p.alerted.add(e.id)) return;
+        if (!Finder.inYourGame(e, p.mode, p.map, p.at) || friendly(e.id, System.currentTimeMillis()) || !p.alerted.add(e.id)) return;
         String where = Finder.mode(e.mode) + " · " + e.map;
         sniperAlert.alert().player(e.name).text("may be in your game")
                 .chat(Style.TAG + ctx.game().name(e.name) + Style.TEXT + " may be in your game " + Style.DIM + "(" + where + ")")
@@ -419,7 +565,7 @@ final class Snipers {
         if (!p.alerted.isEmpty()) return;
         int checked = 0;
         for (UUID id : p.firstRound) if (p.answered.contains(id)) checked++;
-        String hover = Style.TEXT + "Checked " + Style.NUMBER + checked + Style.TEXT + " online"
+        String hover = Style.TEXT + "Checked " + Style.NUMBER + checked + Style.TEXT + " likely online"
                 + (checked < p.firstRound.size() ? ", " + Style.NUMBER + (p.firstRound.size() - checked) + Style.TEXT + " still waiting" : "")
                 + "\n" + Style.NUMBER + finder.size() + Style.TEXT + " on your list";
         ctx.game().say(Style.GOOD + "No snipers found", hover);
@@ -433,6 +579,8 @@ final class Snipers {
         pregameRound(now);
         maybeSayNone(now);
         sync(now);
+        readLobby(now);
+        scan(now);
         boolean onHypixel = ctx.hypixel().location() != null;   // checks only run while you play
         if (onHypixel && !shmeadoBusy && now - shmeadoAt >= SHMEADO_GAP && now >= shmeadoPausedUntil && shmeado.usable()) {
             Finder.Entry e = finder.next(now, urgent);
@@ -448,6 +596,7 @@ final class Snipers {
             if (finder.prune(now) > 0) dirty = true;
         }
         if (dirty && now - savedAt > SAVE_EVERY) save();   // in case the game crashes; mostly saved at world changes
+        if (scanDirty && now - scanSavedAt > SAVE_EVERY) saveScanned();
     }
 
     private void ask(Finder.Entry e, Source src, String path, Pregame p) {
@@ -495,6 +644,7 @@ final class Snipers {
                 return;
             }
             finder.load(Json.at(saved, "players"));
+            finder.loadMates(Json.at(saved, "mates"), System.currentTimeMillis());
             syncedTo = Json.num(saved, "urchinTo", 0).longValue();
         } catch (IOException | RuntimeException e) {
             ctx.log().warn("couldn't read the sniper list: " + e.getMessage());
@@ -514,10 +664,56 @@ final class Snipers {
             java.util.Map<String, Object> all = new java.util.LinkedHashMap<>();
             all.put("urchinTo", syncedTo);
             all.put("players", finder.save());
+            all.put("mates", finder.saveMates());
             Files.write(tmp, Json.write(all).getBytes(StandardCharsets.UTF_8));
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException | RuntimeException e) {
             ctx.log().warn("couldn't save the sniper list: " + e.getMessage());
+        }
+    }
+
+    private long scanSavedAt;
+
+    /** Who lobby scans already asked about (each once a week), and today's count. */
+    private void loadScanned() {
+        try {
+            if (!Files.exists(scanFile)) return;
+            Object saved = Json.parse(new String(Files.readAllBytes(scanFile), StandardCharsets.UTF_8));
+            scanDay = String.valueOf(Json.str(saved, "day") == null ? "" : Json.str(saved, "day"));
+            scanCount = Json.num(saved, "count", 0).intValue();
+            Object players = Json.at(saved, "players");
+            long now = System.currentTimeMillis();
+            if (players instanceof java.util.Map) {
+                for (java.util.Map.Entry<?, ?> e : ((java.util.Map<?, ?>) players).entrySet()) {
+                    UUID id = uuid(String.valueOf(e.getKey()));
+                    long at = e.getValue() instanceof Number ? ((Number) e.getValue()).longValue() * 60_000 : 0;   // saved in minutes
+                    if (id != null && now - at < SCAN_AGAIN) scanned.put(id, at);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            ctx.log().warn("couldn't read the lobby scan list: " + e.getMessage());
+        }
+    }
+
+    private void saveScanned() {
+        scanSavedAt = System.currentTimeMillis();
+        if (!scanDirty) return;
+        scanDirty = false;
+        long now = System.currentTimeMillis();
+        scanned.values().removeIf(at -> now - at >= SCAN_AGAIN);
+        java.util.Map<String, Object> players = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<UUID, Long> e : scanned.entrySet()) players.put(plain(e.getKey()), e.getValue() / 60_000);
+        java.util.Map<String, Object> all = new java.util.LinkedHashMap<>();
+        all.put("day", scanDay);
+        all.put("count", scanCount);
+        all.put("players", players);
+        try {
+            Files.createDirectories(scanFile.getParent());
+            Path tmp = scanFile.resolveSibling("scanned.json.tmp");
+            Files.write(tmp, Json.write(all).getBytes(StandardCharsets.UTF_8));
+            Files.move(tmp, scanFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException | RuntimeException e) {
+            ctx.log().warn("couldn't save the lobby scan list: " + e.getMessage());
         }
     }
 }

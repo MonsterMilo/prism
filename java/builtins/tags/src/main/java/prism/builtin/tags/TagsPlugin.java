@@ -29,6 +29,7 @@ import prism.api.event.LocationEvent;
 import prism.api.nicks.NickNamedEvent;
 import prism.api.tags.PlayerTaggedEvent;
 import prism.api.tags.TagsRequest;
+import prism.api.tags.TagsScan;
 import prism.api.game.Sidebar;
 import prism.api.game.TabEntry;
 import prism.api.hypixel.Location;
@@ -206,6 +207,7 @@ public final class TagsPlugin implements Plugin {
             }
         });
         ctx.events().on(TagsRequest.class, this::onRequest);
+        ctx.events().on(TagsScan.class, this::onScan);
         ctx.events().on(LocationEvent.class, e -> {
             here++;
             extra.clear();
@@ -334,6 +336,29 @@ public final class TagsPlugin implements Plugin {
         extra.put(e.account(), e.name());
         waiting.add(new Object[] {e, System.currentTimeMillis() + ASK_WAIT, here});
         refresh();
+    }
+
+    /** Another plugin asks which of some players Aurora tags (lobby players for the sniper finder): Aurora only. */
+    private void onScan(TagsScan e) {
+        if (stopped || !usable(aurora)) return;
+        e.take();
+        List<UUID> part = e.accounts();
+        aurora.post("/v3/player/blacklist", body("uuids", part)).whenComplete((r, err) -> ctx.scheduler().runOnClientThread(() -> {
+            Object body = r != null && r.ok() ? parse(r, "Aurora") : null;
+            if (body == null) {
+                if (r != null && !r.ok()) failed("aurora", part.get(0), r, "Aurora");
+                e.answer().complete(null);
+                return;
+            }
+            Map<UUID, List<String>> out = new LinkedHashMap<>();
+            for (Map.Entry<UUID, List<Tag>> t : Tag.aurora(body, part).entrySet()) {
+                if (t.getValue().isEmpty()) continue;
+                List<String> types = new ArrayList<>();
+                for (Tag tag : t.getValue()) if (!types.contains(tag.type)) types.add(tag.type);
+                out.put(t.getKey(), types);
+            }
+            e.answer().complete(out);
+        }));
     }
 
     /** Every blacklist in use (and Hypixel, for the score) answered about this player. */
