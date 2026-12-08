@@ -13,6 +13,9 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Menu: clicking elsewhere stops waiting for a key, and AltGr or dead keys no longer unbind it
 - Stats: 3100+ stars show Hypixel's ✥
 - Menu: page names fit the sidebar at GUI scale 3 and 4, and the window uses more of small screens
+- App: each page and setup step opens at its own scroll position, not the last page's
+- App: folded sections show their description, like the menu
+- Shorter, plainer text in the app and on Visuals ("Chat heads" everywhere, "Saves instantly")
 
 ## 0.53.0
 - Plugins have their own icons in the menu and the app: built-ins got theirs, other plugins pick one of 51 with `icon=<name>` in plugin.properties, or ship a PNG (`icon=icon.png`)
