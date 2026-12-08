@@ -252,8 +252,24 @@ public final class AnticheatPlugin implements Plugin {
             boolean newWorld = p.name.equals("login") || p.name.equals("respawn");
             if (newWorld) feeding = true;   // until its location says otherwise
             if (!checking && !newWorld) return;
-            ac.packet(p, time(real), real);
+            double t = time(real);
+            if (checking) lagStall(t, real);
+            ac.packet(p, t, real);
         }
+    }
+
+    /** Engine time up to which the server's lag is already a stall. Holds lock. */
+    private double lagStallTo;
+
+    /**
+     * While the server lags, a stall the checks skip, the same as our own connection's: points
+     * scored then don't count, not only the flag. Holds lock.
+     */
+    private void lagStall(double t, double real) {
+        if (replay() || !pauseLag.get() || !lag.lagging((long) real)) return;
+        if (t + 2000 - lagStallTo < 500) return;   // one stall each half second is plenty
+        ac.engine.addStall(t - 1000, t + 2000, false);
+        lagStallTo = t + 2000;
     }
 
     private void onSend(PacketSendEvent e) {

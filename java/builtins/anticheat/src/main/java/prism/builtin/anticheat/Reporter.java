@@ -31,7 +31,7 @@ import prism.api.screen.ServerMenu;
  * {@link #acted} (the network thread), which only notes the time.
  */
 final class Reporter {
-    private static final long STILL_MS = 1000, GAP_MS = 4000, MENU_WAIT_MS = 8000, SETTLE_MS = 250, NO_SUBMIT_MS = 3000, CLOSE_MS = 1500;
+    private static final long STILL_MS = 1000, GAP_MS = 4000, MENU_WAIT_MS = 3000, SETTLE_MS = 250, NO_SUBMIT_MS = 3000, CLOSE_MS = 1500;
     private static final int CLICK_MIN_MS = 450, CLICK_MAX_MS = 750, TRIES = 3;
     private static final Pattern NAME = Pattern.compile("\\w{1,16}");
     private static final Pattern TITLE = Pattern.compile("cheat|hack|report", Pattern.CASE_INSENSITIVE);
@@ -77,10 +77,27 @@ final class Reporter {
 
     /** A new game: everyone can be reported again, and what was waiting is dropped. */
     void newGame() {
+        dropAll();
         reported.clear();
-        queue.clear();
         if (current != null && current.menu != null && !current.menu.closed()) current.menu.close();
+        if (current != null && !current.clicked) gameEnded(current);
         current = null;
+        dropTake();
+    }
+
+    /** Reports still waiting can't go any more: each says so. */
+    private void dropAll() {
+        for (Job job : queue) gameEnded(job);
+        queue.clear();
+    }
+
+    private void gameEnded(Job job) {
+        ctx.game().say("§cCouldn't report §f" + job.name + " §8(game ended)");
+    }
+
+    /** Hypixel's menu won't come for this report: the next menu (the shop) shows as usual. */
+    private void dropTake() {
+        if (ctx.game().controls() != null) ctx.game().controls().takeNextMenu(0, m -> { });
     }
 
     /** The button was clicked. */
@@ -102,7 +119,7 @@ final class Reporter {
         // you're watched from now on: a full second of standing still before the /wdr
         if (current == null && queue.isEmpty()) movedAt = Math.max(movedAt, now);
         queue.add(new Job(name));
-        ctx.game().say("Reporting " + ctx.game().name(name) + "§7…", "§7Goes once you've stood still for a second");
+        ctx.game().say("Reporting " + ctx.game().name(name) + "§7…", "§7Sends once you stand still");
         pump();
     }
 
@@ -143,7 +160,7 @@ final class Reporter {
         }
         if (queue.isEmpty()) return;
         if (!live.getAsBoolean()) {
-            queue.clear();
+            dropAll();
             return;
         }
         if (now - sentAt < GAP_MS || stillFor(now) < STILL_MS) return;
@@ -220,7 +237,7 @@ final class Reporter {
             if (!menu.click(i)) break;
             job.clicked = true;
             job.clickedAt = now;
-            ctx.game().say("Reported " + ctx.game().name(job.name), "§7Sent §f/wdr " + job.name + " cheating\n§7and submitted Hypixel's menu.");
+            ctx.game().say("Reported " + ctx.game().name(job.name), "§7Sent §f/wdr " + job.name + " cheating");
             return;
         }
         if (now - job.openedAt > NO_SUBMIT_MS) {
@@ -231,6 +248,7 @@ final class Reporter {
 
     private void failed(Job job, String why) {
         if (current == job) current = null;
+        if (job.menu == null) dropTake();
         reported.remove(job.name.toLowerCase(Locale.ROOT));   // the button works again
         ctx.game().say("§cCouldn't report §f" + job.name + " §8(" + why + ")");
     }

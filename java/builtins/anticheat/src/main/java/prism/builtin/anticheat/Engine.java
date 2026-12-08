@@ -978,9 +978,9 @@ final class Engine {
     // Kill Aura and KB Displace read the same head snaps: once one of them has flagged, the other
     // stays quiet for a few seconds.
     private boolean displacedLately(Player p, double t) { return p.displaceFlagAt != 0 && t - p.displaceFlagAt < cfg.fightOverlapMs; }
-    private void addDisplace(Player p, double amount, String reason, double t) {
+    void addDisplace(Player p, double amount, String reason, double t) {
         if (p.auraAt != 0 && t - p.auraAt < cfg.fightOverlapMs) return;
-        p.displaceFlagAt = t;
+        if (p.vl("Displace") + amount >= cfg.displaceVL) p.displaceFlagAt = t;   // only a flag mutes Kill Aura
         add(p, "Displace", amount, reason, t, cfg.displaceVL);
     }
 
@@ -2828,7 +2828,7 @@ final class Engine {
         for (Place b : p.places) if (t - b.t <= 400 && b.y <= Math.floor(b.feetY + 0.01) - 1) chain++;
         double score = 0;
         List<String> bits = new ArrayList<>();
-        if (snap >= 100) { score += 1; bits.add("turned their head " + num(Js.round(snap)) + "° in one update to look down"); }
+        if (snap >= 100) { score += 1; bits.add("turned their head " + num(Js.round(snap)) + "° in one update while looking down"); }
         if (swapIn) { score += 0.5; bits.add("switched to blocks right before"); }
         if (chain >= 5) { score += 1; bits.add("placed " + chain + " blocks under themselves in 0.4s"); }
         else if (chain >= 3) { score += 0.5; bits.add("placed " + chain + " blocks under themselves in 0.4s"); }
