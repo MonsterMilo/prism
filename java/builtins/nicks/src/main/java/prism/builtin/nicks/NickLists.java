@@ -92,13 +92,16 @@ final class NickLists {
     }
 
     /** The questions to ask about {@code nick}: one per list that's on and has a key. */
-    synchronized List<Ask> asks(String nick) {
+    synchronized List<Ask> asks(String nick) { return asks(nick, false); }
+
+    /** The same, or with {@code trickOnly} just TrickAPI (a retry once its turn is free). */
+    synchronized List<Ask> asks(String nick, boolean trickOnly) {
         List<Ask> asks = new ArrayList<>();
         String n = enc(nick);
         long now = System.currentTimeMillis();
-        if (denickerOn.getAsBoolean() && denicker.usable())
+        if (!trickOnly && denickerOn.getAsBoolean() && denicker.usable())
             asks.add(new Ask(() -> denicker.get("/nick?sources=GAME&nick=" + n).thenApply(r -> denicker(r, nick)), WAIT));
-        if (bedlifyOn.getAsBoolean() && bedlify.usable()) {
+        if (!trickOnly && bedlifyOn.getAsBoolean() && bedlify.usable()) {
             if (now >= bedlifyRest) asks.add(new Ask(() -> bedlify.get("/nick?nick=" + n + "&limit=50").thenApply(r -> bedlify(r, nick)), WAIT));
             else asks.add(notNow("Bedlify", false));
         }
@@ -108,9 +111,10 @@ final class NickLists {
                 CompletableFuture<Reply> asked = trick.get("/api/findnick?search=" + n);   // takes the turn now
                 asks.add(new Ask(() -> asked.thenApply(r -> trick(r, nick)), wait + WAIT));
             } else {
-                asks.add(notNow("TrickAPI", now >= trickRest));
+                asks.add(notNow("TrickAPI", now >= trickRest && wait <= 2 * TRICK_GAP));   // a longer wait is a rest, not a taken turn
             }
         }
+        if (trickOnly) return asks;
         for (Custom c : customs.get()) {
             if (!c.source.usable()) continue;
             String path = c.path.replace("{nick}", n);
