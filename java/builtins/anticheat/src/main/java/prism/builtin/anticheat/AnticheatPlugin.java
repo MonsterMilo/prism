@@ -64,6 +64,13 @@ public final class AnticheatPlugin implements Plugin {
     private final Map<String, long[]> said = new HashMap<>();      // "uuid|check" -> {shown, times...}
     private final Map<String, List<Long>> seen = new HashMap<>();
     private final Map<String, Long> partySaid = new HashMap<>();
+    /**
+     * Flags waiting to be said, sent by {@link #flush()} once {@link #lock} is let go. Saying one
+     * waits for the game's task queue, which the client thread holds while it handles chat (and its
+     * chat handler here waits for {@link #lock}): said under the lock, the two waited on each other
+     * and the game froze (a replay's bar comes every second, so mostly in replays).
+     */
+    private final List<prism.api.alert.Alert> toSay = new ArrayList<>();
     /** What went wrong already, so each kind is logged once (and the same failure isn't rebuilt forever). */
     private final Map<String, Integer> errors = new HashMap<>();
     /**
@@ -169,6 +176,7 @@ public final class AnticheatPlugin implements Plugin {
                 said.clear();
                 seen.clear();
                 partySaid.clear();
+                toSay.clear();
             }
         });
         if (loc != null && loc.is("BEDWARS") && loc.inGame()) {
@@ -247,14 +255,35 @@ public final class AnticheatPlugin implements Plugin {
     private void received(Object packet, int id, boolean checking, double real) {
         Wire.Pk p = read(packet, id);
         if (p == null) return;
+        try {
+            synchronized (lock) {
+                ac.track(p);
+                boolean newWorld = p.name.equals("login") || p.name.equals("respawn");
+                if (newWorld) feeding = true;   // until its location says otherwise
+                if (!checking && !newWorld) return;
+                double t = time(real);
+                if (checking) lagStall(t, real);
+                ac.packet(p, t, real);
+            }
+        } finally {
+            flush();
+        }
+    }
+
+    /** Says the flags the checks found. Never holding {@link #lock}. */
+    private void flush() {
+        List<prism.api.alert.Alert> now;
         synchronized (lock) {
-            ac.track(p);
-            boolean newWorld = p.name.equals("login") || p.name.equals("respawn");
-            if (newWorld) feeding = true;   // until its location says otherwise
-            if (!checking && !newWorld) return;
-            double t = time(real);
-            if (checking) lagStall(t, real);
-            ac.packet(p, t, real);
+            if (toSay.isEmpty()) return;
+            now = new ArrayList<>(toSay);
+            toSay.clear();
+        }
+        for (prism.api.alert.Alert a : now) {
+            try {
+                a.send();
+            } catch (RuntimeException ex) {
+                if (firstTime("say")) ctx.log().error("can't say a flag (said once)", ex);
+            }
         }
     }
 
@@ -292,11 +321,15 @@ public final class AnticheatPlugin implements Plugin {
             return;
         }
         if (p == null) return;
-        synchronized (lock) {
-            if (!anyOn()) return;
-            double t = time(real);
-            if (p.name.equals("position")) ac.self(p.x, p.y, p.z, t);
-            else if (p.flags != 255) ac.selfPlace(t);
+        try {
+            synchronized (lock) {
+                if (!anyOn()) return;
+                double t = time(real);
+                if (p.name.equals("position")) ac.self(p.x, p.y, p.z, t);
+                else if (p.flags != 255) ac.selfPlace(t);
+            }
+        } finally {
+            flush();
         }
     }
 
@@ -363,12 +396,14 @@ public final class AnticheatPlugin implements Plugin {
                     seen.clear();
                 }
             }
+            flush();
             return;
         }
         if (m.contains(GAME_START)) {
             synchronized (lock) {
                 ac.engine.clearScores();
             }
+            flush();
         }
     }
 
@@ -406,8 +441,8 @@ public final class AnticheatPlugin implements Plugin {
                 if (partyLine.length() > 96) partyLine = partyLine.substring(0, 96);
             }
         }
-        alert.alert().player(name).text(c.label + " (VL " + v + ")").chat(line).hover(hover).party(partyLine)
-                .buttons(replay ? new prism.api.chat.Button[0] : new prism.api.chat.Button[] {reporter.button(name)}).send();
+        toSay.add(alert.alert().player(name).text(c.label + " (VL " + v + ")").chat(line).hover(hover).party(partyLine)
+                .buttons(replay ? new prism.api.chat.Button[0] : new prism.api.chat.Button[] {reporter.button(name)}));   // said once the lock is let go
     }
 
     /** Whether this flag is said (see REPEAT_N): the scores still count every one. */
