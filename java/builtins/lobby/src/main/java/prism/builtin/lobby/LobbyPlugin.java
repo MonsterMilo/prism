@@ -168,6 +168,7 @@ public final class LobbyPlugin implements Plugin {
         command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge").needs(dodgeOn);
         dodgeAlert = ctx.alerts().kind("dodge", "Dodge", 0xFF55FFFF, Route.SOUND).sound("note.pling", 0.8f);
 
+        snipers.timeLeft = this::timeLeft;
         snipers.start(ctx, ctx.settings().section("snipers", "Sniper finder").describe("Known snipers on your mode and map"));
 
         Section pc = ctx.settings().section("partychat", "Party chat").describe("Only while you're in a party");

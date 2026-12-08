@@ -9,6 +9,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Plugin API: `ChatReceiveEvent.byPrism()` tells when a chat line is the server showing what Prism or a plugin sent (like an auto `/pc` line), not something you typed
 - Pregame: tagged party members no longer trigger Auto Dodge or get added to your snipers
 - Auto Dodge: any party member can dodge, not just the leader (/l takes the whole party)
+- Sniper finder: no "No snipers found" in the last 5 seconds before the start or in game
 - Pregame: Auto Dodge on tagged players also covers "Hacker or Sniper"
 - Pregame: a player who talked in your last lobby no longer makes you dodge the next one
 - Pregame: /sniper list counts online players right; /sniper add says when the lookup failed instead of "No player named"
