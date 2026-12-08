@@ -136,7 +136,7 @@ ctx.game().say("Auto-blocked " + ctx.game().name(nick), "Why it was blocked",
 | `RenderOverlayEvent` | the HUD is drawn | draw with `ctx.game().draw()`, or better, add a HUD piece (8) |
 | `RenderWorldEvent` | the world is drawn | |
 | `KeyEvent`, `MouseButtonEvent` | key or button pressed/released | cancellable |
-| `ChatReceiveEvent` | a chat line arrives | `message()` without colours, `formatted()`; cancel it, `replace(...)` the text, or `edit(...)` each part's text (keeps click and hover) |
+| `ChatReceiveEvent` | a chat line arrives | `message()` without colours, `formatted()`; cancel it, `replace(...)` the text, or `edit(...)` each part's text (keeps click and hover); `byPrism()` when it's the echo of what Prism or a plugin sent with `sendChat` |
 | `ChatSendEvent` | the player sends chat | cancel it, or `setMessage(...)` |
 | `PacketReceiveEvent`, `PacketSendEvent` | any packet | network thread; cancel or `replace(...)`; `name()` is the MCP name (`S02PacketChat`) |
 | `ConnectEvent`, `DisconnectEvent` | joining or leaving a server | network thread |

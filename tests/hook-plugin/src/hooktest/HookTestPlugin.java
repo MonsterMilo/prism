@@ -117,6 +117,7 @@ public class HookTestPlugin implements Plugin {
         ctx.commands().register("buttons", "Says a line with two buttons", call -> ctx.game().say("Pick one", "§7the line",
                 prism.api.chat.Button.of("§a[Yes]", "§7Click for yes", "/hello yes"), prism.api.chat.Button.of("§c[No]", null, "/hello no")));
         ctx.commands().register("relay", "Sends /hello raw to the server", call -> ctx.game().sendChat("/hello raw"));
+        ctx.commands().register("autopc", "Sends its words to party chat", call -> ctx.game().sendChat("/pc " + String.join(" ", call.args())));
         ctx.commands().register("gamedata", "Logs what the game data API sees", call -> {
             try {   // the game's own names, the same code on every client
                 prism.api.Game g = ctx.game();
@@ -255,6 +256,7 @@ public class HookTestPlugin implements Plugin {
         });
         ctx.events().on(ChatReceiveEvent.class, e -> {
             ctx.log().info("chat recv " + e.type() + " " + e.message() + " | " + e.formatted() + " on " + Thread.currentThread().getName());
+            if (e.byPrism()) ctx.log().info("chat by prism " + e.message());
             if (e.message().contains("spam")) e.cancel();
             if (e.message().equals("replace me")) e.replace("§breplaced");
         });
