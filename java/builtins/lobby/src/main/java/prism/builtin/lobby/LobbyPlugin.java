@@ -45,7 +45,7 @@ public final class LobbyPlugin implements Plugin {
     private static final String[] WINDOWS = {"50 ms", "75 ms", "100 ms", "150 ms", "200 ms", "300 ms"};
     private static final String[] PARTY_SIZES = {"2+", "3+", "4+"};
     private static final String[] COUNTS = {"1+", "2+", "3+", "4+"};
-    private static final String[] COMMANDS = {"/l", "/limbo"};
+    private static final String[] COMMANDS = {"/l", "/limbo", Requeue.MAP_LIST};
 
     /** A party's quit lines can be ~150 ms apart. */
     private static final long QUIT_GAP = 400;
@@ -165,12 +165,13 @@ public final class LobbyPlugin implements Plugin {
         openDodge = d.choice("opencount", "Players there", "2+", COUNTS).describe("How many players it dodges").needs(openOn);
         split = d.toggle("split", "Party didn't all get in", false).describe("Dodges when your party doesn't all make it in").needs(dodgeOn);
         tagOn = d.toggle("tagged", "Tagged players", false).describe("Dodges when a tagged sniper or cheater talks").needs(dodgeOn);
-        command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge").needs(dodgeOn);
+        command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge. Map list: a random map from Map Queue's list (needs the Map Queue plugin)").needs(dodgeOn);
         dodgeAlert = ctx.alerts().kind("dodge", "Dodge", 0xFF55FFFF, Route.SOUND).sound("note.pling", 0.8f);
 
         snipers.timeLeft = this::timeLeft;
         snipers.start(ctx, ctx.settings().section("snipers", "Sniper finder").describe("Known snipers on your mode and map"));
 
+        new Requeue(ctx, ctx.settings().section("requeue", "Auto requeue").describe("Queues the next Bed Wars game for you"));
         Section pc = ctx.settings().section("partychat", "Party chat").describe("Only while you're in a party");
         pcDodges = pc.toggle("dodges", "Dodge notices", false).describe("Says why you dodged in party chat").needs(dodgeOn);
         pcCount = pc.toggle("count", "Dodge count", false).describe("Says how many dodges it took once a game starts").needs(dodgeOn);
@@ -866,7 +867,10 @@ public final class LobbyPlugin implements Plugin {
             });
             return;
         }
-        ctx.game().sendChat(dodgeCommand());
+        // Map list: Map Queue's /req leaves the lobby itself (/l bedwars first); a retry, or no Map Queue, uses /l
+        Location here = ctx.hypixel().location();
+        boolean queued = tries == 1 && Requeue.MAP_LIST.equals(command.get()) && here != null && Requeue.queueMapList(ctx, here.mode());
+        if (!queued) ctx.game().sendChat(dodgeCommand());
         dodgeTry = tries;
         int lobby = lobbyId;
         dodgeNext = () -> {

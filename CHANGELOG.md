@@ -5,6 +5,9 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Pregame: new Auto requeue section (off): queues the same Bed Wars mode when your bed breaks (after you respawn, first 3 minutes) and/or when the game ends; Smart stays for nicks and strong players; only your party's leader requeues; [Not this game] at the start, /autorequeue
+- Auto requeue and Auto Dodge: Map list queues a random map from Map Queue's list (needs Map Queue 1.1.0)
+- Plugin API: Commands.run() runs another plugin's command; StatsRequest asks Stats for a player's stars and FKDRs
 - Sniper finder: players who keep showing offline are checked less often, so snipers who play get checked every few minutes
 - Sniper finder: learns the hours and modes each sniper plays, and checks the usual ones first in your pregame
 - Sniper finder: never warns about your party or people you often party with
