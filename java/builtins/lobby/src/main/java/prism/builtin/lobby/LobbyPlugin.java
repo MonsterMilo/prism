@@ -165,7 +165,7 @@ public final class LobbyPlugin implements Plugin {
         openDodge = d.choice("opencount", "Players there", "2+", COUNTS).describe("How many players it dodges").needs(openOn);
         split = d.toggle("split", "Party didn't all get in", false).describe("Dodges when your party doesn't all make it in").needs(dodgeOn);
         tagOn = d.toggle("tagged", "Tagged players", false).describe("Dodges when a tagged sniper or cheater talks").needs(dodgeOn);
-        command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge. Map list: a random map from Map Queue's list (needs the Map Queue plugin)").needs(dodgeOn);
+        command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge. Map list: a random other map from Map Queue's list (needs Map Queue)").needs(dodgeOn);
         dodgeAlert = ctx.alerts().kind("dodge", "Dodge", 0xFF55FFFF, Route.SOUND).sound("note.pling", 0.8f);
 
         snipers.timeLeft = this::timeLeft;
@@ -869,7 +869,7 @@ public final class LobbyPlugin implements Plugin {
         }
         // Map list: Map Queue's /req leaves the lobby itself (/l bedwars first); a retry, or no Map Queue, uses /l
         Location here = ctx.hypixel().location();
-        boolean queued = tries == 1 && Requeue.MAP_LIST.equals(command.get()) && here != null && Requeue.queueMapList(ctx, here.mode());
+        boolean queued = tries == 1 && Requeue.MAP_LIST.equals(command.get()) && here != null && Requeue.queueMapList(ctx, here.mode(), here.map());
         if (!queued) ctx.game().sendChat(dodgeCommand());
         dodgeTry = tries;
         int lobby = lobbyId;

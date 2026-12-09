@@ -285,7 +285,7 @@ final class Requeue {
                 ctx.game().say(Style.DIM + "Auto requeue: only your party leader requeues");
                 return;
             }
-            if (MAP_LIST.equals(with.get()) && queueMapList(ctx, mode)) {
+            if (MAP_LIST.equals(with.get()) && queueMapList(ctx, mode, null)) {
                 ctx.game().say(Style.TEXT + "Requeueing from your map list" + Style.DIM + " (" + why + ")");
                 return;
             }
@@ -294,10 +294,14 @@ final class Requeue {
         }));
     }
 
-    /** Runs Map Queue's "/req <mode> list" for a Bed Wars location mode; false when it can't (not installed, other mode). */
-    static boolean queueMapList(PluginContext ctx, String locationMode) {
+    /**
+     * Runs Map Queue's "/req <mode> list" for a Bed Wars location mode, leaving out {@code skip} (the
+     * map you're dodging; null for none) unless it's the only one; false when it can't (not installed, other mode).
+     */
+    static boolean queueMapList(PluginContext ctx, String locationMode, String skip) {
         String word = reqMode(locationMode);
-        return word != null && ctx.commands().run("/req " + word + " list");
+        String not = skip == null || skip.trim().isEmpty() ? "" : " not " + skip.trim();
+        return word != null && ctx.commands().run("/req " + word + " list" + not);
     }
 
     /** Map Queue's word for a Bed Wars mode ("BEDWARS_EIGHT_TWO" -> "doubles"), null for others (Dreams...). */
