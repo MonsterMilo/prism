@@ -441,34 +441,39 @@ public final class StatsPlugin implements Plugin {
     String modePrefix() { return prefix(); }
 
     /** How long a StatsRequest waits for the monthly stats. */
-    private static final long REQUEST_WAIT = 4000, REQUEST_POLL = 400;
+    private static final long REQUEST_WAIT = 4000, REQUEST_POLL = 300;
 
-    /** Another plugin asks for a player's stars and FKDRs (Auto requeue's Smart mode). */
+    /**
+     * Another plugin asks for a player's stars and FKDRs (Auto requeue's Smart mode). Goes through the
+     * tab's own lookups (shared, limited, never asked twice), and waits a few seconds for the answers.
+     */
     private void onStatsRequest(prism.api.stats.StatsRequest r) {
         if (stopped || (statsFrom() == null && !monthly.hasKey())) return;
         r.take();
-        UUID id = r.account();
-        java.util.concurrent.CompletableFuture<Looked> life = statsFrom() == null
-                ? java.util.concurrent.CompletableFuture.completedFuture(null) : fetch(id);
-        long until = System.currentTimeMillis() + REQUEST_WAIT;
-        life.whenComplete((l, err) -> ctx.scheduler().runOnClientThread(() -> answerWhenMonthly(r, l, until)));
+        answerWhenKnown(r, System.currentTimeMillis() + REQUEST_WAIT);
     }
 
-    private void answerWhenMonthly(prism.api.stats.StatsRequest r, Looked l, long until) {
+    private void answerWhenKnown(prism.api.stats.StatsRequest r, long until) {
+        if (stopped) {
+            r.answer().complete(new prism.api.stats.StatsRequest.Answer(Double.NaN, Double.NaN, Double.NaN));
+            return;
+        }
+        long now = System.currentTimeMillis();
+        Looked l = statsFrom() == null ? null : lookUp(r.account(), now);
+        boolean lifeKnown = statsFrom() == null || (l != null && !l.pending);
+        Map<String, Object> m = monthly.hasKey() ? monthly.of(r.account()) : Monthly.NO_KEY;
+        if (m == null) monthly.flush();
+        if ((!lifeKnown || m == null) && now < until) {
+            ctx.scheduler().later(REQUEST_POLL, () -> answerWhenKnown(r, until));
+            return;
+        }
         double stars = Double.NaN, fkdr = Double.NaN, month = Double.NaN;
         if (l != null && l.player != null) {
             Bedwars b = Bedwars.from(l.player, "");
             stars = b.star;
             fkdr = b.fkdr();
         }
-        Map<String, Object> m = monthly.hasKey() ? monthly.of(r.account()) : Monthly.NO_KEY;
-        if (m == null) {
-            monthly.flush();
-            if (System.currentTimeMillis() < until) {
-                ctx.scheduler().later(REQUEST_POLL, () -> answerWhenMonthly(r, l, until));
-                return;
-            }
-        } else if (m != Monthly.NO_KEY && m != Monthly.UNKNOWN) {
+        if (m != null && m != Monthly.NO_KEY && m != Monthly.UNKNOWN) {
             Bedwars b = Monthly.stats(m, "");
             if (b != null) month = b.fkdr();
         }

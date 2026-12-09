@@ -73,15 +73,19 @@ final class CommandRegistry {
      * a registered command, so the message goes to the server as usual.
      */
     boolean tryRun(String message) {
-        if (!message.startsWith(PREFIX) || message.length() == PREFIX.length()) return false;
+        return runIfOurs(message) != null;
+    }
+
+    /** Null when the message isn't one of our commands; else whether the command ran without an error. */
+    private Boolean runIfOurs(String message) {
+        if (!message.startsWith(PREFIX) || message.length() == PREFIX.length()) return null;
         String body = message.substring(PREFIX.length());
         int space = indexOfSpace(body);
         String label = (space < 0 ? body : body.substring(0, space)).toLowerCase(Locale.ROOT);
         String raw = space < 0 ? "" : body.substring(space + 1);
         Entry e = find(label);
-        if (e == null) return false;
-        run(e, label, raw);
-        return true;
+        if (e == null) return null;
+        return run(e, label, raw);
     }
 
     private Entry find(String label) {
@@ -103,10 +107,11 @@ final class CommandRegistry {
             "f", "friend", "g", "guild", "gc", "oc", "ac", "ch", "chat", "block", "report", "wdr", "nick", "unnick", "who",
             "locraw", "requeue", "rq", "warp", "home", "visit", "spawn"));
 
-    private void run(Entry e, String label, String raw) {
+    private boolean run(Entry e, String label, String raw) {
         Call call = new Call(e, label, raw);
         try {
             e.command.handler().run(call);
+            return true;
         } catch (CommandException ex) {
             if (ex.isUsage()) call.error("Usage: §e" + PREFIX + label + (e.command.usage().isEmpty() ? "" : " " + e.command.usage()));
             else call.error(ex.getMessage());
@@ -114,6 +119,7 @@ final class CommandRegistry {
             log.error(PREFIX + label + " (" + e.ownerName + ") failed", t);
             call.error("That command failed (see the log)");
         }
+        return false;
     }
 
     // ------------------------------------------------------------------ Tab in chat
@@ -218,7 +224,7 @@ final class CommandRegistry {
 
         @Override
         public boolean run(String message) {
-            return !closed && message != null && tryRun(message.trim());
+            return !closed && message != null && Boolean.TRUE.equals(runIfOurs(message.trim()));
         }
 
         @Override
