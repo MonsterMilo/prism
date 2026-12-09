@@ -1283,6 +1283,40 @@ screen_is null
 grep -q '"key": "dodge.parties"' "$C/lobby.schema.json" || fail "no Auto Dodge settings in the Pregame schema"
 echo "ok  lobby: party joins and leaves, solos left alone, Auto Dodge for a party with a retry, stops on a world change, §k names aren't nicks, open queue, nicks (never your nicked teammates), tagged talkers (stats line, dodge, /player)"
 
+# Auto requeue: off by default; on, your bed breaking queues the same mode (after you respawn), once a game
+flag location "mini8B BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"
+wait_for "$L" "location .*mini8B"
+flag system "Protect your bed and destroy the enemy beds."
+flag system "BED DESTRUCTION > Your Bed was destroyed by Bob!"
+sleep 2
+grep -q "C01PacketChatMessage /play bedwars_eight_two" "$O" && fail "Auto requeue requeued while off"
+say "/prism set lobby requeue.on true" "/prism set lobby requeue.with Map list"
+flag location "mini8C BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"
+wait_for "$L" "location .*mini8C"
+flag system "Protect your bed and destroy the enemy beds."
+wait_for "$O" "Auto requeue is on.*\\[Not this game\\]"
+flag system "Tester was killed by Bob."
+flag system "BED DESTRUCTION > Your Bed was destroyed by Bob!"
+wait_for "$O" "Bed gone.*requeueing once you respawn"
+sleep 1
+grep -q "C01PacketChatMessage /play bedwars_eight_two" "$O" && fail "Auto requeue didn't wait for the respawn"
+flag title "§aRESPAWNED!"
+wait_for "$O" "SERVER GOT C01PacketChatMessage /play bedwars_eight_two$"   # (no Map Queue: the same mode)
+# Not this game, and the game end switch
+flag location "mini8D BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"
+wait_for "$L" "location .*mini8D"
+say "/prism set lobby requeue.end true"
+flag system "Protect your bed and destroy the enemy beds."
+sleep 2
+say "/autorequeue game"
+N=$(grep -c "C01PacketChatMessage /play bedwars_eight_two" "$O")
+flag system "BED DESTRUCTION > Your Bed was destroyed by Bob!"
+flag system "1st Killer - [MVP+] Bob - 3"
+sleep 3
+[ "$(grep -c "C01PacketChatMessage /play bedwars_eight_two" "$O")" = "$N" ] || fail "Auto requeue went after Not this game"
+say "/prism set lobby requeue.on false"
+echo "ok  auto requeue: off by default, bed gone after the respawn, same mode without Map Queue, Not this game"
+
 # built-in Helpers: generator and event timers, traps, upgrades, effects, teammates; the shop helper
 grep -q "enabled Helpers " "$L" || fail "built-in Helpers not enabled"
 flag location "mini9A BEDWARS - BEDWARS_EIGHT_TWO Lighthouse"

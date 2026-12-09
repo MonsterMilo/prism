@@ -217,6 +217,11 @@ final class CommandRegistry {
         }
 
         @Override
+        public boolean run(String message) {
+            return !closed && message != null && tryRun(message.trim());
+        }
+
+        @Override
         public Subscription register(Command command) {
             if (closed) throw new IllegalStateException("plugin is disabled");
             if (command == null) throw new IllegalArgumentException("command is null");

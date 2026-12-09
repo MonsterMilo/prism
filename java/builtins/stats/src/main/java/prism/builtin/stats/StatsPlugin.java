@@ -149,6 +149,7 @@ public final class StatsPlugin implements Plugin {
             rebuild();   // Bed Wars and Duels have their own columns
         });
         ctx.events().on(ChatReceiveEvent.class, pregame::chat);
+        ctx.events().on(prism.api.stats.StatsRequest.class, this::onStatsRequest);
         ctx.scheduler().runOnClientThread(this::rebuild);   // reads the game, so on its thread
         applySort();
         ctx.scheduler().every(1000, this::refresh);
@@ -438,6 +439,41 @@ public final class StatsPlugin implements Plugin {
     boolean talkOn() { return talk.get(); }
 
     String modePrefix() { return prefix(); }
+
+    /** How long a StatsRequest waits for the monthly stats. */
+    private static final long REQUEST_WAIT = 4000, REQUEST_POLL = 400;
+
+    /** Another plugin asks for a player's stars and FKDRs (Auto requeue's Smart mode). */
+    private void onStatsRequest(prism.api.stats.StatsRequest r) {
+        if (stopped || (statsFrom() == null && !monthly.hasKey())) return;
+        r.take();
+        UUID id = r.account();
+        java.util.concurrent.CompletableFuture<Looked> life = statsFrom() == null
+                ? java.util.concurrent.CompletableFuture.completedFuture(null) : fetch(id);
+        long until = System.currentTimeMillis() + REQUEST_WAIT;
+        life.whenComplete((l, err) -> ctx.scheduler().runOnClientThread(() -> answerWhenMonthly(r, l, until)));
+    }
+
+    private void answerWhenMonthly(prism.api.stats.StatsRequest r, Looked l, long until) {
+        double stars = Double.NaN, fkdr = Double.NaN, month = Double.NaN;
+        if (l != null && l.player != null) {
+            Bedwars b = Bedwars.from(l.player, "");
+            stars = b.star;
+            fkdr = b.fkdr();
+        }
+        Map<String, Object> m = monthly.hasKey() ? monthly.of(r.account()) : Monthly.NO_KEY;
+        if (m == null) {
+            monthly.flush();
+            if (System.currentTimeMillis() < until) {
+                ctx.scheduler().later(REQUEST_POLL, () -> answerWhenMonthly(r, l, until));
+                return;
+            }
+        } else if (m != Monthly.NO_KEY && m != Monthly.UNKNOWN) {
+            Bedwars b = Monthly.stats(m, "");
+            if (b != null) month = b.fkdr();
+        }
+        r.answer().complete(new prism.api.stats.StatsRequest.Answer(stars, fkdr, month));
+    }
 
     /** A player's stats for chat: the saved answer while fresh, else Hypixel's (not limited like the tab's). */
     java.util.concurrent.CompletableFuture<Looked> fetch(UUID id) {

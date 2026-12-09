@@ -25,4 +25,11 @@ public interface Commands {
 
     /** Every command currently registered, by every plugin and Prism itself. */
     List<Command> all();
+
+    /**
+     * Runs a Prism command as if the player typed it ({@code "/req Lighthouse"}, {@code "/map-queue:req ..."}).
+     * Returns false, and sends nothing, when no plugin has that command (server commands go through
+     * {@link Game#sendChat}). Call on the client thread.
+     */
+    default boolean run(String message) { return false; }
 }
