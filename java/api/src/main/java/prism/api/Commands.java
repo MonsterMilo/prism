@@ -28,8 +28,8 @@ public interface Commands {
 
     /**
      * Runs a Prism command as if the player typed it ({@code "/req Lighthouse"}, {@code "/map-queue:req ..."}).
-     * Returns false, and sends nothing, when no plugin has that command (server commands go through
-     * {@link Game#sendChat}). Call on the client thread.
+     * Returns false when no plugin has that command (nothing is sent; server commands go through
+     * {@link Game#sendChat}) or when it refused (its error shows in chat). Call on the client thread.
      */
     default boolean run(String message) { return false; }
 }

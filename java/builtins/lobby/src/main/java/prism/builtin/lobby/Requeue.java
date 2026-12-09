@@ -60,7 +60,7 @@ final class Requeue {
         /** Smart: everyone seen on another team (tab drops players while they respawn). */
         final Map<String, UUID> others = new HashMap<>();
         final Map<UUID, StatsRequest.Answer> stats = new HashMap<>();
-        int asked;
+        int asked, answered;
     }
 
     private Game game;
@@ -205,7 +205,7 @@ final class Requeue {
 
     private void waitStats(Game g, long until) {
         if (game != g) return;
-        if (g.stats.size() < g.asked && System.currentTimeMillis() < until) {
+        if (g.answered < g.asked && System.currentTimeMillis() < until) {
             g.timer = ctx.scheduler().later(200, () -> waitStats(g, until));
             return;
         }
@@ -249,7 +249,11 @@ final class Requeue {
             if (!r.taken()) return;   // Stats is off: nothing to wait for
             g.asked++;
             g.stats.put(id, null);
-            r.answer().thenAccept(a -> { if (game == g) g.stats.put(id, a); });
+            r.answer().thenAccept(a -> ctx.scheduler().runOnClientThread(() -> {
+                if (game != g) return;
+                g.stats.put(id, a);
+                g.answered++;
+            }));
         }
     }
 
