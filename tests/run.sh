@@ -399,7 +399,9 @@ wait_for "$W/home/config/prism.sources.state.json" '"status": "key refused"'
 printf '{"off": [], "keys": {"hypixel": "plain:%s"}}\n' "$(printf expiredkey | base64)" > "$W/home/config/prism.sources.json"
 wait_for "$O" "Stats from Aurora.*your Hypixel key was refused.*out of date"
 printf '{"off": ["aurora"]}\n' > "$W/home/config/prism.sources.json"   # Aurora off again, so Stats' columns can't come and go during this test
-for _ in $(seq 1 50); do python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if any(x["id"]=="aurora" and not x["enabled"] for x in s.get("sources", s) if isinstance(x, dict)) else 1)' "$W/home/config/prism.sources.state.json" 2>/dev/null && break; sleep 0.1; done; sleep 0.5
+# wait (up to 5 s) until Stats has dropped the columns Aurora filled in, so only /tabcol's column is left
+for _ in $(seq 1 25); do tabkey; tabframe | grep -q "GAME TAB vanilla" && break; sleep 0.2; done
+tabframe | grep -q "GAME TAB vanilla" || fail "Stats kept its columns with Aurora off and no key"
 say "/tabcol"
 wait_for "$L" "tab column set"
 tabkey
