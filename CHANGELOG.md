@@ -5,6 +5,7 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Auto Dodge: Map list never queues the map you dodged, unless it's the only one on the list (needs Map Queue 1.1.1)
 - Pregame: new Auto requeue section (off): queues the same Bed Wars mode when your bed breaks (after you respawn, first 3 minutes) and/or when the game ends; Smart stays for nicks and strong players; only your party's leader requeues; [Not this game] at the start, /autorequeue
 - Auto requeue and Auto Dodge: Map list queues a random map from Map Queue's list (needs Map Queue 1.1.0)
 - Plugin API: Commands.run() runs another plugin's command; StatsRequest asks Stats for a player's stars and FKDRs
