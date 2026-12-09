@@ -4,12 +4,9 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
-- Auto Dodge: Map list never queues the map you dodged, unless it's the only one on the list (needs Map Queue 1.1.1)
-- Auto requeue: Smart now waits for players' stats before deciding; a Map list that refuses (empty list) falls back to the same mode
-- Plugin API: Commands.run() returns false when the command refused or failed
+## 1.1.0
 - Pregame: new Auto requeue section (off): queues the same Bed Wars mode when your bed breaks (after you respawn, first 3 minutes) and/or when the game ends; Smart stays for nicks and strong players; only your party's leader requeues; [Not this game] at the start, /autorequeue
-- Auto requeue and Auto Dodge: Map list queues a random map from Map Queue's list (needs Map Queue 1.1.0)
+- Auto requeue and Auto Dodge: Map list queues a random map from Map Queue's list (needs Map Queue 1.1.1); Auto Dodge never picks the map you dodged unless it's the only one
 - Plugin API: Commands.run() runs another plugin's command; StatsRequest asks Stats for a player's stars and FKDRs
 - Sniper finder: players who keep showing offline are checked less often, so snipers who play get checked every few minutes
 - Sniper finder: learns the hours and modes each sniper plays, and checks the usual ones first in your pregame
