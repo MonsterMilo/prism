@@ -62,7 +62,8 @@ public final class LobbyPlugin implements Plugin {
     private static final int SPLIT_DODGES = 2;
     /** A world change within this long of the last dodge continues the row. */
     private static final long ROW = 15 * 60_000L;
-    private static final long TAB_GONE = 1000;
+    /** A leaver's tab entry goes within ~100 ms of their quit line, before or after it (185 of 185 in Milo's recordings). */
+    static final long TAB_GONE = 250;
     /** The Dodge alert's sound plays this long after the world change. */
     private static final long DODGE_SOUND_DELAY = 750;
 
@@ -91,7 +92,7 @@ public final class LobbyPlugin implements Plugin {
     private static final Pattern PARTY_WITH = Pattern.compile("^You'll be partying with: (.+)$");
 
     private PluginContext ctx;
-    private Setting<Boolean> joins, leaves, nickAlerts, dodgeOn, partyOn, nickOn, openOn, split, pcDodges, pcCount;
+    private Setting<Boolean> joins, leaves, nickAlerts, nickLeaves, dodgeOn, partyOn, nickOn, openOn, split, pcDodges, pcCount;
     private Setting<String> window, partyDodge, nickDodge, openDodge, command;
     private Setting<Boolean> tagOn, fullHere;
 
@@ -117,7 +118,8 @@ public final class LobbyPlugin implements Plugin {
     private boolean leaving;
     private long startAt;
     private int count, max, before;
-    private final List<String> joinBurst = new ArrayList<>(), quitBurst = new ArrayList<>();
+    private final List<String> joinBurst = new ArrayList<>();
+    private final List<Long> quitBurst = new ArrayList<>();          // when each quit line came
     private final List<List<String>> laterBursts = new ArrayList<>();
     private final List<Join> joinLines = new ArrayList<>();
     final List<Group> groups = new ArrayList<>();
@@ -130,6 +132,7 @@ public final class LobbyPlugin implements Plugin {
     private final List<Spawn> spawns = new ArrayList<>();
     private final Set<Integer> spawnIds = new HashSet<>();
     private final Set<String> nickJoins = new HashSet<>(), partyNicks = new HashSet<>();
+    private final Map<String, String> nickTabs = new HashMap<>();  // a nick's lower tab name -> its lower join name
     private final Set<String> realTab = new HashSet<>();           // your party's real names in tab
     private final Set<String> plainJoins = new HashSet<>();        // lower names whose join line wasn't scrambled: your party
 
@@ -152,6 +155,7 @@ public final class LobbyPlugin implements Plugin {
         joins = p.toggle("joins", "Party joins", true).describe("Says when a party joins, and how big it is");
         leaves = p.toggle("leaves", "Party leaves", false).describe("Says when a party leaves");
         nickAlerts = p.toggle("nicks", "Nick joins", true).describe("Says when a nick joins");
+        nickLeaves = p.toggle("nickleaves", "Nick leaves", true).describe("Says when a nick leaves");
         fullHere = p.toggle("full", "No full party here", true).describe("Says when no full party is already in the lobby");
         window = p.choice("window", "Party window", "100 ms", WINDOWS).describe("Join lines this close together count as one party");
 
@@ -248,6 +252,7 @@ public final class LobbyPlugin implements Plugin {
         spawnIds.clear();
         nickJoins.clear();
         partyNicks.clear();
+        nickTabs.clear();
         realTab.clear();
         plainJoins.clear();
         pregame = started = dodged = openDodged = leaving = false;
@@ -279,7 +284,7 @@ public final class LobbyPlugin implements Plugin {
                 if (e.uuid() != null && e.uuid().version() == 4 && e.name().matches("\\w{1,16}")) realTab.add(lower);
             }
             for (String name : lastTab) if (!current.contains(name)) tabGone.add(new Seen(name, now));
-            while (tabGone.size() > 20) tabGone.remove(0);
+            tabGone.removeIf(g -> now - g.at > 5000);
             lastTab.clear();
             lastTab.addAll(current);
         }
@@ -348,7 +353,7 @@ public final class LobbyPlugin implements Plugin {
         m = QUIT.matcher(text);
         if (m.matches()) {
             count = Math.max(0, count - 1);
-            quitBurst.add(leaver(m.group(1)));
+            quitBurst.add(System.currentTimeMillis());
             cancel(quitTimer);
             quitTimer = ctx.scheduler().later(Math.max(window(), QUIT_GAP), this::flushQuits);
         }
@@ -624,6 +629,7 @@ public final class LobbyPlugin implements Plugin {
                 if (!joined.contains(s.name) && s.at >= at - 400 && s.at <= at + 100) {
                     // the player who showed up is one of yours (by real name): a nicked teammate
                     (s.name.equals(me) || mate(s.name) ? mates : nicks).add(lower);
+                    nickTabs.put(s.name, lower);
                     break;
                 }
             }
@@ -723,33 +729,50 @@ public final class LobbyPlugin implements Plugin {
         return first;
     }
 
-    /** Who a quit line is: their tab entry goes just before it. */
-    private String leaver(String quitName) {
-        long now = System.currentTimeMillis();
-        scan();
-        for (int i = 0; i < tabGone.size(); i++) {
-            if (now - tabGone.get(i).at > TAB_GONE) continue;
-            String tab = tabGone.get(i).name;
-            tabGone.subList(0, i + 1).clear();
-            for (Join j : joinLines) if (j.name.equalsIgnoreCase(tab)) return j.name;
-            Integer id = entities.get(tab);
-            if (id != null) for (Map.Entry<String, Integer> e : pairedByTime().entrySet()) if (e.getValue().equals(id)) return e.getKey();
-            return tab;
+    /**
+     * Who left: each quit line takes the nearest tab entry that went within {@link #TAB_GONE} of it
+     * (before or after). Quit lines carry a new scrambled name, so the tab is the only way to tell.
+     */
+    static List<String> leavers(List<Long> quits, List<Seen> gone) {
+        List<String> out = new ArrayList<>();
+        Set<Seen> taken = new HashSet<>();
+        for (long q : quits) {
+            Seen best = null;
+            for (Seen g : gone) {
+                if (taken.contains(g) || Math.abs(g.at - q) > TAB_GONE) continue;
+                if (best == null || Math.abs(g.at - q) < Math.abs(best.at - q)) best = g;
+            }
+            if (best != null) {
+                taken.add(best);
+                out.add(best.name);
+            }
         }
-        return quitName;
+        return out;
     }
 
     private void flushQuits() {
-        List<String> names = new ArrayList<>();
-        for (String n : quitBurst) names.add(n.toLowerCase(Locale.ROOT));
+        List<Long> quits = new ArrayList<>(quitBurst);
         quitBurst.clear();
-        if (names.isEmpty()) return;
+        if (quits.isEmpty()) return;
+        scan();
+        List<String> names = new ArrayList<>();
+        int nicks = 0;
+        for (String tab : leavers(quits, tabGone)) {
+            String nick = nickTabs.remove(tab);
+            String name = nick != null ? nick : tab;
+            if (nick != null && nickJoins.contains(nick) && !partyNicks.contains(nick)) nicks++;
+            names.add(name);
+        }
+        tabGone.removeIf(g -> g.at < quits.get(quits.size() - 1) + TAB_GONE);
         nickJoins.removeAll(names);
         for (Group g : groups) g.names.removeIf(n -> names.contains(n.toLowerCase(Locale.ROOT)));
         groups.removeIf(g -> g.names.isEmpty());
-        if (names.size() > 1 && teamSize() > 1 && leaves.get() && !started) {
-            say("Party of §e" + names.size() + " §7left " + countText());
-        }
+        if (started) return;
+        boolean party = quits.size() > 1 && teamSize() > 1 && leaves.get();
+        boolean showNicks = nicks > 0 && nickLeaves.get();
+        String nickText = nicks == 1 ? "§7A §enick" : "§e" + nicks + " §7nicks";
+        if (party) say("Party of §e" + quits.size() + " §7left " + countText() + (showNicks ? " §8· §e" + nicks + " §7nick" + (nicks == 1 ? "" : "s") : ""));
+        else if (showNicks) say(nickText + " §7left " + countText());
     }
 
     private String countText() {
