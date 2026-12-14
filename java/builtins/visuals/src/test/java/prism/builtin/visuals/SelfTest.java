@@ -96,6 +96,10 @@ public final class SelfTest {
         line(true, "Tip: try /req", false, false, words, "store.hypixel.net");
         line(false, "Bed Wars", false, false, words, "store.hypixel.net");
         if (words.size() != 2) fail("words: " + words);
+        // real lines from 508 recordings (12-14): other modes' "Kills: 3" counts as game stats; the nick line never does
+        line(true, "Kills: 3", false, true, none, "store.hypixel.net");
+        line(false, "You are currently NICKED (in games only)", true, true, none, "store.hypixel.net");
+        line(false, "You are playing on MC.HYPIXEL.NET", false, true, none, "mc.hypixel.net");
         if (failed > 0) {
             System.err.println(failed + " failed");
             System.exit(1);
