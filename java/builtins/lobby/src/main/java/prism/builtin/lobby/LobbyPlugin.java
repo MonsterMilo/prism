@@ -170,6 +170,8 @@ public final class LobbyPlugin implements Plugin {
         split = d.toggle("split", "Party didn't all get in", false).describe("Dodges when your party doesn't all make it in").needs(dodgeOn);
         tagOn = d.toggle("tagged", "Tagged players", false).describe("Dodges when a tagged sniper or cheater talks").needs(dodgeOn);
         command = d.choice("command", "Dodge with", "/l", COMMANDS).describe("The command used to dodge. Map list: a random other map from Map Queue's list (needs Map Queue)").needs(dodgeOn);
+        // Turned off mid-dodge: no retry, slow-down resend or party notice goes out after.
+        dodgeOn.onChange(v -> ctx.scheduler().runOnClientThread(() -> { if (!dodgeOn()) stopDodge(); }));
         dodgeAlert = ctx.alerts().kind("dodge", "Dodge", 0xFF55FFFF, Route.SOUND).sound("note.pling", 0.8f);
 
         snipers.timeLeft = this::timeLeft;
@@ -867,9 +869,15 @@ public final class LobbyPlugin implements Plugin {
         ctx.events().post(new PregameEvent(PregameEvent.Kind.DODGED, prism.api.game.Text.plain(what)));
         if (pcDodges.get() && partySize() > 1) {
             // After the dodge command (two at once can get Hypixel's slow down).
-            ctx.scheduler().later(500, () -> { if (System.currentTimeMillis() >= slowUntil) ctx.game().sendChat("/pc " + partyNotice); });
+            ctx.scheduler().later(500, () -> { if (dodgeOn() && System.currentTimeMillis() >= slowUntil) ctx.game().sendChat("/pc " + partyNotice); });
         }
         sendDodge(1);
+    }
+
+    /** Auto Dodge turned off: drops a dodge still waiting to go out or be retried. */
+    private void stopDodge() {
+        cancel(dodgeTimer);
+        dodgeNext = null;
     }
 
     private String dodgeCommand() {
@@ -878,13 +886,13 @@ public final class LobbyPlugin implements Plugin {
 
     /** The dodge command, checked: no world change within 2 s and it goes again, up to 3 tries. */
     private void sendDodge(int tries) {
-        if (started) return;
+        if (started || !dodgeOn()) return;
         cancel(dodgeTimer);
         long wait = slowUntil - System.currentTimeMillis();
         if (wait > 0) {
             dodgeNext = null;
             dodgeTimer = ctx.scheduler().later(wait, () -> {
-                if (started) return;
+                if (started || !dodgeOn()) return;
                 if (timeLeft() < CUTOFF) say("§cDodge didn't go through §8· too close to the start");
                 else sendDodge(tries);
             });
@@ -898,7 +906,7 @@ public final class LobbyPlugin implements Plugin {
         int lobby = lobbyId;
         dodgeNext = () -> {
             dodgeNext = null;
-            if (started || lobby != lobbyId) return;
+            if (started || lobby != lobbyId || !dodgeOn()) return;
             if (tries >= DODGE_TRIES) {
                 say("§cDodge didn't go through after " + DODGE_TRIES + " tries");
                 return;
@@ -917,7 +925,7 @@ public final class LobbyPlugin implements Plugin {
     /** Hypixel's "Woah there, slow down!": the refused dodge goes again once the limit is over. */
     private void onSlowDown() {
         slowUntil = System.currentTimeMillis() + SLOW_WAIT;
-        if (dodgeNext == null || started) return;
+        if (dodgeNext == null || started || !dodgeOn()) return;
         int tries = dodgeTry;
         dodgeNext = null;
         cancel(dodgeTimer);
