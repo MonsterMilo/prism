@@ -4,7 +4,7 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
+## 1.1.1
 - Pregame: Party counter says when a nick leaves the lobby (new "Nick leaves" toggle, on)
 - Visuals: new Tab list section: hide ads, the game stats line or lines with your own words; player heads, ping and background opacity
 - Plugin API: `TabList.heads()`, `ping()` and `opacity()`
