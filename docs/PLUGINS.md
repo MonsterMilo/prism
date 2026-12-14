@@ -397,6 +397,8 @@ ctx.tab().label(uuid, " §c[NICK]");               // text right after their nam
 ctx.tab().rowColor(uuid, 0x70FF5555);             // shades their row (ARGB, see-through); 0 takes it away
 ctx.tab().footer("§7Next diamond §f0:14");       // lines under the server's footer (\n between lines); null takes them away
 ctx.tab().hideFooterLines(line -> line.contains("STORE.HYPIXEL.NET"));   // hides server footer lines (plain text); null shows them
+ctx.tab().heads(false);                             // hides players' heads (ping(false) hides ping bars)
+ctx.tab().opacity(40);                              // background opacity in percent; 100 is the game's
 ```
 
 - Cells and headings take `§` colours. Clear a column with `clear()` when the game changes.

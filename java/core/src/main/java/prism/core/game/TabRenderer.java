@@ -52,6 +52,18 @@ public final class TabRenderer {
 
         /** Whether this server header line (plain text) is hidden. */
         default boolean hideHeader(String plain) { return false; }
+
+        /** Whether players' heads show (where the game would draw them). */
+        default boolean heads() { return true; }
+
+        /** Whether the ping bars show. */
+        default boolean ping() { return true; }
+
+        /** The backgrounds' opacity in percent (100 is the game's). */
+        default int opacity() { return 100; }
+
+        /** Whether heads, ping or opacity differ from the game's. */
+        default boolean styled() { return !heads() || !ping() || opacity() != 100; }
     }
 
     private static final int GAP = 6, ROW = 9;
@@ -74,7 +86,8 @@ public final class TabRenderer {
     public boolean render(Object overlay, int width, Object scoreboard, Object objective, Model model) {
         if (failed) return false;
         List<String> heads = model.headings();
-        if (heads.isEmpty() && !model.labelled() && model.footer().isEmpty() && !hidesSomething(overlay, model)) return false;
+        if (heads.isEmpty() && !model.labelled() && model.footer().isEmpty() && !model.styled()
+                && !hidesSomething(overlay, model)) return false;
         try {
             draw(overlay, width, scoreboard, objective, model, heads);
             return true;
@@ -162,10 +175,12 @@ public final class TabRenderer {
         // the game's grid: at most 20 rows per column of players
         int count = rows.size(), perCol = count, gridCols = 1;
         while (perCol > 20) perCol = (count + ++gridCols - 1) / gridCols;
-        boolean faces = (Boolean) m.call("Minecraft#isIntegratedServerRunning", mc)
-                || (Boolean) m.call("NetworkManager#getIsencrypted", m.call("NetHandlerPlayClient#getNetworkManager", m.call("Minecraft#getNetHandler", mc)));
+        boolean faces = model.heads() && ((Boolean) m.call("Minecraft#isIntegratedServerRunning", mc)
+                || (Boolean) m.call("NetworkManager#getIsencrypted", m.call("NetHandlerPlayClient#getNetworkManager", m.call("Minecraft#getNetHandler", mc))));
+        boolean ping = model.ping();
+        int box = fade(Integer.MIN_VALUE, model.opacity()), rowBack = fade(ROW_BACK, model.opacity());
         int scoreSpace = objective == null ? 0 : heartsShown ? 90 : scoreW;
-        int cellW = Math.min(gridCols * ((faces ? 9 : 0) + nameW + extra + scoreSpace + 13), width - 50) / gridCols;
+        int cellW = Math.min(gridCols * ((faces ? 9 : 0) + nameW + extra + scoreSpace + (ping ? 13 : 2)), width - 50) / gridCols;
         int left = width / 2 - (cellW * gridCols + (gridCols - 1) * 5) / 2;
         int y = 10;
         int boxW = cellW * gridCols + (gridCols - 1) * 5;
@@ -177,7 +192,7 @@ public final class TabRenderer {
         for (String s : footer) boxW = Math.max(boxW, width(fr, s));
 
         if (!header.isEmpty()) {
-            rect(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + header.size() * fontH, Integer.MIN_VALUE);
+            rectIf(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + header.size() * fontH, box);
             for (String s : header) {
                 text(fr, s, width / 2 - width(fr, s) / 2, y, -1);
                 y += fontH;
@@ -186,7 +201,7 @@ public final class TabRenderer {
         }
         // one more row on top for the headings (none when only labels changed the tab)
         int headRows = cols > 0 ? 1 : 0;
-        rect(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + (perCol + headRows) * ROW, Integer.MIN_VALUE);
+        rectIf(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + (perCol + headRows) * ROW, box);
         for (int g = 0; g < gridCols; g++) {
             int x = left + g * (cellW + 5) + (faces ? 9 : 0) + nameW + GAP;
             for (int c = 0; c < cols; c++) {
@@ -200,7 +215,7 @@ public final class TabRenderer {
             int g = i / perCol, inCol = i % perCol;
             int x = left + g * cellW + g * 5;
             int ry = top + inCol * ROW;
-            rect(x, ry, x + cellW, ry + 8, ROW_BACK);
+            rectIf(x, ry, x + cellW, ry + 8, rowBack);
             int shade = i < count && rows.get(i).id != null ? model.rowColor(rows.get(i).id) : 0;
             if (shade != 0) rect(x, ry, x + cellW, ry + 8, shade);
             m.callStatic("GlStateManager#color(FFFF)V", 1f, 1f, 1f, 1f);
@@ -233,16 +248,27 @@ public final class TabRenderer {
                     }
                 }
             }
-            m.call("GuiPlayerTabOverlay#drawPing", overlay, cellW, rowLeft, ry, row.info);
+            if (ping) m.call("GuiPlayerTabOverlay#drawPing", overlay, cellW, rowLeft, ry, row.info);
         }
         if (!footer.isEmpty()) {
             y = top + perCol * ROW + 1;
-            rect(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + footer.size() * fontH, Integer.MIN_VALUE);
+            rectIf(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + footer.size() * fontH, box);
             for (String s : footer) {
                 text(fr, s, width / 2 - width(fr, s) / 2, y, -1);
                 y += fontH;
             }
         }
+    }
+
+    /** {@code argb} with its alpha scaled to {@code percent} (0 to 100); fully clear draws nothing. */
+    static int fade(int argb, int percent) {
+        if (percent >= 100) return argb;
+        int a = (argb >>> 24) * Math.max(0, percent) / 100;
+        return (a << 24) | (argb & 0xFFFFFF);
+    }
+
+    private void rectIf(int x1, int y1, int x2, int y2, int color) {
+        if ((color >>> 24) != 0) rect(x1, y1, x2, y2, color);
     }
 
     /** The player's face (and hat layer), upside down for Dinnerbone and Grumm, like the game. */

@@ -55,4 +55,19 @@ public interface TabList {
      * gets each line's plain text, without colours. Null shows them all again. Every plugin's rule applies.
      */
     default void hideHeaderLines(java.util.function.Predicate<String> line) {}
+
+    /**
+     * Shows or hides players' heads in the tab list. The last plugin to call this decides; when it
+     * stops, heads show again.
+     */
+    default void heads(boolean shown) {}
+
+    /** Shows or hides the ping bars in the tab list. The last plugin to call this decides. */
+    default void ping(boolean shown) {}
+
+    /**
+     * The tab list's background opacity in percent, 0 to 100 (100 is the game's own). Text and
+     * plugins' row shades stay as they are. The last plugin to call this decides.
+     */
+    default void opacity(int percent) {}
 }

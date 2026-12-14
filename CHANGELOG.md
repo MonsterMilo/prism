@@ -4,6 +4,10 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- Visuals: new Tab list section: hide ads, the game stats line or lines with your own words; player heads, ping and background opacity
+- Plugin API: `TabList.heads()`, `ping()` and `opacity()`
+
 ## 1.1.0
 - Pregame: new Auto requeue section (off): queues the same Bed Wars mode when your bed breaks (after you respawn, first 3 minutes) and/or when the game ends; Smart stays for nicks and strong players; only your party's leader requeues; [Not this game] at the start, /autorequeue
 - Auto requeue and Auto Dodge: Map list queues a random map from Map Queue's list (needs Map Queue 1.1.1); Auto Dodge never picks the map you dodged unless it's the only one

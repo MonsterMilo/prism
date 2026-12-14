@@ -30,6 +30,10 @@ final class TabService implements TabRenderer.Model {
     /** Plugins' sorts, latest last; the latest one sorts, and removing it brings back the one before. */
     private final List<Sorter> sorters = new ArrayList<>();
     private volatile Sorter sorter;
+    /** Who last set heads, ping and opacity (null: the game's look), and what they set. */
+    private volatile Owned headsBy, pingBy, opacityBy;
+    private volatile boolean headsShown = true, pingShown = true;
+    private volatile int opacityPercent = 100;
 
     private void sortWith(Owned owner, ToDoubleFunction<UUID> score) {
         synchronized (sorters) {
@@ -165,8 +169,41 @@ final class TabService implements TabRenderer.Model {
             else if (!headHiders.contains(this)) headHiders.add(this);
         }
 
+        @Override
+        public void heads(boolean shown) {
+            if (closed) return;
+            headsShown = shown;
+            headsBy = this;
+        }
+
+        @Override
+        public void ping(boolean shown) {
+            if (closed) return;
+            pingShown = shown;
+            pingBy = this;
+        }
+
+        @Override
+        public void opacity(int percent) {
+            if (closed) return;
+            opacityPercent = Math.max(0, Math.min(100, percent));
+            opacityBy = this;
+        }
+
         void close() {
             closed = true;
+            if (headsBy == this) {
+                headsBy = null;
+                headsShown = true;
+            }
+            if (pingBy == this) {
+                pingBy = null;
+                pingShown = true;
+            }
+            if (opacityBy == this) {
+                opacityBy = null;
+                opacityPercent = 100;
+            }
             hide = null;
             hiders.remove(this);
             hideHead = null;
@@ -258,6 +295,10 @@ final class TabService implements TabRenderer.Model {
         }
         return false;
     }
+
+    @Override public boolean heads() { return headsShown; }
+    @Override public boolean ping() { return pingShown; }
+    @Override public int opacity() { return opacityPercent; }
 
     @Override
     public boolean labelled() {
