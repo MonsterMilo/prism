@@ -14,6 +14,15 @@ public final class SelfTest {
         }
     }
 
+    private static void line(boolean hidden, String plain, boolean ads, boolean stats, java.util.List<String> words, String ad) {
+        if (VisualsPlugin.hiddenLine(plain, ads, stats, words, ad) != hidden) fail("tab line '" + plain + "' hidden should be " + hidden);
+    }
+
+    private static void fail(String what) {
+        failed++;
+        System.err.println("FAIL " + what);
+    }
+
     private static void lobby(boolean want, prism.api.hypixel.Location loc) {
         if (VisualsPlugin.mainLobby(loc) != want) {
             failed++;
@@ -75,6 +84,18 @@ public final class SelfTest {
         lobby(false, new prism.api.hypixel.Location("mini1A", "BEDWARS", null, "BEDWARS_EIGHT_ONE", "Lighthouse"));
         lobby(false, new prism.api.hypixel.Location("limbo", null, null, null, null));
         lobby(false, null);
+
+        // Tab list lines: ads, the game stats line, and the player's own words
+        java.util.List<String> none = VisualsPlugin.words(""), words = VisualsPlugin.words(" Lobby , ,TIP");
+        line(true, "Ranks, Boosters & MORE! STORE.HYPIXEL.NET", true, false, none, "store.hypixel.net");
+        line(false, "Ranks, Boosters & MORE! STORE.HYPIXEL.NET", false, false, none, "store.hypixel.net");
+        line(true, "You are playing on MC.HYPIXEL.NET", true, false, none, "mc.hypixel.net");
+        line(true, "Kills: 3 Final Kills: 1 Beds Broken: 0", false, true, none, "store.hypixel.net");
+        line(false, "Kills: 3 Final Kills: 1 Beds Broken: 0", true, false, none, "store.hypixel.net");
+        line(true, "Bed Wars Lobby #3", false, false, words, "store.hypixel.net");
+        line(true, "Tip: try /req", false, false, words, "store.hypixel.net");
+        line(false, "Bed Wars", false, false, words, "store.hypixel.net");
+        if (words.size() != 2) fail("words: " + words);
         if (failed > 0) {
             System.err.println(failed + " failed");
             System.exit(1);

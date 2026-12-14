@@ -424,13 +424,25 @@ F=$(tabframe)
 echo "$F" | grep -q "GAME TAB vanilla" && fail "the game drew its own tab list with Hypixel's ads in it"
 echo "$F" | grep -q "HYPIXEL.NET" && fail "an ad line still shows: $F"
 echo "$F" | grep -q "GAME TEXT §eLobby line at" || fail "the rest of the footer went too: $F"
+# Visuals' tab options: the game stats line, your own words, no ping, see-through backgrounds
+flag tabfooter "$(printf '§bKills: §e3 §bFinal Kills: §e1 §bBeds Broken: §e0\n§eLobby line')"
+say "/prism set visuals tab.stats on" "/prism set visuals tab.hide lobby" "/prism set visuals tab.ping off" "/prism set visuals tab.opacity 50"
+wait_for "$W/home/config/visuals.json" '"tab.opacity": 50'
+tabkey
+F=$(tabframe)
+echo "$F" | grep -q "Final Kills" && fail "the game stats line still shows: $F"
+echo "$F" | grep -q "Lobby line" && fail "a line with a hidden word still shows: $F"
+echo "$F" | grep -q "GAME TAB ping" && fail "ping bars still drawn with Ping off"
+echo "$F" | grep -q "GAME RECT 10ffffff" || fail "rows not at half opacity: $F"
+say "/prism set visuals tab.stats off" "/prism set visuals tab.hide ," "/prism set visuals tab.ping on" "/prism set visuals tab.opacity 100"
+wait_for "$W/home/config/visuals.json" '"tab.opacity": 100'
 flag tabheader "Fake Server"
 flag tabfooter ""
 tabkey
 tabframe | grep -q "GAME TAB vanilla" || fail "the game's tab list didn't come back without ads"
 printf '{"off": []}\n' > "$W/home/config/prism.sources.json"
 grep -q "tab list.*fail\|TabRenderer" "$L" && fail "tab renderer errors in the log"
-echo "ok  tab list: game's own until a column has cells, plugin column, heading, sort within a team, back to the game's, ads hidden without columns"
+echo "ok  tab list: game's own until a column has cells, plugin column, heading, sort within a team, back to the game's, ads hidden without columns, tab options"
 
 # settings
 C="$W/home/config"

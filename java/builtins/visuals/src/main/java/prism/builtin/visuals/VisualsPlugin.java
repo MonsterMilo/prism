@@ -38,7 +38,9 @@ public final class VisualsPlugin implements Plugin {
     /** Players' team colours from the tab list (read once a second). */
     private final Map<UUID, Integer> teamColors = new ConcurrentHashMap<>();
     private long colorsAt;
-    private Setting<Boolean> lobbyMute;
+    private Setting<Boolean> lobbyMute, tabAds, tabStats, tabHeads, tabPing;
+    private Setting<String> tabHide;
+    private Setting<Integer> tabOpacity;
     /** In a main lobby (not a pregame or a game): read on the network thread. */
     private volatile boolean inLobby;
 
@@ -55,10 +57,22 @@ public final class VisualsPlugin implements Plugin {
         Section g = ctx.settings().section("game", "In game");
         hotbarOn = g.toggle("hotbar", "Hotbar slide", false).describe("The selection box slides between slots");
         hitboxesOn = g.toggle("hitboxes", "Team hitboxes", true).describe("F3+B hitboxes in each player's team colour");
-        Setting<Boolean> storeAd = g.toggle("storead", "Hide tab ads", true).describe("Hides the Hypixel IP and store lines in tab");
-        storeAd.onChange(v -> applyStoreAd(v));
-        applyStoreAd(storeAd.get());
         lobbyMute = g.toggle("lobbymute", "Mute lobby sounds", false).describe("Silences server sounds in main lobbies");
+        Section t = ctx.settings().section("tab", "Tab list");
+        tabAds = t.toggle("ads", "Hide ads", true).describe("Hides the Hypixel IP and store lines");
+        tabStats = t.toggle("stats", "Hide game stats", false).describe("Hides the Kills, Final Kills and Beds Broken line");
+        tabHide = t.text("hide", "Hide lines with", "").describe("Hides header and footer lines with any of these words, split by commas");
+        tabHeads = t.toggle("heads", "Player heads", true).describe("Heads next to names");
+        tabPing = t.toggle("ping", "Ping", true).describe("Ping bars next to names");
+        tabOpacity = t.slider("opacity", "Background opacity", 100, 0, 100).describe("0 is see-through, 100 is the game's");
+        for (Setting<?> st : new Setting<?>[] {tabAds, tabStats, tabHide}) st.onChange(v -> applyTabLines());
+        tabHeads.onChange(v -> ctx.tab().heads(v));
+        tabPing.onChange(v -> ctx.tab().ping(v));
+        tabOpacity.onChange(v -> ctx.tab().opacity(v));
+        applyTabLines();
+        ctx.tab().heads(tabHeads.get());
+        ctx.tab().ping(tabPing.get());
+        ctx.tab().opacity(tabOpacity.get());
         ctx.events().on(LocationEvent.class, e -> inLobby = mainLobby(e.location()));
         inLobby = mainLobby(ctx.hypixel().location());
         // sounds the server plays (NPCs, music, pings); your own steps and clicks are the game's
@@ -141,9 +155,36 @@ public final class VisualsPlugin implements Plugin {
         }
     }
 
-    private void applyStoreAd(boolean hide) {
-        ctx.tab().hideFooterLines(hide ? line -> line.toLowerCase(java.util.Locale.ROOT).contains("store.hypixel.net") : null);
-        ctx.tab().hideHeaderLines(hide ? line -> line.toLowerCase(java.util.Locale.ROOT).contains("mc.hypixel.net") : null);
+    private void applyTabLines() {
+        boolean ads = tabAds.get(), stats = tabStats.get();
+        java.util.List<String> words = words(tabHide.get());
+        if (!ads && !stats && words.isEmpty()) {
+            ctx.tab().hideFooterLines(null);
+            ctx.tab().hideHeaderLines(null);
+            return;
+        }
+        ctx.tab().hideFooterLines(line -> hiddenLine(line, ads, stats, words, "store.hypixel.net"));
+        ctx.tab().hideHeaderLines(line -> hiddenLine(line, ads, stats, words, "mc.hypixel.net"));
+    }
+
+    /** The words in a "Hide lines with" value: split by commas, trimmed, lower case, blanks left out. */
+    static java.util.List<String> words(String value) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (value == null) return out;
+        for (String w : value.split(",")) {
+            w = w.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!w.isEmpty()) out.add(w);
+        }
+        return out;
+    }
+
+    /** Whether a header or footer line (plain text) is hidden; {@code ad} is the ad's address in that part. */
+    static boolean hiddenLine(String plain, boolean ads, boolean stats, java.util.List<String> words, String ad) {
+        String l = plain.toLowerCase(java.util.Locale.ROOT);
+        if (ads && l.contains(ad)) return true;
+        if (stats && (l.startsWith("kills:") || l.contains("final kills:") || l.contains("beds broken:"))) return true;
+        for (String w : words) if (l.contains(w)) return true;
+        return false;
     }
 
     private void applyHitboxes() {
