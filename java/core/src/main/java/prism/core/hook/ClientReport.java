@@ -41,7 +41,9 @@ final class ClientReport {
     }
 
     synchronized void hook(String cls, Hook h, String result) {
-        hooks.computeIfAbsent(cls, k -> new ArrayList<>()).add(h);
+        List<Hook> l = hooks.computeIfAbsent(cls, k -> new ArrayList<>());
+        l.removeIf(o -> o.id.equals(h.id));   // a hook put back again counts once
+        l.add(h);
         outcome.put(h.id, result);
     }
 
