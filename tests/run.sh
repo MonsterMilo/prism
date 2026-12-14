@@ -436,6 +436,12 @@ echo "$F" | grep -q "GAME TAB ping" && fail "ping bars still drawn with Ping off
 echo "$F" | grep -q "GAME RECT 10ffffff" || fail "rows not at half opacity: $F"
 say "/prism set visuals tab.stats off" "/prism set visuals tab.hide ," "/prism set visuals tab.ping on" "/prism set visuals tab.opacity 100"
 wait_for "$W/home/config/visuals.json" '"tab.opacity": 100'
+# Hypixel's footer while you're nicked (from a recording): blank, the nick line, a " " spacer, the ad; only the nick line is left
+flag tabfooter "$(printf '\n§fYou are currently §cNICKED (in games only)\n \n§aRanks, Boosters & MORE! §c§lSTORE.HYPIXEL.NET')"
+tabkey
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §fYou are currently §cNICKED (in games only) at" || fail "the nick line went: $F"
+[ "$(echo "$F" | grep -c "GAME TEXT  *at")" = 0 ] || fail "blank footer lines left around the nick line: $F"
 flag tabheader "Fake Server"
 flag tabfooter ""
 tabkey
