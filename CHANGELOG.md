@@ -5,6 +5,7 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Sniper finder: warnings say "likely in your game"
 - Sniper finder: hears live when listed snipers join or leave a Bed Wars lobby, and checks the ones who just left first
 
 ## 1.1.1
