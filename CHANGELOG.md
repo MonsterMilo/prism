@@ -4,6 +4,9 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- Sniper finder: hears live when listed snipers join or leave a Bed Wars lobby, and checks the ones who just left first
+
 ## 1.1.1
 - Bug reports: the client report no longer counts a hook twice after the game reloads its main class
 - Pregame: Party counter says when a nick leaves the lobby (new "Nick leaves" toggle, on)

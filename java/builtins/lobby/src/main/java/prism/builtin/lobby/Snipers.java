@@ -117,7 +117,7 @@ final class Snipers {
 
         shmeado = ctx.sources().source("shmeado", "Shmeado", "Snipers' online status", "www.shmeado.club").optionalKey();
         mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
-        shared = ctx.sources().source("prism", "Prism", "New Urchin sniper tags", "bedwars-backend.onrender.com");
+        shared = ctx.sources().source("prism", "Prism", "Urchin sniper tags and lobby sightings", "bedwars-backend.onrender.com");
         sniperAlert = ctx.alerts().kind("sniper", "Sniper", 0xFFFF5555, Route.CARD, Route.CHAT, Route.SOUND).priority(6);
 
         file = ctx.dataFolder().resolve("snipers.json");
@@ -439,6 +439,51 @@ final class Snipers {
         if (seen > 0) ctx.log().info("snipers: " + seen + " seen in your lobby");
     }
 
+    // ------------------------------------------------------------------ the lobby feed
+
+    /** Between asks (each waits on the server until a sniper leaves a lobby), after a failure, and while there's no feed. */
+    private static final long LOBBIES_GAP = 1_000, LOBBIES_RETRY = 30_000, LOBBIES_NONE = 60_000;
+    private long lobbiesTo, lobbiesAt;
+    private boolean lobbiesBusy;
+
+    /**
+     * Prism's server hears from Luna's bots when a sniper on the shared list joins or leaves a Bed Wars lobby,
+     * whatever their status setting. Those are online now, and one who just left may be queueing into your
+     * game: they're checked before anyone else. Nothing about you or your own list is sent.
+     */
+    private void askLobbies(long now) {
+        if (lobbiesBusy || now < lobbiesAt || !shared.usable()) return;
+        lobbiesBusy = true;
+        shared.get("/prism/lobbies?since=" + lobbiesTo).whenComplete((r, err) -> ctx.scheduler().runOnClientThread(() -> {
+            lobbiesBusy = false;
+            long t = System.currentTimeMillis();
+            Object body = r != null && r.ok() ? Json.parse(r.body()) : null;
+            Object players = Json.at(body, "players");
+            if (!(players instanceof List)) {
+                lobbiesAt = t + LOBBIES_RETRY;
+                return;
+            }
+            lobbiesAt = t + (Boolean.TRUE.equals(Json.at(body, "live")) ? LOBBIES_GAP : LOBBIES_NONE);
+            lobbiesTo = Json.num(body, "now", 0).longValue();
+            for (Object p : (List<?>) players) {
+                UUID id = uuid(Json.str(p, "uuid"));
+                Finder.Entry e = id == null ? null : finder.get(id);
+                if (e == null) continue;
+                boolean left = Boolean.TRUE.equals(Json.at(p, "left"));
+                if (!finder.inLobby(e, Json.str(p, "name"), left, t - Math.max(0, Json.num(p, "ago", 0).longValue()))) continue;
+                dirty = true;
+                if (left) urgentFirst(id);
+            }
+        }));
+    }
+
+    private void urgentFirst(UUID id) {
+        List<UUID> rest = new ArrayList<>(urgent);
+        urgent.clear();
+        urgent.add(id);
+        urgent.addAll(rest);
+    }
+
     /** Sends the next batch of lobby players to Aurora (through Blacklist Tags); sniper tags go on the list. */
     private void scan(long now) {
         if (scanBusy || toScan.isEmpty() || now - scanAt < SCAN_GAP) return;
@@ -582,6 +627,7 @@ final class Snipers {
         readLobby(now);
         scan(now);
         boolean onHypixel = ctx.hypixel().location() != null;   // checks only run while you play
+        if (onHypixel) askLobbies(now);
         if (onHypixel && !shmeadoBusy && now - shmeadoAt >= SHMEADO_GAP && now >= shmeadoPausedUntil && shmeado.usable()) {
             Finder.Entry e = finder.next(now, urgent);
             if (e != null) {

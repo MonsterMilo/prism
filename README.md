@@ -95,7 +95,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 Prism doesn't collect any data about you. It only connects to:
 - GitHub (`api.github.com`, `github.com`), to check for and download Prism updates and plugins;
-- the Prism website's plugin list (`bedwars-backend.onrender.com`), to show the approved plugins;
+- the Prism website's plugin list (`bedwars-backend.onrender.com`), to show the approved plugins and, with the
+  Sniper finder on, get the shared sniper list and which of them just joined or left a Bed Wars lobby;
 - the sources on **Sources and keys** (Mojang, Aurora, and any you add a key for), to look up players
   you meet. Turn any source off there.
 

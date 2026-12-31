@@ -159,6 +159,23 @@ public final class SnipersSelfTest {
         check(ls.candidates(t + 20_000, "BEDWARS_EIGHT_ONE").size() == 1, "lobby sighting: a pregame candidate");
         check(!Finder.inYourGame(ls.get(l1), "BEDWARS_EIGHT_ONE", "Lotus", t + 20_000), "a lobby isn't your game");
 
+        // the lobby feed: a sniper who just left a lobby is checked first, a moment later
+        Finder lf = new Finder();
+        UUID f1 = UUID.randomUUID(), f2 = UUID.randomUUID();
+        lf.add(f1, "Leaver", "Sniper", t, false);
+        lf.add(f2, "Other", "Sniper", t, false);
+        lf.status(lf.get(f1), false, null, null, null, t);
+        check(!lf.inLobby(lf.get(f1), null, true, t - 1_000), "older than the last check: ignored");
+        check(lf.get(f1).state == Finder.State.OFFLINE, "and changes nothing");
+        check(lf.inLobby(lf.get(f1), null, false, t + 10_000), "joined a lobby");
+        check(lf.get(f1).state == Finder.State.BEDWARS && lf.get(f1).name.equals("Leaver") && lf.get(f1).misses == 0, "online in Bed Wars, name kept");
+        check(lf.inLobby(lf.get(f1), null, true, t + 20_000), "left it");
+        java.util.List<UUID> firstUp = java.util.Arrays.asList(f1, f2);
+        check(lf.next(t + 20_500, firstUp) == lf.get(f2), "not checked before the new place shows");
+        check(lf.next(t + 20_000 + Finder.LEFT_WAIT, firstUp) == lf.get(f1), "then first");
+        lf.status(lf.get(f1), true, "BEDWARS", "BEDWARS_EIGHT_TWO", "Lotus", t + 22_500);
+        check(Finder.inYourGame(lf.get(f1), "BEDWARS_EIGHT_TWO", "Lotus", t + 15_000), "in your game");
+
         // regular party mates: 3 games in 14 days
         Finder pm = new Finder();
         UUID p1 = UUID.randomUUID();
