@@ -111,7 +111,7 @@ final class Snipers {
     /** Called from Pregame's onEnable, which made {@code s} (its "Sniper finder" section). */
     void start(PluginContext ctx, Section s) {
         this.ctx = ctx;
-        on = s.toggle("on", "Sniper finder", false).describe("Warns when a known sniper may be in your pregame");
+        on = s.toggle("on", "Sniper finder", false).describe("Warns when a known sniper is likely in your pregame");
         sayNone = s.toggle("none", "Say when none", true).describe("Says when no sniper was found").needs(on);
         scanLobbies = s.toggle("scan", "Scan lobbies", true).describe("Adds Aurora-tagged snipers seen in Bed Wars lobbies").needs(on);
 
@@ -592,11 +592,11 @@ final class Snipers {
         p.answered.add(e.id);
         if (!Finder.inYourGame(e, p.mode, p.map, p.at) || friendly(e.id, System.currentTimeMillis()) || !p.alerted.add(e.id)) return;
         String where = Finder.mode(e.mode) + " · " + e.map;
-        sniperAlert.alert().player(e.name).text("may be in your game")
-                .chat(Style.TAG + ctx.game().name(e.name) + Style.TEXT + " may be in your game " + Style.DIM + "(" + where + ")")
+        sniperAlert.alert().player(e.name).text("likely in your game")
+                .chat(Style.TAG + ctx.game().name(e.name) + Style.TEXT + " is likely in your game " + Style.DIM + "(" + where + ")")
                 .hover(Style.VALUE + e.name + "\n" + Style.HOVER_RULE + "\n" + Style.TEXT + (e.why == null ? "On your sniper list" : e.why)
                         + "\n" + Style.DIM + "Same mode and map as you")
-                .party(e.name + " (sniper) may be in this game")
+                .party(e.name + " (sniper) is likely in this game")
                 .send();
     }
 
