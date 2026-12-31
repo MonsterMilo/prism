@@ -255,6 +255,21 @@ final class Finder {
         return news;
     }
 
+    /** After a lobby leave: a status check this much later shows the game they queued into. */
+    static final long LEFT_WAIT = 2_000;
+
+    /**
+     * Seen joining, in, or leaving a Bed Wars lobby at {@code at}, by the lobby feed. One who left may be
+     * queueing: they're due a check {@link #LEFT_WAIT} later. Some leaves are false, so it's only a hint. Returns
+     * false when something newer is known about them already.
+     */
+    boolean inLobby(Entry e, String name, boolean left, long at) {
+        if (at <= e.checked) return false;
+        sighted(e, name, at);
+        if (left) e.retryAt = at + LEFT_WAIT;
+        return true;
+    }
+
     /**
      * The sniper to check next, or null when nobody is due: urgent ones, then the ones you added this
      * session, then new ones, Bed Wars, online, offline (oldest first).
