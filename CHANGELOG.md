@@ -4,6 +4,9 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
+## Unreleased
+- Tab list: Player heads and Ping stay off in Visuals when another plugin hides them for a while
+
 ## 1.2.0
 - Sniper finder: warnings say "likely in your game"
 - Sniper finder: hears live when listed snipers join or leave a Bed Wars lobby, and checks the ones who just left first

@@ -205,6 +205,7 @@ public class HookTestPlugin implements Plugin {
         ctx.commands().register("tabrows", "Shows a few tab rows", call -> {
             if (!call.args().isEmpty()) {
                 ctx.tab().rows(null);
+                ctx.tab().ping(true);
                 ctx.log().info("tab rows gone");
                 return;
             }

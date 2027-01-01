@@ -446,6 +446,9 @@ F=$(tabframe)
 echo "$F" | grep -q "Final Kills" && fail "the game stats line still shows: $F"
 echo "$F" | grep -q "Lobby line" && fail "a line with a hidden word still shows: $F"
 echo "$F" | grep -q "GAME TAB ping" && fail "ping bars still drawn with Ping off"
+say "/tabrows off"   # another plugin is done hiding the bars: Visuals' Ping off still counts
+sleep 0.3; tabkey
+tabframe | grep -q "GAME TAB ping" && fail "another plugin's ping(true) undid Visuals' Ping off"
 echo "$F" | grep -q "GAME RECT 10ffffff" || fail "rows not at half opacity: $F"
 say "/prism set visuals tab.stats off" "/prism set visuals tab.hide ," "/prism set visuals tab.ping on" "/prism set visuals tab.opacity 100"
 wait_for "$W/home/config/visuals.json" '"tab.opacity": 100'
