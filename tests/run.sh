@@ -192,6 +192,7 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, '{"success":true,"data":[{"name":"NumGuy","distance":0},{"name":"Third","distance":0}]}'
 
         elif u.path == "/api/tricklist/view-tags" and self.headers.get("API-Key") == "trickkey":
+            with open(sys.argv[2] + "/trick", "a") as f: f.write(self.path + "\n")
             code, body = 200, json.dumps([{"mc_uuid": T + "0b3", "tag_type": "Cheating", "reason": "x", "confirmed": 0}]
                                           if T + "0b3" in q.get("search", [""])[0] else [{"mc_uuid": T + "0bb", "tag_type": "Boosted", "reason": "x", "confirmed": 1}]
                                           if T + "0bb" in q.get("search", [""])[0] else [])
@@ -1344,8 +1345,15 @@ wait_for "$O" "§.TagGuy §8- .*§8- §cSniper §8(Urchin).*HOVER{§cSniper §8(
 wait_for "$O" "§cDodging §8» §7§.TagGuy §7is tagged §cSniper"
 flag location "mini7I BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
 wait_for "$L" "location .*mini7I"
-sleep 13   # TrickAPI is asked at most every 12 s, and Pregame waits 5 s for the lists
-hear "[MVP+] BoostGuy: hi"   # Tricklist's own name for a booster
+# Tricklist's own name for a booster; its answer can come after Pregame stopped waiting (TrickAPI's turns), so it counts in the next lobby
+hear "[MVP+] BoostGuy: hi"
+for _ in $(seq 1 350); do grep -q "0000000000bb" "$W/trick" 2>/dev/null && break; sleep 0.1; done
+grep -q "0000000000bb" "$W/trick" || fail "Tricklist wasn't asked about a pregame talker"
+sleep 1
+flag location "mini7K BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
+wait_for "$L" "location .*mini7K"
+sleep 1
+hear "[MVP+] BoostGuy: hi"
 wait_for "$O" "§cDodging §8» §7§.BoostGuy §7is tagged §cBoosted"
 say "/prism set lobby dodge.tagged false" "/prism set lobby dodge.nicks false"
 # Sniper finder: a listed sniper and a tagged cheater left a lobby for your mode and map; a failed check is tried again
@@ -1354,7 +1362,7 @@ sleep 2.5   # the shared list
 flag location "mini7J BEDWARS - BEDWARS_FOUR_THREE Lectus"
 wait_for "$L" "location .*mini7J"
 touch "$W/lobbies"
-wait_for "$O" "${TAG}.*LobSnipe.* is likely in your game .*(3v3v3v3 · Lectus)"
+wait_for "$O" "${TAG}.*LobSnipe.* is likely in your game .*(Threes · Lectus)"
 for _ in $(seq 1 450); do grep -q "LobCheat.* (Closet Cheater) is likely in your game" "$O" && break; sleep 0.1; done
 grep -q "LobCheat.* (Closet Cheater) is likely in your game" "$O" || fail "no warning for a cheater whose first check failed"
 [ "$(grep -c "/player/online/000000000000400080000000000000c2" "$W/api-posts")" = 2 ] || fail "LobCheat wasn't checked twice: $(grep online "$W/api-posts")"
