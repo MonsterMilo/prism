@@ -5,6 +5,7 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Sniper finder: players Aurora tags as snipers are added from every Bed Wars lobby, not only the ones you're in
 - Sniper finder: /sniper says when the Sniper finder is off instead of showing everyone as offline
 - Sniper finder: snipers seen in a Bed Wars lobby stay online in your list even if they hide their status
 - Tab list: Player heads and Ping stay off in Visuals when another plugin hides them for a while

@@ -37,8 +37,8 @@ import prism.api.tags.PlayerTaggedEvent;
 import prism.api.tags.TagsScan;
 
 /**
- * Sniper finder, a section of Pregame: keeps a list of snipers (new Urchin sniper tags from Prism's
- * shared list, sniper tags in your games, and anyone added with /sniper add), checks where they are
+ * Sniper finder, a section of Pregame: keeps a list of snipers (Urchin's and Aurora's from Prism's
+ * shared lists, sniper tags in your games, and anyone added with /sniper add), checks where they are
  * in the background, and when you join a Bed Wars pregame warns if one of them is on your mode and map. Status comes from shmeado.club (no key,
  * a check every few seconds; pregame snipers go first). Never from the player's Hypixel key:
  * Hypixel's API policy forbids session tracking and tracking specific players, so a key used this
@@ -73,9 +73,19 @@ final class Snipers {
     private final Finder finder = new Finder();
     private Setting<Boolean> on, sayNone, scanLobbies;
     private Source shmeado, mojang, shared;
-    /** The shared Urchin list: changes up to this time (its clock) are in. */
-    private long syncedTo, syncAt;
-    private boolean syncing;
+    /** A shared list on Prism's server: changes up to {@code to} (its clock) are in. */
+    private static final class SharedList {
+        final String path, label;
+        long to, at;
+        boolean busy;
+
+        SharedList(String path, String label) {
+            this.path = path;
+            this.label = label;
+        }
+    }
+
+    private final SharedList urchins = new SharedList("/prism/snipers", "Urchin"), auroras = new SharedList("/prism/snipers/aurora", "Aurora");
     /** When /sniper clear last asked to be confirmed. */
     private long clearAskedAt;
     private static final long CLEAR_CONFIRM = 15_000;
@@ -168,19 +178,20 @@ final class Snipers {
     }
 
     /**
-     * Asks Prism's shared list of Urchin sniper tags (kept by Prism's server from TrickAPI's live feed)
-     * what changed since last time: new snipers go on the list, ones Urchin took back come off.
+     * Asks a shared list what changed since last time: Urchin's sniper tags (kept by Prism's server from
+     * TrickAPI's live feed), or Aurora's snipers among the players seen in Bed Wars lobbies. New snipers go
+     * on the list, ones who lost the tag come off.
      */
-    private void sync(long now) {
-        if (syncing || now < syncAt || !on.get() || !shared.usable()) return;
-        syncing = true;
-        syncAt = now + SYNC_EVERY;
-        shared.get("/prism/snipers?since=" + syncedTo).whenComplete((r, err) -> ctx.scheduler().runOnClientThread(() -> {
-            syncing = false;
+    private void sync(SharedList l, long now) {
+        if (l.busy || now < l.at || !on.get() || !shared.usable()) return;
+        l.busy = true;
+        l.at = now + SYNC_EVERY;
+        shared.get(l.path + "?since=" + l.to).whenComplete((r, err) -> ctx.scheduler().runOnClientThread(() -> {
+            l.busy = false;
             Object body = r != null && r.ok() ? Json.parse(r.body()) : null;
             Object players = Json.at(body, "players");
             if (!(players instanceof List)) {
-                syncAt = System.currentTimeMillis() + SYNC_RETRY;
+                l.at = System.currentTimeMillis() + SYNC_RETRY;
                 return;
             }
             long t = System.currentTimeMillis();
@@ -193,19 +204,20 @@ final class Snipers {
                 if (list instanceof List) for (Object tag : (List<?>) list) if (tag instanceof String) tags.add((String) tag);
                 boolean active = Boolean.TRUE.equals(Json.at(p, "active"));
                 boolean had = finder.get(id) != null;
-                if (finder.urchin(id, Json.str(p, "name"), tags, active, t)) {
+                String name = Json.str(p, "name");
+                if (l == auroras ? finder.aurora(id, name, tags, active, t) : finder.urchin(id, name, tags, active, t)) {
                     dirty = true;
-                    if (!active) urgent.remove(id);
+                    if (finder.get(id) == null) urgent.remove(id);
                     else if (!had) added++;
                 }
             }
-            long next = Json.num(body, "now", syncedTo).longValue();
-            if (next > syncedTo) {
-                syncedTo = next;
+            long next = Json.num(body, "now", l.to).longValue();
+            if (next > l.to) {
+                l.to = next;
                 dirty = true;
             }
-            if (Boolean.TRUE.equals(Json.at(body, "more"))) syncAt = 0;   // more waiting: ask again next tick
-            if (added > 0) ctx.log().info("snipers: " + added + " new from Urchin");
+            if (Boolean.TRUE.equals(Json.at(body, "more"))) l.at = 0;   // more waiting: ask again next tick
+            if (added > 0) ctx.log().info("snipers: " + added + " new from " + l.label);
         }));
     }
 
@@ -286,15 +298,15 @@ final class Snipers {
     private void clearList() {
         long now = System.currentTimeMillis();
         int own = 0;
-        for (Finder.Entry e : finder.all()) if (e.why == null || !e.why.startsWith(Finder.URCHIN) || e.manual) own++;
+        for (Finder.Entry e : finder.all()) if (!Finder.shared(e)) own++;
         if (own == 0) {
-            ctx.game().say("Nothing to clear" + Style.DIM + " · Urchin's snipers stay");
+            ctx.game().say("Nothing to clear" + Style.DIM + " · shared snipers stay");
             return;
         }
         if (now - clearAskedAt > CLEAR_CONFIRM) {
             clearAskedAt = now;
             ctx.game().say("Clear " + Style.NUMBER + own + Style.TEXT + " of your snipers? Type "
-                    + Style.VALUE + "/sniper clear" + Style.TEXT + " again" + Style.DIM + " · Urchin's stay");
+                    + Style.VALUE + "/sniper clear" + Style.TEXT + " again" + Style.DIM + " · shared ones stay");
             return;
         }
         clearAskedAt = 0;
@@ -532,7 +544,7 @@ final class Snipers {
                 Set<String> kept = new LinkedHashSet<>();
                 for (String tag : e.getValue()) if (KEEP.contains(tag)) kept.add(tag);
                 if (kept.isEmpty() || finder.get(e.getKey()) != null) continue;
-                finder.add(e.getKey(), part.get(e.getKey()), AURORA + String.join(", ", kept), t, false);
+                finder.add(e.getKey(), part.get(e.getKey()), Finder.AURORA + String.join(", ", kept), t, false);
                 finder.sighted(finder.get(e.getKey()), null, t);   // in your lobby right now
                 added++;
             }
@@ -542,9 +554,6 @@ final class Snipers {
             }
         }));
     }
-
-    /** Why a player is on the list when a lobby scan put them there. */
-    private static final String AURORA = "Aurora: ";
 
     /** When Pregame last said a lobby stays: its word can come just before the new location does. */
     private long readyAt;
@@ -628,7 +637,8 @@ final class Snipers {
         long now = System.currentTimeMillis();
         pregameRound(now);
         maybeSayNone(now);
-        sync(now);
+        sync(urchins, now);
+        sync(auroras, now);
         readLobby(now);
         scan(now);
         boolean onHypixel = ctx.hypixel().location() != null;   // checks only run while you play
@@ -696,7 +706,8 @@ final class Snipers {
             }
             finder.load(Json.at(saved, "players"));
             finder.loadMates(Json.at(saved, "mates"), System.currentTimeMillis());
-            syncedTo = Json.num(saved, "urchinTo", 0).longValue();
+            urchins.to = Json.num(saved, "urchinTo", 0).longValue();
+            auroras.to = Json.num(saved, "auroraTo", 0).longValue();
         } catch (IOException | RuntimeException e) {
             ctx.log().warn("couldn't read the sniper list: " + e.getMessage());
         }
@@ -713,7 +724,8 @@ final class Snipers {
             Files.createDirectories(file.getParent());
             Path tmp = file.resolveSibling("snipers.json.tmp");
             java.util.Map<String, Object> all = new java.util.LinkedHashMap<>();
-            all.put("urchinTo", syncedTo);
+            all.put("urchinTo", urchins.to);
+            all.put("auroraTo", auroras.to);
             all.put("players", finder.save());
             all.put("mates", finder.saveMates());
             Files.write(tmp, Json.write(all).getBytes(StandardCharsets.UTF_8));
