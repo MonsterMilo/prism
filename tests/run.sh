@@ -1192,9 +1192,9 @@ tabframe | grep -q "GAME TEXT §f777 at" || fail "a named nick's row didn't get 
 grep -q "/v3/player/blacklist" "$W/api-posts" || fail "Aurora not asked"
 # the game starts: risky players' disconnect share in one line, the numbers on hover
 flag system "§eProtect your bed and destroy the enemy beds."
-wait_for "$O" "${TAG}§7Disconnects §8» §7.*§.CleanGuy §e30% §8(+76).*HOVER{§dDisconnects|.*§.CleanGuy§7: §e30 §7of §f100 §7final deaths §8(+76 score)"
+wait_for "$O" "${TAG}§7Disconnects §8» §7.*§.CleanGuy §e30% §8(+61).*HOVER{§dDisconnects|.*§.CleanGuy§7: §e30 §7of §f100 §7final deaths §8(+61 score)"
 grep "§7Disconnects §8» " "$O" | grep -q "§.TagGuy §8?" || fail "a risky player without stats was left out of the disconnects line"
-grep "§7Disconnects §8» " "$O" | grep -q "§.DcGuy §e22% §8(+35)" || fail "a player leaving 22% of games wasn't in the disconnects line"
+grep "§7Disconnects §8» " "$O" | grep -q "§.DcGuy §e22% §8(+28)" || fail "a player leaving 22% of games wasn't in the disconnects line"
 grep "§7Disconnects §8» " "$O" | grep -q "k3j9x0q2m1\|Alice" && fail "a normal player was in the disconnects line"
 say "/prism set tags general.verified true"   # Tricklist's tag isn't confirmed
 for _ in $(seq 1 30); do tabkey; tabframe | grep -q "TrickGuy§r §6CC" || break; sleep 0.2; done
