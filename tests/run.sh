@@ -177,7 +177,7 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, '{"success":true,"data":[{"name":"NumGuy","distance":0},{"name":"Third","distance":0}]}'
 
         elif u.path == "/api/tricklist/view-tags" and self.headers.get("API-Key") == "trickkey":
-            code, body = 200, json.dumps([{"mc_uuid": T + "0b3", "tag_type": "closet_cheater", "reason": "x", "confirmed": 0}]
+            code, body = 200, json.dumps([{"mc_uuid": T + "0b3", "tag_type": "Cheater", "reason": "x", "confirmed": 0}]
                                           if T + "0b3" in q.get("search", [""])[0] else [])
         elif u.path.startswith("/blacklist/tags/") and self.headers.get("API-Key") == "zumokey":
             code, body = 200, json.dumps({"tags": [{"type": "sniper", "reason": "queues"}] if u.path.endswith("0b7") else []})
@@ -1170,13 +1170,13 @@ icon() { echo "$F" | awk -v c="^$2\$" -v n="$1" '
   $2=="TAB" && $3=="ping" && $4==n {split($6, r, ","); w=$8}
   $2=="ICON" && $3~c {at[++k]=$5}
   END{for (i=1; i<=k; i++) {split(at[i], a, ","); if (w && a[2]==r[2] && a[1]+0>r[1]+0 && a[1]+0<r[1]+w) f=1} exit !f}'; }
-for _ in $(seq 1 60); do tabkey; F=$(tabframe); icon XadGuy 8899aa && shade CleanGuy 70ff8a1f && icon TrickGuy ffa500 && icon CarGuy ff5555 && icon WsGuy ff0000 && break; sleep 0.3; done
+for _ in $(seq 1 60); do tabkey; F=$(tabframe); icon XadGuy 8899aa && shade CleanGuy 70ff8a1f && icon TrickGuy 9d4444 && icon CarGuy ff5555 && icon WsGuy ff0000 && break; sleep 0.3; done
 F=$(tabframe)
 icon TagGuy ff0000 || fail "Urchin's Sniper tag didn't show (red icon): $F"
 shade TagGuy 90b34700 || fail "a Sniper's row isn't dark orange: $F"
 icon RiskGuy ffff55 || fail "Aurora's tag didn't show (yellow icon): $F"
 shade RiskGuy 70ff8a1f || fail "Aurora's tag + stats didn't make an orange row: $F"
-icon TrickGuy ffa500 || fail "Tricklist's tag didn't show: $F"
+icon TrickGuy 9d4444 || fail "Tricklist's tag didn't show: $F"
 icon XadGuy 8899aa || fail "Xadia's tag didn't show: $F"
 icon ZumoGuy ff0000 || fail "Zumo's tag didn't show: $F"
 icon AubGuy ffa500 || fail "Aubrey's tag didn't show: $F"
@@ -1202,8 +1202,8 @@ grep "§7Disconnects §8» " "$O" | grep -q "§.TagGuy §8?" || fail "a risky pl
 grep "§7Disconnects §8» " "$O" | grep -q "§.DcGuy §e22% §8(+28)" || fail "a player leaving 22% of games wasn't in the disconnects line"
 grep "§7Disconnects §8» " "$O" | grep -q "k3j9x0q2m1\|Alice" && fail "a normal player was in the disconnects line"
 say "/prism set tags general.verified true"   # Tricklist's tag isn't confirmed
-for _ in $(seq 1 30); do tabkey; F=$(tabframe); icon TrickGuy ffa500 || break; sleep 0.2; done
-icon TrickGuy ffa500 && fail "an unconfirmed tag showed with Checked tags only"
+for _ in $(seq 1 30); do tabkey; F=$(tabframe); icon TrickGuy 9d4444 || break; sleep 0.2; done
+icon TrickGuy 9d4444 && fail "an unconfirmed tag showed with Checked tags only"
 say "/prism set tags general.verified false"
 say "/prism set tags general.icons false"
 wait_for "$C/tags.json" '"general.icons": false'

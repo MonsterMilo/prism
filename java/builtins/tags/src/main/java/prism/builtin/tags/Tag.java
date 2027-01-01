@@ -24,7 +24,7 @@ final class Tag {
     final boolean checked;
 
     Tag(String source, String type, String icon, String color, int points, String reason, boolean checked, TabIcon picture) {
-        this.picture = picture == null ? picture(type) : picture;
+        this.picture = picture == null ? picture(source, type) : picture;
         this.source = source;
         this.type = type;
         this.icon = icon;
@@ -40,8 +40,12 @@ final class Tag {
     /** Each kind's icon in tab, by its name. */
     private static final Map<String, TabIcon> PICTURES = new HashMap<>();
 
-    static TabIcon picture(String type) {
-        TabIcon p = PICTURES.get(type);
+    /** Tricklist's icons, by the kind's name; its other tags use their kind's. */
+    private static final Map<String, TabIcon> TRICKLIST = new HashMap<>();
+
+    static TabIcon picture(String source, String type) {
+        TabIcon p = "Tricklist".equals(source) ? TRICKLIST.get(type) : null;
+        if (p == null) p = PICTURES.get(type);
         return p != null ? p : TabIcon.of("help-circle", 0xAAAAAA);
     }
 
@@ -55,8 +59,8 @@ final class Tag {
     static {
         kind("sniper", "Sniper", "S", "§c", 150, "alert-octagram", 0xFF0000);
         kind("hacker_or_sniper", "Hacker or Sniper", "HS", "§6", 150, "alert-circle", 0xFFA500);
-        kind("possible_sniper", "Possible Sniper", "PS", "§e", 100, "alert-rhombus-outline", 0xFF0000);
-        kind("legit_sniper", "Legit Sniper", "LS", "§e", 100, "alert-octagram-outline", 0xFF0000);
+        kind("possible_sniper", "Possible Sniper", "PS", "§e", 100, "alert-octagram-outline", 0xFF0000);
+        kind("legit_sniper", "Legit Sniper", "LS", "§e", 100, "target-variant", 0xFF0000);
         kind("confirmed_cheater", "Confirmed Cheater", "CCC", "§5", 150, "alert-decagram-outline", 0xAA00AA);
         kind("blatant_cheater", "Blatant Cheater", "BC", "§6", 150, "alert-octagram", 0xFFA500);
         kind("closet_cheater", "Closet Cheater", "CC", "§6", 150, "alert-octagram-outline", 0xFFA500);
@@ -74,6 +78,19 @@ final class Tag {
         kind("annoying", "Annoying", "A", "§7", 50, "alert-circle-outline", 0xAAAAAA);
         kind("info", "Info", "I", "§8", 0, "information", 0xAAAAAA);
         kind("account", "Account", "AC", "§8", 0, "account-alert", 0xFFA500);
+        kind("boosted", "Boosted", "BO", "§6", 100, "chevron-double-up", 0xFFA500);   // Tricklist's names
+        kind("botter", "Botter", "BT", "§6", 100, "robot", 0xFFA500);
+        kind("suspicious", "Suspicious", "SU", "§e", 70, "account-question", 0xFFA500);
+        // Tricklist draws its own (emoji on its Discord)
+        TabIcon devil = TabIcon.of("emoticon-devil", 0x9D4444), up = TabIcon.of("account-arrow-up", 0xA87F46), robot = TabIcon.of("robot", 0x4760A7);
+        TRICKLIST.put("Cheater", devil);
+        TRICKLIST.put("Boosted", up);
+        TRICKLIST.put("Booster", up);
+        TRICKLIST.put("Annoying", TabIcon.of("emoticon-angry", 0x9D4444));
+        TRICKLIST.put("Botter", robot);
+        TRICKLIST.put("Botting", robot);
+        TRICKLIST.put("Info", TabIcon.of("account-alert", 0x6A6A6A));
+        TRICKLIST.put("Suspicious", TabIcon.of("account-question", 0x9E6B45));
     }
 
     /** A tag of a known kind (or its first letter in grey for one we don't know). Unchecked tags count half. */

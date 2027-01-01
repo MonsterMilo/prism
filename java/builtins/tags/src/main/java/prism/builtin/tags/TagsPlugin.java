@@ -843,7 +843,7 @@ public final class TagsPlugin implements Plugin {
     /** The tags' icons, each once; one Prism can't draw shows as its kind's. */
     private TabIcon[] pictures(List<Tag> tags) {
         Set<TabIcon> out = new java.util.LinkedHashSet<>();
-        for (Tag t : tags) out.add(ctx.tab().hasIcon(t.picture.name()) ? t.picture : TabIcon.of(Tag.picture(t.type).name(), t.picture.rgb()));
+        for (Tag t : tags) out.add(ctx.tab().hasIcon(t.picture.name()) ? t.picture : TabIcon.of(Tag.picture(t.source, t.type).name(), t.picture.rgb()));
         return out.toArray(new TabIcon[0]);
     }
 
