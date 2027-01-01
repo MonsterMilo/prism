@@ -6,7 +6,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 
 ## Unreleased
 - Tab list: Player heads and Ping stay off in Visuals when another plugin hides them for a while
-- Sniper score: rows turn orange from 70 points (was 50), and disconnects count from 40 final deaths (was 20), so fewer normal players get marked
+- Sniper score: disconnects are worth a bit less (4 points per % instead of 5) and count from 40 final deaths (was 20), so fewer normal players get marked
 - Blacklist Tags: /tag also works on players who left, up to 2 hours after you last saw them in a game
 
 ## 1.2.0

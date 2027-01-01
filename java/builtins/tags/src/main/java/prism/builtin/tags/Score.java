@@ -8,7 +8,7 @@ import prism.api.json.Json;
 
 /**
  * The sniper score: the points of a player's tags, plus a few signs in their Hypixel stats (a new
- * account, just logged in, status hidden, leaving games). Orange from 70, dark orange from 150, so a
+ * account, just logged in, status hidden, leaving games). Orange from 50, dark orange from 150, so a
  * Sniper or cheater tag is dark orange on its own. The account signs add up to 45 at most (low level), so
  * they never tint a row alone (most new players look like that), only on top of a tag or disconnects.
  */
@@ -59,8 +59,8 @@ final class Score {
 
     /**
      * From 40 final deaths: only disconnects above 15% of final deaths count (normal players sit around
-     * 10-15%: leaving after losing their bed has no cause either). 5 points per % over that (at most
-     * 100), plus 1 per 25 of those disconnects (at most 25): 29% alone is orange (70).
+     * 10-15%: leaving after losing their bed has no cause either). 4 points per % over that (at most
+     * 80), plus 1 per 25 of those disconnects (at most 25): 28% alone is orange (50).
      */
     static int disconnects(Map<String, Object> bw) {
         return disconnects(finals(bw));
@@ -71,7 +71,7 @@ final class Score {
         if (d == null || d[0] < 40) return 0;   // too few to tell: one quit would be worth a lot
         double total = d[0], over = d[1] - total * FREE_DC;
         if (over <= 0) return 0;
-        return (int) (Math.min(100, Math.round(5 * over * 100 / total)) + Math.min(25, Math.round(over / 25)));
+        return (int) (Math.min(80, Math.round(4 * over * 100 / total)) + Math.min(25, Math.round(over / 25)));
     }
 
     /** {final deaths, disconnects among them}, or null without the stats split by cause. */
