@@ -234,6 +234,7 @@ public class HookTestPlugin implements Plugin {
                     ctx.scheduler().later(200, c::stopTurn);
                     break;
                 case "slot":
+                    ctx.game().player();   // read earlier in the same tick
                     ctx.log().info("ctl slot " + c.selectSlot(4) + " now " + ctx.game().player().hotbarSlot());
                     break;
                 case "use":

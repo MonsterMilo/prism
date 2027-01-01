@@ -63,6 +63,8 @@ final class GameImpl implements Game {
             }
             return value;
         }
+
+        void forget() { tick = -1; }
     }
 
     @Override public prism.api.game.Sidebar sidebar() { return onClientThread().sidebar(); }
@@ -153,6 +155,7 @@ final class GameImpl implements Game {
 
     void controls(prism.core.game.ControlsImpl c) {
         this.controls = c;
+        if (c != null) c.slotChanged(player::forget);   // player() shows the new slot within the same tick
         this.coreControls = c == null ? null : c.forOwner(this);
     }
 

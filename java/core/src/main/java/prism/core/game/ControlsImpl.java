@@ -43,6 +43,7 @@ public final class ControlsImpl {
     private final Function<Object, Item> items;
     private final Function<Consumer<String>, Runnable> watchSends;
     private final Runnable checkThread;
+    private volatile Runnable slotChanged = () -> {};
     private final Logger log;
 
     /**
@@ -64,6 +65,9 @@ public final class ControlsImpl {
         this.checkThread = checkThread;
         this.log = log;
     }
+
+    /** {@code r} runs after {@link #selectSlot} changed the held slot. */
+    public void slotChanged(Runnable r) { slotChanged = r; }
 
     /** One plugin's controls; {@link #release} stops what it started. */
     public Controls forOwner(Object owner) { return new Owned(owner); }
@@ -202,6 +206,7 @@ public final class ControlsImpl {
         Object p = player();
         if (p == null) return false;
         m.set("InventoryPlayer#currentItem", m.get("EntityPlayer#inventory", p), slot);
+        slotChanged.run();
         return true;   // the game tells the server on its next tick, as with the number keys
     }
 
