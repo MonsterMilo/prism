@@ -189,6 +189,16 @@ final class Tag {
         return out;
     }
 
+    /** Tricklist's kinds by how they start: its docs don't list the exact names (Botter or Botting, Boosted or Booster...). */
+    private static final String[][] TRICK_KINDS = {{"cheat", "cheater"}, {"boost", "boosted"}, {"annoy", "annoying"}, {"bot", "botter"},
+            {"info", "info"}, {"sus", "suspicious"}};
+
+    private static String trickKind(String type) {
+        String t = type.trim().toLowerCase(Locale.ROOT);
+        for (String[] k : TRICK_KINDS) if (t.startsWith(k[0]) && t.indexOf('/') < 0) return k[1];
+        return type;
+    }
+
     /** TrickAPI's Tricklist, GET /api/tricklist/view-tags?search=: [{mc_uuid, tag_type, reason, confirmed}]. */
     static Map<UUID, List<Tag>> tricklist(Object body, List<UUID> asked) {
         Map<UUID, List<Tag>> out = empty(asked);
@@ -200,7 +210,7 @@ final class Tag {
             if (type == null) type = Json.str(t, "type");
             if (id == null || type == null || !out.containsKey(id)) continue;
             Object c = Json.at(t, "confirmed");
-            out.get(id).add(of("Tricklist", type, Json.str(t, "reason"), Boolean.TRUE.equals(c) || Integer.valueOf(1).equals(c)
+            out.get(id).add(of("Tricklist", trickKind(type), Json.str(t, "reason"), Boolean.TRUE.equals(c) || Integer.valueOf(1).equals(c)
                     || (c instanceof Number && ((Number) c).intValue() == 1)));
         }
         return out;

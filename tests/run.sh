@@ -177,7 +177,7 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, '{"success":true,"data":[{"name":"NumGuy","distance":0},{"name":"Third","distance":0}]}'
 
         elif u.path == "/api/tricklist/view-tags" and self.headers.get("API-Key") == "trickkey":
-            code, body = 200, json.dumps([{"mc_uuid": T + "0b3", "tag_type": "Cheater", "reason": "x", "confirmed": 0}]
+            code, body = 200, json.dumps([{"mc_uuid": T + "0b3", "tag_type": "Cheating", "reason": "x", "confirmed": 0}]
                                           if T + "0b3" in q.get("search", [""])[0] else [])
         elif u.path.startswith("/blacklist/tags/") and self.headers.get("API-Key") == "zumokey":
             code, body = 200, json.dumps({"tags": [{"type": "sniper", "reason": "queues"}] if u.path.endswith("0b7") else []})
