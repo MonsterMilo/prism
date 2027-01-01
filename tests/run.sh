@@ -423,7 +423,7 @@ wait_for "$L" "tab rows set nobody=null below={Bob=9, FarAway=3, Tester=20}"
 tabkey
 F=$(tabframe)
 [ "$(echo "$F" | grep "GAME TAB ping" | awk '{printf "%s ", $4}')" = "Bob Tester " ] || fail "tab rows wrong: $F"
-[ "$(echo "$F" | grep "GAME TEXT" | sed 's/GAME TEXT //; s/ at .*//' | tr '\n' '|')" = "Fake Server|Bob|§7Opponents|§8Gone|§aYou|" ] || fail "tab row texts wrong: $F"
+[ "$(echo "$F" | grep "GAME TEXT" | sed 's/GAME TEXT //; s/ at .*//' | tr '\n' '|')" = "Fake Server|§fOne|§fTwo|§eTitle|Bob|§7Opponents|§8Gone|§aYou|" ] || fail "tab row texts wrong: $F"
 flag belowname " "
 say "/tabrows off"
 wait_for "$L" "tab rows gone"

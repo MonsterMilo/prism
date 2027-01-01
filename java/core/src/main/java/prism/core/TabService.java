@@ -23,6 +23,8 @@ final class TabService implements TabRenderer.Model {
     private final List<Owned> labellers = new CopyOnWriteArrayList<>();
     /** Plugins with footer lines, in the order they first set them. */
     private final List<Owned> footers = new CopyOnWriteArrayList<>();
+    /** Plugins with header lines, in the order they first set them, and with a title, latest last. */
+    private final List<Owned> headers = new CopyOnWriteArrayList<>(), titlers = new CopyOnWriteArrayList<>();
     /** Plugins hiding some of the server's footer lines. */
     private final List<Owned> hiders = new CopyOnWriteArrayList<>();
     /** Plugins hiding some of the server's header lines. */
@@ -100,7 +102,7 @@ final class TabService implements TabRenderer.Model {
         final String plugin;
         final Map<UUID, String> labels = new ConcurrentHashMap<>();
         final Map<UUID, Integer> colors = new ConcurrentHashMap<>();
-        volatile String footer;
+        volatile String footer, header, title;
         volatile List<prism.api.tab.TabRow> rows;
         volatile java.util.function.Predicate<String> hide, hideHead;
         private volatile boolean closed;
@@ -154,6 +156,30 @@ final class TabService implements TabRenderer.Model {
             } else {
                 footer = text.length() > 1000 ? text.substring(0, 1000) : text;
                 if (!footers.contains(this)) footers.add(this);
+            }
+        }
+
+        @Override
+        public void header(String text) {
+            if (closed) return;
+            if (text == null || text.isEmpty()) {
+                header = null;
+                headers.remove(this);
+            } else {
+                header = text.length() > 1000 ? text.substring(0, 1000) : text;
+                if (!headers.contains(this)) headers.add(this);
+            }
+        }
+
+        @Override
+        public void title(String text) {
+            if (closed) return;
+            if (text == null || text.isEmpty()) {
+                title = null;
+                titlers.remove(this);
+            } else {
+                title = text.length() > 64 ? text.substring(0, 64) : text;
+                if (!titlers.contains(this)) titlers.add(this);
             }
         }
 
@@ -224,6 +250,9 @@ final class TabService implements TabRenderer.Model {
             headHiders.remove(this);
             footer = null;
             footers.remove(this);
+            header = title = null;
+            headers.remove(this);
+            titlers.remove(this);
             labels.clear();
             colors.clear();
             labellers.remove(this);
@@ -274,6 +303,26 @@ final class TabService implements TabRenderer.Model {
         for (Owned o : footers) {
             String f = o.footer;
             if (f != null) out.addAll(java.util.Arrays.asList(f.split("\n")));
+        }
+        return out;
+    }
+
+    @Override
+    public List<String> header() {
+        List<String> out = new ArrayList<>();
+        for (Owned o : headers) {
+            String h = o.header;
+            if (h != null) out.addAll(java.util.Arrays.asList(h.split("\n")));
+        }
+        return out;
+    }
+
+    @Override
+    public String title() {
+        String out = null;
+        for (Owned o : titlers) {
+            String t = o.title;
+            if (t != null) out = t;
         }
         return out;
     }

@@ -45,6 +45,18 @@ public interface TabList {
     void footer(String text);
 
     /**
+     * Lines above the players, centred under the server's header ({@code §} colours, {@code \n} between
+     * lines); null or "" takes them away. Several plugins' lines show in the order they were first set.
+     */
+    default void header(String text) {}
+
+    /**
+     * Text at the left of the row with the columns' headings, above the names ({@code §} colours); null
+     * or "" takes it away. The last plugin to set one decides.
+     */
+    default void title(String text) {}
+
+    /**
      * Hides the server's footer lines (at the bottom of the tab list) that {@code line} says yes to; it
      * gets each line's plain text, without colours. Null shows them all again. Every plugin's rule applies.
      */

@@ -43,6 +43,12 @@ public final class TabRenderer {
         /** Plugins' lines under the server's footer; empty for none. */
         default List<String> footer() { return new ArrayList<>(); }
 
+        /** Plugins' lines under the server's header; empty for none. */
+        default List<String> header() { return new ArrayList<>(); }
+
+        /** Text at the left of the headings' row, or null. */
+        default String title() { return null; }
+
         /** Whether a plugin hides some of the server's footer lines. */
         default boolean hidingFooter() { return false; }
 
@@ -92,7 +98,8 @@ public final class TabRenderer {
         if (failed) return false;
         List<String> heads = model.headings();
         List<TabRow> own = model.rows();
-        if (own == null && heads.isEmpty() && !model.labelled() && model.footer().isEmpty() && !model.styled()
+        if (own == null && heads.isEmpty() && !model.labelled() && model.footer().isEmpty() && model.header().isEmpty() && model.title() == null
+                && !model.styled()
                 && !hidesSomething(overlay, model)) return false;
         try {
             draw(overlay, width, scoreboard, objective, model, heads, own);
@@ -209,6 +216,8 @@ public final class TabRenderer {
         boolean faces = model.heads() && ((Boolean) m.call("Minecraft#isIntegratedServerRunning", mc)
                 || (Boolean) m.call("NetworkManager#getIsencrypted", m.call("NetHandlerPlayClient#getNetworkManager", m.call("Minecraft#getNetHandler", mc))));
         boolean ping = model.ping();
+        String title = model.title();
+        if (title != null) nameW = Math.max(nameW, width(fr, title) - (faces ? 9 : 0));
         int box = fade(Integer.MIN_VALUE, model.opacity()), rowBack = fade(ROW_BACK, model.opacity());
         int scoreSpace = objective == null ? 0 : heartsShown ? 90 : scoreW;
         int wide = Math.max((faces ? 9 : 0) + nameW + extra + scoreSpace + (ping ? 13 : 2), lineW + 2);
@@ -219,6 +228,7 @@ public final class TabRenderer {
         int fontH = (Integer) m.get("FontRenderer#FONT_HEIGHT", fr);
         List<String> header = serverLines(fr, m.get("GuiPlayerTabOverlay#header", overlay), width - 50, model.hidingHeader() ? model::hideHeader : null);
         List<String> footer = serverLines(fr, m.get("GuiPlayerTabOverlay#footer", overlay), width - 50, model.hidingFooter() ? model::hideFooter : null);
+        for (String line : model.header()) header.addAll(wrap(fr, line, width - 50));
         for (String line : model.footer()) footer.addAll(wrap(fr, line, width - 50));
         for (String s : header) boxW = Math.max(boxW, width(fr, s));
         for (String s : footer) boxW = Math.max(boxW, width(fr, s));
@@ -231,9 +241,10 @@ public final class TabRenderer {
             }
             y++;
         }
-        // one more row on top for the headings (none when only labels changed the tab)
-        int headRows = cols > 0 ? 1 : 0;
+        // one more row on top for the headings and the title (none when only labels changed the tab)
+        int headRows = cols > 0 || title != null ? 1 : 0;
         rectIf(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + (perCol + headRows) * ROW, box);
+        if (title != null) text(fr, title, left, y, -1);
         for (int g = 0; g < gridCols; g++) {
             int x = left + g * (cellW + 5) + (faces ? 9 : 0) + nameW + GAP;
             for (int c = 0; c < cols; c++) {
