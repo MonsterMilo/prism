@@ -174,6 +174,8 @@ final class OwnedGame implements Game {
     @Override public prism.api.game.World world() { return game.world(); }
     @Override public List<prism.api.game.TabEntry> tabList() { return game.tabList(); }
     @Override public prism.api.game.Sidebar sidebar() { return game.sidebar(); }
+    @Override public prism.api.game.TabEntry tabEntry(String name) { return game.tabEntry(name); }
+    @Override public java.util.Map<String, Integer> belowNames() { return game.belowNames(); }
     @Override public prism.api.screen.Container container() { return game.container(); }
 
     @Override
