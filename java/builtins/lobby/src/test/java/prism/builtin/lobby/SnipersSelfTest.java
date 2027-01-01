@@ -176,6 +176,20 @@ public final class SnipersSelfTest {
         lf.status(lf.get(f1), true, "BEDWARS", "BEDWARS_EIGHT_TWO", "Lotus", t + 22_500);
         check(Finder.inYourGame(lf.get(f1), "BEDWARS_EIGHT_TWO", "Lotus", t + 15_000), "in your game");
 
+        // seen in a lobby: "offline" only means a hidden status, until they leave or aren't seen for a while
+        Finder hl = new Finder();
+        UUID g1 = UUID.randomUUID();
+        hl.add(g1, "Hides", "Sniper", t, false);
+        hl.inLobby(hl.get(g1), null, false, t + 1_000);
+        hl.status(hl.get(g1), false, null, null, null, t + 5_000);
+        check(hl.get(g1).state == Finder.State.BEDWARS && hl.get(g1).misses == 0, "still in the lobby");
+        hl.status(hl.get(g1), false, null, null, null, t + 1_000 + Finder.IN_LOBBY);
+        check(hl.get(g1).state == Finder.State.OFFLINE, "not seen for a while: offline");
+        hl.inLobby(hl.get(g1), null, false, t + 300_000);
+        hl.inLobby(hl.get(g1), null, true, t + 301_000);
+        hl.status(hl.get(g1), false, null, null, null, t + 303_000);
+        check(hl.get(g1).state == Finder.State.OFFLINE, "left the lobby: offline counts");
+
         // regular party mates: 3 games in 14 days
         Finder pm = new Finder();
         UUID p1 = UUID.randomUUID();
