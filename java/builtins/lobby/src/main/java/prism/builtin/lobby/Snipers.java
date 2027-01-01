@@ -315,6 +315,11 @@ final class Snipers {
             return;
         }
         long now = System.currentTimeMillis();
+        if (!on.get()) {   // nobody is checked while it's off: old places would read as "0 online"
+            ctx.game().say("Snipers" + Style.SEP + Style.NUMBER + list.size() + Style.TEXT + " listed, " + Style.BAD + "Sniper finder is off"
+                    + Style.DIM + " · turn it on in Pregame");
+            return;
+        }
         list.sort(Comparator.comparingInt((Finder.Entry e) -> e.state.ordinal() == 0 ? 9 : e.state.ordinal()).thenComparingLong(e -> -e.onlineAt));
         int bw = 0, hidden = 0;
         for (Finder.Entry e : list) {

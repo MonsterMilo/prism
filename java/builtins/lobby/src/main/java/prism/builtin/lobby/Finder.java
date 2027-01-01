@@ -27,6 +27,8 @@ final class Finder {
         boolean manual;
         /** Added with /sniper add since the game started: checked before everyone else whenever due (not saved). */
         boolean priority;
+        /** Last seen in a Bed Wars lobby and not seen leaving since, 0 when they left (not saved). */
+        long lobbyAt;
         /** Offline checks in a row: the more, the less often they're checked. */
         int misses;
         /** Times seen online at each hour of the day (local time), one per sitting. */
@@ -246,6 +248,7 @@ final class Finder {
         seenOnline(e, now);
         e.checked = now;
         e.retryAt = 0;
+        e.lobbyAt = now;
         if (news) {
             e.state = State.BEDWARS;
             e.mode = "LOBBY";
@@ -257,6 +260,8 @@ final class Finder {
 
     /** After a lobby leave: a status check this much later shows the game they queued into. */
     static final long LEFT_WAIT = 2_000;
+    /** Seen in a lobby this recently, "offline" only means they hide it (the feed repeats who's still there every 45 s or so). */
+    static final long IN_LOBBY = 2 * 60_000;
 
     /**
      * Seen joining, in, or leaving a Bed Wars lobby at {@code at}, by the lobby feed. One who left may be
@@ -266,7 +271,10 @@ final class Finder {
     boolean inLobby(Entry e, String name, boolean left, long at) {
         if (at <= e.checked) return false;
         sighted(e, name, at);
-        if (left) e.retryAt = at + LEFT_WAIT;
+        if (left) {
+            e.retryAt = at + LEFT_WAIT;
+            e.lobbyAt = 0;
+        }
         return true;
     }
 
@@ -298,6 +306,8 @@ final class Finder {
     void status(Entry e, boolean online, String gameType, String mode, String map, long now) {
         e.checked = now;
         e.retryAt = 0;
+        if (!online && e.lobbyAt > 0 && now - e.lobbyAt < IN_LOBBY) return;   // seen in a lobby just now: they hide their status
+        e.lobbyAt = 0;
         if (!online) {
             boolean justSeen = e.inGameAt > 0 && now - e.inGameAt < HIDDEN_WINDOW;
             e.state = justSeen ? State.HIDDEN : State.OFFLINE;
