@@ -6,6 +6,7 @@ next release go under "Unreleased" (main only releases when the version changes)
 
 ## Unreleased
 - Tab list: Player heads and Ping stay off in Visuals when another plugin hides them for a while
+- Blacklist Tags: /tag also works on players who left, up to 2 hours after you last saw them in a game
 
 ## 1.2.0
 - Sniper finder: warnings say "likely in your game"

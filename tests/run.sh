@@ -1220,16 +1220,23 @@ say "/tag TagGuy queue sniping"
 wait_for "$O" "Tagged §.TagGuy §7as a §cSniper §8(Urchin)"
 tr -d ' \n' < "$W/api-posts" | grep -q '/v3/tags?uuid=000000000000400080000000000000b1{"type":"sniper","reason":"queuesniping"}' || fail "/tag sent the wrong thing: $(cat "$W/api-posts")"
 say "/tag SkinNick he snipes"
-wait_for "$O" "SkinNick isn't in your game, or is a nick"
+wait_for "$O" "SkinNick isn't in your recent games, or is a nick"
+say "/tag NeverSeen he snipes"
+wait_for "$O" "NeverSeen isn't in your recent games, or is a nick"
 grep -q '"key": "sources.source-urchin"' "$C/tags.schema.json" || fail "no Urchin key box in Blacklist Tags"
 grep -q '"source": "aurora"' "$C/nicks.schema.json" || fail "no Aurora key box in Nicks"
 grep -q "urkey\|trickkey\|xadkey" "$L" && fail "a key reached the log"
 # a new server: tagged players' tags are saved (2 hours), untagged players are asked again in the next game
 flag tabremove "$(printf '%s\n' "${TB}0b7" "${TB}0b8" "${TB}0b9" "${TB}0ba")"   # fewer tag cards for the sections after
 sleep 1.5   # TagGuy, asked again after /tag, answered
+say "/tag zumoguy left early"   # gone from tab, still this game
+wait_for "$O" "Tagged §.zumoguy §7as a §cSniper §8(Urchin)"
+tr -d ' \n' < "$W/api-posts" | grep -q '/v3/tags?uuid=000000000000400080000000000000b7{"type":"sniper","reason":"leftearly"}' || fail "/tag on a player who left sent the wrong thing: $(cat "$W/api-posts")"
 : > "$W/api-posts"
 flag location "mini6G BEDWARS - BEDWARS_EIGHT_ONE Lighthouse"
 wait_for "$L" "location .*mini6G"
+say "/tag AubGuy last game"   # left in the game before this one
+wait_for "$O" "Tagged §.AubGuy §7as a §cSniper §8(Urchin)"
 TCJ=""; for _ in $(seq 1 30); do TCJ=$(find "$W/home" -name tags-cache.json 2>/dev/null | head -1); [ -n "$TCJ" ] && break; sleep 0.2; done
 [ -n "$TCJ" ] || fail "tags weren't saved at a new server"
 grep -q "00000000-0000-4000-8000-0000000000b1" "$TCJ" || fail "a tagged player's tags weren't saved: $(cat "$TCJ")"
