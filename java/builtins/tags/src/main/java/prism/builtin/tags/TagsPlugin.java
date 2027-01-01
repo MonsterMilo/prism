@@ -137,6 +137,16 @@ public final class TagsPlugin implements Plugin {
     private long trickAt;
     /** Players asked about by other plugins (TagsRequest): account -> name, until the next server. */
     private final Map<UUID, String> extra = new ConcurrentHashMap<>();
+    /** Real players seen in your games, by lower-case name, so /tag still finds who left. Client thread. */
+    private final Map<String, Seen> recent = new java.util.HashMap<>();
+    /** How long /tag finds a player after they were last in your game. */
+    private static final long KEEP_RECENT = 2 * 60 * 60_000L;
+
+    private static final class Seen {
+        final UUID id;
+        final long at;
+        Seen(UUID id, long at) { this.id = id; this.at = at; }
+    }
     /** Requests waiting for their answer, with when they give up waiting. Client thread. */
     private final List<Object[]> waiting = new ArrayList<>();
     /** Goes up on every server change: an answer asked for on an older server isn't shared. Client thread. */
@@ -212,6 +222,8 @@ public final class TagsPlugin implements Plugin {
             here++;
             extra.clear();
             forgetOld();
+            long old = System.currentTimeMillis() - KEEP_RECENT;
+            recent.values().removeIf(p -> p.at < old);
             startAt = 0;
             told.clear();
             shared.clear();
@@ -262,6 +274,7 @@ public final class TagsPlugin implements Plugin {
             answerWaiting(now);
             return;
         }
+        remember(now);
         List<UUID> players = players();
         for (UUID id : players) if (!extra.containsKey(id)) lookups.add(id);
         ask(lookups, now);
@@ -868,18 +881,33 @@ public final class TagsPlugin implements Plugin {
 
     // ------------------------------------------------------------------ /tag
 
+    /** Notes who's in this game. A nick takes its name over from a real player seen earlier. */
+    private void remember(long now) {
+        for (TabEntry e : ctx.game().tabList()) {
+            if (e.name() == null || e.uuid() == null) continue;
+            String key = e.name().toLowerCase(Locale.ROOT);
+            if (e.uuid().version() == 4) recent.put(key, new Seen(e.uuid(), now));
+            else recent.remove(key);
+        }
+    }
+
+    /** The account of a real player in tab or seen in your recent games; null for a nick or a stranger. */
+    private UUID realPlayer(String name) {
+        for (TabEntry e : ctx.game().tabList()) {
+            if (name.equalsIgnoreCase(e.name()) && e.uuid() != null) return e.uuid().version() == 4 ? e.uuid() : null;
+        }
+        Seen p = recent.get(name.toLowerCase(Locale.ROOT));
+        return p == null || System.currentTimeMillis() - p.at > KEEP_RECENT ? null : p.id;
+    }
+
     private void tagCommand(CommandCall call) throws CommandException {
         if (call.args().size() < 2) throw CommandException.usage();
         if (!urchin.hasKey()) throw new CommandException("Add your Urchin key in Sources and keys first");
         if (!urchin.enabled()) throw new CommandException("Urchin is turned off in Blacklist Tags");
         String name = call.arg(0);
         String reason = call.rawArgs().substring(call.rawArgs().indexOf(name) + name.length()).trim();
-        UUID id = null;
-        for (TabEntry e : ctx.game().tabList()) {
-            if (e.name().equalsIgnoreCase(name) && e.uuid() != null && e.uuid().version() == 4) id = e.uuid();
-        }
-        if (id == null) throw new CommandException(name + " isn't in your game, or is a nick");
-        UUID who = id;
+        UUID who = realPlayer(name);
+        if (who == null) throw new CommandException(name + " isn't in your recent games, or is a nick");
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("type", "sniper");
         m.put("reason", reason);
