@@ -177,7 +177,7 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, '{"success":true,"data":[{"name":"NumGuy","distance":0},{"name":"Third","distance":0}]}'
 
         elif u.path == "/api/tricklist/view-tags" and self.headers.get("API-Key") == "trickkey":
-            code, body = 200, json.dumps([{"mc_uuid": T + "0b3", "tag_type": "closet_cheater", "reason": "x", "confirmed": 0}]
+            code, body = 200, json.dumps([{"mc_uuid": T + "0b3", "tag_type": "Cheating", "reason": "x", "confirmed": 0}]
                                           if T + "0b3" in q.get("search", [""])[0] else [])
         elif u.path.startswith("/blacklist/tags/") and self.headers.get("API-Key") == "zumokey":
             code, body = 200, json.dumps({"tags": [{"type": "sniper", "reason": "queues"}] if u.path.endswith("0b7") else []})
@@ -187,7 +187,7 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, json.dumps({"tags": [{"icon": "mdi-sword", "tooltip": "Blatant Cheater: scaffold", "color": 16733525},
                                                    {"tooltip": "Verified"}] if q.get("id", [""])[0].endswith("0ba") else [{"tooltip": "Safe"}]})
         elif u.path.startswith("/v1/player/") and key == "xadkey":
-            code, body = 200, json.dumps({"tags": [{"type": "caution", "label": "Caution", "verified": True}] if u.path.endswith("0b4") else []})
+            code, body = 200, json.dumps({"tags": [{"type": "caution", "label": "Caution", "icon": "mdi-alpha-c-circle", "color": "#8899aa", "verified": True}] if u.path.endswith("0b4") else []})
         else: code, body = 404, "no"
         self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body.encode())
     def log_message(self, *a): pass
@@ -1165,20 +1165,25 @@ flag location "mini6F BEDWARS - BEDWARS_EIGHT_ONE Lighthouse"
 wait_for "$L" "location .*mini6F"
 # a row's shade: the GAME RECT at the same height as the name's text
 shade() { local y; y=$(echo "$F" | grep "GAME TEXT $1" | head -1 | sed 's/.*,//'); [ -n "$y" ] && echo "$F" | grep -q "GAME RECT $2 at [0-9]*,$y\$"; }
-for _ in $(seq 1 60); do tabkey; F=$(tabframe); echo "$F" | grep -q "XadGuy§r §7C at" && shade CleanGuy 70ff8a1f && echo "$F" | grep -q "TrickGuy§r §6CC at" && echo "$F" | grep -q "CarGuy§r §6BC at" && echo "$F" | grep -q "WsGuy§r §eLS at" && break; sleep 0.3; done
+# a name's icon in tab: a GAME ICON in the colour (a regex) in the name's row (its ping line says where that starts and how wide it is)
+icon() { echo "$F" | awk -v c="^$2\$" -v n="$1" '
+  $2=="TAB" && $3=="ping" && $4==n {split($6, r, ","); w=$8}
+  $2=="ICON" && $3~c {at[++k]=$5}
+  END{for (i=1; i<=k; i++) {split(at[i], a, ","); if (w && a[2]==r[2] && a[1]+0>r[1]+0 && a[1]+0<r[1]+w) f=1} exit !f}'; }
+for _ in $(seq 1 60); do tabkey; F=$(tabframe); icon XadGuy 8899aa && shade CleanGuy 70ff8a1f && icon TrickGuy 9d4444 && icon CarGuy ff5555 && icon WsGuy ff0000 && break; sleep 0.3; done
 F=$(tabframe)
-echo "$F" | grep -q "GAME TEXT TagGuy§r §cS at" || fail "Urchin's Sniper tag didn't show (S): $F"
+icon TagGuy ff0000 || fail "Urchin's Sniper tag didn't show (red icon): $F"
 shade TagGuy 90b34700 || fail "a Sniper's row isn't dark orange: $F"
-echo "$F" | grep -q "GAME TEXT RiskGuy§r §eR at" || fail "Aurora's tag didn't show (R): $F"
+icon RiskGuy ffff55 || fail "Aurora's tag didn't show (yellow icon): $F"
 shade RiskGuy 70ff8a1f || fail "Aurora's tag + stats didn't make an orange row: $F"
-echo "$F" | grep -q "GAME TEXT TrickGuy§r §6CC at" || fail "Tricklist's tag didn't show: $F"
-echo "$F" | grep -q "GAME TEXT XadGuy§r §7C at" || fail "Xadia's tag didn't show: $F"
-echo "$F" | grep -q "GAME TEXT ZumoGuy§r §cS at" || fail "Zumo's tag didn't show: $F"
-echo "$F" | grep -q "GAME TEXT AubGuy§r §6BT at" || fail "Aubrey's tag didn't show: $F"
-echo "$F" | grep -q "GAME TEXT WsGuy§r §eLS at" || fail "Winstreak's tag didn't show (legit + sniper): $F"
-echo "$F" | grep -q "GAME TEXT CarGuy§r §6BC at" || fail "Caramel's tag didn't show (or Verified did): $F"
+icon TrickGuy 9d4444 || fail "Tricklist's tag didn't show: $F"
+icon XadGuy 8899aa || fail "Xadia's tag didn't show: $F"
+icon ZumoGuy ff0000 || fail "Zumo's tag didn't show: $F"
+icon AubGuy ffa500 || fail "Aubrey's tag didn't show: $F"
+icon WsGuy ff0000 || fail "Winstreak's tag didn't show (legit + sniper): $F"
+icon CarGuy ff5555 || fail "Caramel's tag didn't show (or Verified did): $F"
 grep -q "zumokey\|aubkey\|wskey\|carkey" "$L" && fail "a blacklist key reached the log"
-echo "$F" | grep -q "GAME TEXT CleanGuy at" || fail "an untagged player got icons, or their name changed: $F"
+echo "$F" | grep -q "GAME TEXT CleanGuy at" && ! icon CleanGuy "[0-9a-f]*" || fail "an untagged player got icons, or their name changed: $F"
 shade CleanGuy 70ff8a1f || fail "disconnects didn't make an orange row: $F"
 echo "$F" | grep -q "GAME TEXT §.TagGuy" && fail "a name was recoloured: $F"
 wait_for "$O" "${TAG}§.TagGuy §7is §cSniper §8(Urchin).*HOVER{§.TagGuy|.*|§cSniper §8(Urchin)|§7Queues"
@@ -1197,8 +1202,8 @@ grep "§7Disconnects §8» " "$O" | grep -q "§.TagGuy §8?" || fail "a risky pl
 grep "§7Disconnects §8» " "$O" | grep -q "§.DcGuy §e22% §8(+28)" || fail "a player leaving 22% of games wasn't in the disconnects line"
 grep "§7Disconnects §8» " "$O" | grep -q "k3j9x0q2m1\|Alice" && fail "a normal player was in the disconnects line"
 say "/prism set tags general.verified true"   # Tricklist's tag isn't confirmed
-for _ in $(seq 1 30); do tabkey; tabframe | grep -q "TrickGuy§r §6CC" || break; sleep 0.2; done
-tabframe | grep -q "TrickGuy§r §6CC" && fail "an unconfirmed tag showed with Checked tags only"
+for _ in $(seq 1 30); do tabkey; F=$(tabframe); icon TrickGuy 9d4444 || break; sleep 0.2; done
+icon TrickGuy 9d4444 && fail "an unconfirmed tag showed with Checked tags only"
 say "/prism set tags general.verified false"
 say "/prism set tags general.icons false"
 wait_for "$C/tags.json" '"general.icons": false'

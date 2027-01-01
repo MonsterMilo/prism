@@ -39,6 +39,7 @@ import prism.api.settings.Section;
 import prism.api.settings.Setting;
 import prism.api.source.Reply;
 import prism.api.source.Source;
+import prism.api.tab.TabIcon;
 
 /**
  * Blacklist Tags: who in your game is on a blacklist (Urchin, Aurora, Tricklist, Xadia, Antisniper..., each with
@@ -180,7 +181,7 @@ public final class TagsPlugin implements Plugin {
 
         Section gen = ctx.settings().section("general", "General");
         icons = gen.toggle("icons", "Icons in tab", true).describe("A tag's icon after their name");
-        above = gen.toggle("above", "Icons above names", false).describe("The same icons over their head");
+        above = gen.toggle("above", "Letters above names", false).describe("A tag's letters over their head, like S for Sniper");
         score = gen.toggle("score", "Sniper score", true).describe("Tints risky players' rows in tab");
         verified = gen.toggle("verified", "Checked tags only", false).describe("Leaves out automatic and unconfirmed tags");
         dcStart = gen.toggle("dcstart", "Disconnects at game start", false).describe("Says which risky players often disconnect");
@@ -587,7 +588,8 @@ public final class TagsPlugin implements Plugin {
                         String type = Json.str(t, "type"), icon = Json.str(t, "icon"), color = Json.str(t, "color"), source = Json.str(t, "source");
                         if (type == null || icon == null || color == null || source == null) continue;
                         tags.add(new Tag(source, type, icon, color, Json.num(t, "points", 0).intValue(), Json.str(t, "reason"),
-                                Boolean.TRUE.equals(Json.at(t, "checked"))));
+                                Boolean.TRUE.equals(Json.at(t, "checked")),
+                                Json.str(t, "picture") == null ? null : TabIcon.of(Json.str(t, "picture"), Json.num(t, "rgb", 0xAAAAAA).intValue())));
                     }
                     if (tags.isEmpty()) continue;
                     found.computeIfAbsent(s, k -> new ConcurrentHashMap<>()).put(id, tags);
@@ -618,6 +620,8 @@ public final class TagsPlugin implements Plugin {
                     m.put("type", t.type);
                     m.put("icon", t.icon);
                     m.put("color", t.color);
+                    m.put("picture", t.picture.name());
+                    m.put("rgb", t.picture.rgb());
                     m.put("points", t.points);
                     m.put("reason", t.reason);
                     m.put("checked", t.checked);
@@ -733,7 +737,7 @@ public final class TagsPlugin implements Plugin {
             Set<String> seen = new HashSet<>();
             for (Tag t : tags) if (seen.add(t.icon)) line.append(line.length() == 0 ? "" : " ").append(t.color).append(t.icon);
             String text = line.length() == 0 ? null : line.toString();
-            ctx.tab().label(id, icons.get() && text != null ? " " + text : null);
+            ctx.tab().icons(id, icons.get() ? pictures(tags) : new TabIcon[0]);
             tagLine.set(id, above.get() ? text : null);
             int points = Score.points(tags) + statPoints.getOrDefault(account, 0);
             ctx.tab().rowColor(id, !score.get() ? 0 : points >= DARK ? DARK_ROW : points >= RED ? RED_ROW : 0);
@@ -743,7 +747,7 @@ public final class TagsPlugin implements Plugin {
         }
         for (UUID id : labelled) {
             if (now.contains(id)) continue;
-            ctx.tab().label(id, null);
+            ctx.tab().icons(id);
             ctx.tab().rowColor(id, 0);
             tagLine.set(id, null);
         }
@@ -836,9 +840,16 @@ public final class TagsPlugin implements Plugin {
         return null;
     }
 
+    /** The tags' icons, each once; one Prism can't draw shows as its kind's. */
+    private TabIcon[] pictures(List<Tag> tags) {
+        Set<TabIcon> out = new java.util.LinkedHashSet<>();
+        for (Tag t : tags) out.add(ctx.tab().hasIcon(t.picture.name()) ? t.picture : TabIcon.of(Tag.picture(t.source, t.type).name(), t.picture.rgb()));
+        return out.toArray(new TabIcon[0]);
+    }
+
     private void clear() {
         for (UUID id : labelled) {
-            ctx.tab().label(id, null);
+            ctx.tab().icons(id);
             ctx.tab().rowColor(id, 0);
             tagLine.set(id, null);
         }

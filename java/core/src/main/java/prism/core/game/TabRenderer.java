@@ -9,7 +9,9 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import prism.api.Logger;
+import prism.api.tab.TabIcon;
 import prism.api.tab.TabRow;
+import prism.core.menu.TabIcons;
 
 /**
  * Draws the tab list the way the game does (header, faces, names, the scoreboard value, ping,
@@ -34,10 +36,13 @@ public final class TabRenderer {
         /** Text after a player's name, or null. */
         String label(UUID player);
 
+        /** Icons after a player's name and label; empty for none. */
+        default List<TabIcon> icons(UUID player) { return java.util.Collections.emptyList(); }
+
         /** The shade plugins gave a player's row (ARGB), or 0. */
         int rowColor(UUID player);
 
-        /** Whether any player has a label or a row shade. */
+        /** Whether any player has a label, icons or a row shade. */
         boolean labelled();
 
         /** Plugins' lines under the server's footer; empty for none. */
@@ -78,6 +83,7 @@ public final class TabRenderer {
     }
 
     private static final int GAP = 6, ROW = 9;
+    private static final int ICON_GAP = 3;   // from the name to its icons
     private static final int ROW_BACK = 553648127;   // the game's row shade (0x20FFFFFF)
 
     private final Mapped m;
@@ -120,6 +126,7 @@ public final class TabRenderer {
         final double score;
         /** The tab objective's value for this player (Hypixel's health), or MIN_VALUE for none. */
         int points = Integer.MIN_VALUE;
+        List<TabIcon> icons = java.util.Collections.emptyList();
 
         Row(Object info, UUID id, String name, String shown, String team, boolean spectator, double score) {
             this.info = info;
@@ -168,7 +175,8 @@ public final class TabRenderer {
             Row row = new Row(info, id, name, shown, teamName, spectator, id == null ? Double.NaN : model.score(id));
             rows.add(row);
             if (wanted != null) found.put(id, row);
-            nameW = Math.max(nameW, width(fr, shown));
+            if (id != null) row.icons = model.icons(id);
+            nameW = Math.max(nameW, width(fr, shown) + iconsWidth(row));
             if (objective != null && !heartsShown) {
                 Object score = m.call("Scoreboard#getValueFromObjective", scoreboard, name, objective);
                 row.points = (Integer) m.call("Score#getScorePoints", score);
@@ -185,7 +193,10 @@ public final class TabRenderer {
                     String label = r.player() == null ? null : model.label(r.player());
                     row = new Row(null, r.player(), "", label == null ? r.text() : r.text() + "§r" + label, "", false, Double.NaN);
                     if (r.player() == null) lineW = Math.max(lineW, width(fr, row.shown));
-                    else nameW = Math.max(nameW, width(fr, row.shown));
+                    else {
+                        row.icons = model.icons(r.player());
+                        nameW = Math.max(nameW, width(fr, row.shown) + iconsWidth(row));
+                    }
                 }
                 rows.add(row);
             }
@@ -254,6 +265,7 @@ public final class TabRenderer {
             }
         }
         int top = y + headRows * ROW;
+        List<TabIcons.Spot> icons = new ArrayList<>();   // drawn last, all at once
         for (int i = 0; i < perCol * gridCols; i++) {
             int g = i / perCol, inCol = i % perCol;
             int x = left + g * cellW + g * 5;
@@ -278,6 +290,13 @@ public final class TabRenderer {
             }
             if (row.spectator) text(fr, "§o" + row.shown, x, ry, -1862270977);
             else text(fr, row.shown, x, ry, -1);
+            if (!row.icons.isEmpty()) {
+                int ix = x + width(fr, row.shown) + ICON_GAP;
+                for (TabIcon icon : row.icons) {
+                    icons.add(new TabIcons.Spot(icon, ix, ry, row.spectator ? 0.57f : 1f));
+                    ix += TabIcons.STEP;
+                }
+            }
             int cx = x + nameW + GAP;
             for (int c = 0; c < cols; c++) {
                 String s = cells[i][c];
@@ -297,6 +316,7 @@ public final class TabRenderer {
             }
             if (ping && row.info != null) m.call("GuiPlayerTabOverlay#drawPing", overlay, cellW, rowLeft, ry, row.info);
         }
+        TabIcons.draw(icons, width);
         if (!footer.isEmpty()) {
             y = top + perCol * ROW + 1;
             rectIf(width / 2 - boxW / 2 - 1, y - 1, width / 2 + boxW / 2 + 1, y + footer.size() * fontH, box);
@@ -305,6 +325,10 @@ public final class TabRenderer {
                 y += fontH;
             }
         }
+    }
+
+    private static int iconsWidth(Row row) {
+        return row.icons.isEmpty() ? 0 : ICON_GAP + row.icons.size() * TabIcons.STEP;
     }
 
     /** {@code argb} with its alpha scaled to {@code percent} (0 to 100); fully clear draws nothing. */

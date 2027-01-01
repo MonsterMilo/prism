@@ -40,6 +40,7 @@ public final class Menus {
         MenuBridge.detach();
         Text.dispose();
         Icons.dispose();
+        TabIcons.dispose();
         Paint.dispose();
     }
 }

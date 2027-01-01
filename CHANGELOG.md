@@ -9,8 +9,9 @@ next release go under "Unreleased" (main only releases when the version changes)
 - Sniper finder: players Aurora tags as snipers are added from every Bed Wars lobby, not only the ones you're in
 - Sniper finder: /sniper says when the Sniper finder is off instead of showing everyone as offline
 - Sniper finder: snipers seen in a Bed Wars lobby stay online in your list even if they hide their status
+- Blacklist Tags: tags in tab are real icons now instead of letters, with each blacklist's own icon and colour when it sends one
 - Tab list: Player heads and Ping stay off in Visuals when another plugin hides them for a while
-- For plugin authors: `TabList.header` (lines above the players) and `TabList.title` (text left of the column headings)
+- For plugin authors: `TabList.header` (lines above the players) and `TabList.title` (text left of the column headings), `TabList.icons` (small icons after a name)
 - Sniper score: disconnects are worth a bit less (4 points per % instead of 5) and count from 40 final deaths (was 20), so fewer normal players get marked
 - Blacklist Tags: /tag also works on players who left, up to 2 hours after you last saw them in a game
 

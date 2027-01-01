@@ -396,6 +396,7 @@ TabColumn fkdr = ctx.tab().column("fkdr", "FKDR");
 fkdr.set(uuid, "§a3.21");                        // one cell; null or "" empties it
 ctx.tab().sortBy(id -> score(id));                // higher first within each team; NaN keeps the game's order
 ctx.tab().label(uuid, " §c[NICK]");               // text right after their name; null takes it away
+ctx.tab().icons(uuid, TabIcon.of("mdi-alert-decagram", 0xFF0000));   // small icons after the name and labels; none takes them away
 ctx.tab().rowColor(uuid, 0x70FF5555);             // shades their row (ARGB, see-through); 0 takes it away
 ctx.tab().footer("§7Next diamond §f0:14");       // lines under the server's footer (\n between lines); null takes them away
 ctx.tab().hideFooterLines(line -> line.contains("STORE.HYPIXEL.NET"));   // hides server footer lines (plain text); null shows them
@@ -404,6 +405,8 @@ ctx.tab().opacity(40);                              // background opacity in per
 ```
 
 - Cells and headings take `§` colours. Clear a column with `clear()` when the game changes.
+- Icons are [Material Design Icons](https://pictogrammers.com/library/mdi/) by name; Prism has the ones in
+  `java/core/src/main/resources/prism/tab-icons.txt`, and `hasIcon(name)` says whether a name is one of them.
 - One plugin sorts the tab list at a time (the last to call `sortBy`).
 - `rows(...)` shows only the rows you give, in your order, instead of everyone; null shows everyone again:
 
