@@ -190,6 +190,30 @@ public final class SnipersSelfTest {
         hl.status(hl.get(g1), false, null, null, null, t + 303_000);
         check(hl.get(g1).state == Finder.State.OFFLINE, "left the lobby: offline counts");
 
+        // the shared Aurora list: beside Urchin's, each only takes off what the other doesn't back
+        Finder au = new Finder();
+        UUID a1 = UUID.randomUUID(), a2 = UUID.randomUUID(), a3 = UUID.randomUUID();
+        java.util.List<String> sn = Collections.singletonList("Sniper"), none = Collections.<String>emptyList();
+        au.aurora(a1, "OnlyAurora", sn, true, t);
+        au.urchin(a2, "Both", sn, true, t);
+        au.aurora(a2, "Both", sn, true, t);
+        au.add(a3, "Mine", "Added", t, false);
+        check("Aurora: Sniper".equals(au.get(a1).why) && "Urchin: Sniper".equals(au.get(a2).why), "who tagged them");
+        check(au.clearOwn() == 1 && au.size() == 2, "clear leaves both shared lists");
+        Finder au2 = new Finder();
+        au2.load(au.save());
+        check(au2.get(a2).aurora, "saved");
+        au.urchin(a2, null, none, false, t);
+        check(au.get(a2) != null && "Aurora: Sniper".equals(au.get(a2).why), "Urchin took it back, Aurora didn't");
+        au.aurora(a1, null, none, false, t);
+        au2.aurora(a2, null, none, false, t);
+        check(au.get(a1) == null && au2.get(a2) != null, "Aurora took it back, Urchin didn't");
+        check(!au.aurora(a3, null, none, false, t), "not listed: nothing");
+        au.aurora(a3, "AuroraFirst", sn, true, t);
+        au.urchin(a3, "AuroraFirst", sn, true, t);
+        au.aurora(a3, null, none, false, t);
+        check(au.get(a3) != null && "Urchin: Sniper".equals(au.get(a3).why), "Aurora first, then Urchin: stays");
+
         // regular party mates: 3 games in 14 days
         Finder pm = new Finder();
         UUID p1 = UUID.randomUUID();

@@ -27,6 +27,8 @@ final class Finder {
         boolean manual;
         /** Added with /sniper add since the game started: checked before everyone else whenever due (not saved). */
         boolean priority;
+        /** On Prism's shared list of Aurora snipers. */
+        boolean aurora;
         /** Last seen in a Bed Wars lobby and not seen leaving since, 0 when they left (not saved). */
         long lobbyAt;
         /** Offline checks in a row: the more, the less often they're checked. */
@@ -170,27 +172,52 @@ final class Finder {
         Entry e = entries.get(id);
         if (!active) {
             if (e == null || e.manual) return false;
-            entries.remove(id);
+            if (e.aurora) e.why = AURORA + "Sniper";   // Aurora still says so
+            else entries.remove(id);
             return true;
         }
         String why = URCHIN + (tags == null || tags.isEmpty() ? "Sniper" : String.join(", ", tags));
         if (e != null) {
             if (name != null) e.name = name;
-            if (e.why == null) e.why = why;
-            return name != null;
+            boolean named = e.why == null || e.why.startsWith(AURORA);   // so Aurora taking its tag back leaves them on
+            if (named) e.why = why;
+            return named || name != null;
         }
         add(id, name, why, now, false);
         return true;
     }
 
+    /** Why a player is on the list when Aurora tagged them. */
+    static final String AURORA = "Aurora: ";
+
+    /**
+     * A change from the shared list of Aurora snipers, like {@link #urchin}: no longer active takes off
+     * only players that list put here. Returns true when something changed.
+     */
+    boolean aurora(UUID id, String name, List<String> tags, boolean active, long now) {
+        Entry e = entries.get(id);
+        if (!active) {
+            if (e == null || !e.aurora) return false;
+            e.aurora = false;
+            if (!e.manual && e.why != null && e.why.startsWith(AURORA)) entries.remove(id);
+            return true;
+        }
+        add(id, name, e == null || e.why == null ? AURORA + (tags == null || tags.isEmpty() ? "Sniper" : String.join(", ", tags)) : null, now, false);
+        entries.get(id).aurora = true;
+        return true;
+    }
+
+    /** From a shared list (Urchin's or Aurora's) and not added by you: /sniper clear leaves them. */
+    static boolean shared(Entry e) { return !e.manual && (e.aurora || e.why != null && e.why.startsWith(URCHIN)); }
+
     void clear() { entries.clear(); }
 
-    /** Takes off everyone but the shared Urchin list's snipers (those come from Urchin, not you); returns how many went. */
+    /** Takes off everyone but the {@link #shared} snipers; returns how many went. */
     int clearOwn() {
         int n = 0;
         for (java.util.Iterator<Entry> it = entries.values().iterator(); it.hasNext(); ) {
             Entry e = it.next();
-            if (e.why != null && e.why.startsWith(URCHIN) && !e.manual) continue;
+            if (shared(e)) continue;
             it.remove();
             n++;
         }
@@ -417,6 +444,7 @@ final class Finder {
             if (e.map != null) m.put("map", e.map);
             m.put("since", e.whereSince);
             if (e.manual) m.put("manual", true);
+            if (e.aurora) m.put("aurora", true);
             if (e.misses > 0) m.put("misses", e.misses);
             List<Object> hours = new ArrayList<>();
             boolean any = false;
@@ -447,6 +475,7 @@ final class Finder {
                 e.map = str(m.get("map"));
                 e.whereSince = num(m.get("since"));
                 e.manual = Boolean.TRUE.equals(m.get("manual"));
+                e.aurora = Boolean.TRUE.equals(m.get("aurora"));
                 e.misses = (int) num(m.get("misses"));
                 // saved before misses were counted: offline for over a day of checks means slowed down already
                 if (!m.containsKey("misses") && e.state == State.OFFLINE && e.onlineAt == 0 && e.checked - e.added > DAY) e.misses = SLOW_AFTER;
