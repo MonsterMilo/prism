@@ -205,6 +205,8 @@ public class HookTestPlugin implements Plugin {
         ctx.commands().register("tabrows", "Shows a few tab rows", call -> {
             if (!call.args().isEmpty()) {
                 ctx.tab().rows(null);
+                ctx.tab().header(null);
+                ctx.tab().title("");
                 ctx.tab().ping(true);
                 ctx.log().info("tab rows gone");
                 return;
@@ -213,6 +215,8 @@ public class HookTestPlugin implements Plugin {
             ctx.tab().rows(java.util.Arrays.asList(prism.api.tab.TabRow.player(bob.uuid()), prism.api.tab.TabRow.line("§7Opponents"),
                     prism.api.tab.TabRow.player(new java.util.UUID(1, 2), "§8Gone"), prism.api.tab.TabRow.player(new java.util.UUID(3, 4)),
                     prism.api.tab.TabRow.player(ctx.game().tabEntry("Tester").uuid(), "§aYou")));
+            ctx.tab().header("§fOne\n§fTwo");
+            ctx.tab().title("§eTitle");
             ctx.log().info("tab rows set nobody=" + ctx.game().tabEntry("Nobody") + " below=" + new java.util.TreeMap<>(ctx.game().belowNames()));
         });
         // Controls: turning, the hotbar, using, clicking an NPC, and a server menu kept off the screen
