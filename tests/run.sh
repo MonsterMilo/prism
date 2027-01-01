@@ -1344,9 +1344,9 @@ wait_for "$O" "§.TagGuy §8- .*§8- §cSniper §8(Urchin).*HOVER{§cSniper §8(
 wait_for "$O" "§cDodging §8» §7§.TagGuy §7is tagged §cSniper"
 flag location "mini7I BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
 wait_for "$L" "location .*mini7I"
+sleep 13   # TrickAPI is asked at most every 12 s, and Pregame waits 5 s for the lists
 hear "[MVP+] BoostGuy: hi"   # Tricklist's own name for a booster
-for _ in $(seq 1 250); do grep -q "§cDodging §8» §7§.BoostGuy §7is tagged §cBoosted" "$O" && break; sleep 0.1; done   # TrickAPI's turn can be 10.5 s away
-grep -q "§cDodging §8» §7§.BoostGuy §7is tagged §cBoosted" "$O" || fail "no dodge for Tricklist's Boosted"
+wait_for "$O" "§cDodging §8» §7§.BoostGuy §7is tagged §cBoosted"
 say "/prism set lobby dodge.tagged false" "/prism set lobby dodge.nicks false"
 # Sniper finder: a listed sniper and a tagged cheater left a lobby for your mode and map; a failed check is tried again
 say "/prism set lobby snipers.on true"
