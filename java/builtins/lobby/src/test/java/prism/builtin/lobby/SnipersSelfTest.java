@@ -190,6 +190,46 @@ public final class SnipersSelfTest {
         hl.status(hl.get(g1), false, null, null, null, t + 303_000);
         check(hl.get(g1).state == Finder.State.OFFLINE, "left the lobby: offline counts");
 
+        // the shared Aurora list: beside Urchin's, each only takes off what the other doesn't back
+        Finder au = new Finder();
+        UUID a1 = UUID.randomUUID(), a2 = UUID.randomUUID(), a3 = UUID.randomUUID();
+        java.util.List<String> sn = Collections.singletonList("Sniper"), none = Collections.<String>emptyList();
+        au.aurora(a1, "OnlyAurora", sn, true, t);
+        au.urchin(a2, "Both", sn, true, t);
+        au.aurora(a2, "Both", sn, true, t);
+        au.add(a3, "Mine", "Added", t, false);
+        check("Aurora: Sniper".equals(au.get(a1).why) && "Urchin: Sniper".equals(au.get(a2).why), "who tagged them");
+        check(au.clearOwn() == 1 && au.size() == 2, "clear leaves both shared lists");
+        Finder au2 = new Finder();
+        au2.load(au.save());
+        check(au2.get(a2).aurora, "saved");
+        au.urchin(a2, null, none, false, t);
+        check(au.get(a2) != null && "Aurora: Sniper".equals(au.get(a2).why), "Urchin took it back, Aurora didn't");
+        au.aurora(a1, null, none, false, t);
+        au2.aurora(a2, null, none, false, t);
+        check(au.get(a1) == null && au2.get(a2) != null, "Aurora took it back, Urchin didn't");
+        check(!au.aurora(a3, null, none, false, t), "not listed: nothing");
+        au.aurora(a3, "AuroraFirst", sn, true, t);
+        au.urchin(a3, "AuroraFirst", sn, true, t);
+        au.aurora(a3, null, none, false, t);
+        check(au.get(a3) != null && "Urchin: Sniper".equals(au.get(a3).why), "Aurora first, then Urchin: stays");
+
+        // cheaters who left a lobby: one check each, the latest first, never an old leave or one who came back
+        Cheaters ch = new Cheaters();
+        ch.left(a1, "Old", "Closet Cheater", t - Finder.BEFORE_YOU - 1);
+        ch.left(a2, "First", "Blatant Cheater", t - 10_000);
+        ch.left(a3, "Second", "Confirmed Cheater", t - 5_000);
+        UUID a4 = UUID.randomUUID(), a5 = UUID.randomUUID();
+        ch.left(a4, "JustNow", "Closet Cheater", t);
+        ch.left(a5, "Back", "Closet Cheater", t - 3_000);
+        ch.back(a5);
+        Finder.Entry c1 = ch.next(t), c2 = ch.next(t);
+        check(c1.id.equals(a3) && c2.id.equals(a2) && ch.next(t) == null, "latest first, once each");
+        check(ch.next(t + Finder.LEFT_WAIT).id.equals(a4), "2 s after they left");
+        check("Confirmed Cheater".equals(c1.cheat), "their tag");
+        new Finder().status(c1, true, "BEDWARS", "EIGHT_TWO", "Lectus", t);
+        check(Finder.inYourGame(c1, "EIGHT_TWO", "Lectus", t - 60_000), "in your game");
+
         // regular party mates: 3 games in 14 days
         Finder pm = new Finder();
         UUID p1 = UUID.randomUUID();
