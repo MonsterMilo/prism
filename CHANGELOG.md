@@ -4,10 +4,11 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
+## 1.2.0
 - Sniper finder: warnings say "likely in your game"
 - Sniper finder: hears live when listed snipers join or leave a Bed Wars lobby, and checks the ones who just left first
 - Plugin API: `TabList.rows()` shows only the players and lines a plugin picks; `Game.belowNames()` reads the numbers under names; `Game.tabEntry()` finds one player in a long tab list
+- Plugin API: after `Controls.selectSlot()`, `player()` shows the new slot right away
 
 ## 1.1.1
 - Bug reports: the client report no longer counts a hook twice after the game reloads its main class
