@@ -67,6 +67,10 @@ final class GameImpl implements Game {
 
     @Override public prism.api.game.Sidebar sidebar() { return onClientThread().sidebar(); }
 
+    @Override public prism.api.game.TabEntry tabEntry(String name) { return name == null ? null : onClientThread().tabEntry(name); }
+
+    @Override public java.util.Map<String, Integer> belowNames() { return onClientThread().belowNames(); }
+
     @Override public prism.api.screen.Container container() { return onClientThread().container(); }
 
     /** For the menu hooks: a screen's chest menu, or null. */

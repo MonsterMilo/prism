@@ -183,15 +183,7 @@ public final class GameData {
             if (net == null) return Collections.<TabEntry>emptyList();
             List<TabSnap> out = new ArrayList<>();
             for (Object info : ((Collection<?>) m.call("NetHandlerPlayClient#getPlayerInfoMap", net)).toArray()) {
-                Object profile = m.call("NetworkPlayerInfo#getGameProfile", info);
-                String name = profileName(profile);
-                Team team = team(m.call("NetworkPlayerInfo#getPlayerTeam", info));
-                Object display = m.call("NetworkPlayerInfo#getDisplayName", info);
-                String shown = display != null ? (String) m.call("IChatComponent#getFormattedText", display)
-                        : team == null ? name : team.prefix() + name + team.suffix();
-                out.add(new TabSnap(name, profileId(profile), shown,
-                        (Integer) m.call("NetworkPlayerInfo#getResponseTime", info),
-                        mode(m.call("NetworkPlayerInfo#getGameType", info)), team, () -> textures(profile)));
+                out.add(tabSnap(info));
             }
             out.sort((a, b) -> {
                 int c = Boolean.compare(a.gameMode == GameMode.SPECTATOR, b.gameMode == GameMode.SPECTATOR);
@@ -199,6 +191,28 @@ public final class GameData {
                 return c != 0 ? c : a.name.compareTo(b.name);
             });
             return Collections.<TabEntry>unmodifiableList(new ArrayList<>(out.subList(0, Math.min(80, out.size()))));
+        });
+    }
+
+    private TabSnap tabSnap(Object info) {
+        Object profile = m.call("NetworkPlayerInfo#getGameProfile", info);
+        String name = profileName(profile);
+        Team team = team(m.call("NetworkPlayerInfo#getPlayerTeam", info));
+        Object display = m.call("NetworkPlayerInfo#getDisplayName", info);
+        String shown = display != null ? (String) m.call("IChatComponent#getFormattedText", display)
+                : team == null ? name : team.prefix() + name + team.suffix();
+        return new TabSnap(name, profileId(profile), shown, (Integer) m.call("NetworkPlayerInfo#getResponseTime", info),
+                mode(m.call("NetworkPlayerInfo#getGameType", info)), team, () -> textures(profile));
+    }
+
+    /** One player's tab entry by exact name (also past the 80 {@link #tabList} gives), or null. */
+    public TabEntry tabEntry(String name) {
+        return safe("tab entry", null, () -> {
+            Object p = m.get("Minecraft#thePlayer", minecraft.get());
+            Object net = p == null ? null : m.get("EntityPlayerSP#sendQueue", p);
+            if (net == null) return null;
+            Object info = m.call("NetHandlerPlayClient#getPlayerInfo(Ljava/lang/String;)Lnet/minecraft/client/network/NetworkPlayerInfo;", net, name);
+            return info == null ? null : tabSnap(info);
         });
     }
 
@@ -222,6 +236,22 @@ public final class GameData {
                         + str(m.call("ScorePlayerTeam#getColorSuffix", t)));
             }
             return new SidebarSnap((String) m.call("ScoreObjective#getDisplayName", objective), lines);
+        });
+    }
+
+    /** The scoreboard's values under players' names (display slot 2), by name. */
+    public Map<String, Integer> belowNames() {
+        return safe("numbers under names", Collections.<String, Integer>emptyMap(), () -> {
+            Object world = m.get("Minecraft#theWorld", minecraft.get());
+            Object scoreboard = world == null ? null : m.call("World#getScoreboard", world);
+            Object objective = scoreboard == null ? null : m.call("Scoreboard#getObjectiveInDisplaySlot", scoreboard, 2);
+            if (objective == null) return Collections.<String, Integer>emptyMap();
+            Map<String, Integer> out = new java.util.LinkedHashMap<>();
+            for (Object score : ((Collection<?>) m.call("Scoreboard#getSortedScores", scoreboard, objective)).toArray()) {
+                String n = (String) m.call("Score#getPlayerName", score);
+                if (n != null) out.put(n, (Integer) m.call("Score#getScorePoints", score));
+            }
+            return Collections.unmodifiableMap(out);
         });
     }
 

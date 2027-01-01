@@ -102,8 +102,23 @@ public interface Game {
     /** The tab list in the order it's shown; empty outside a server. */
     java.util.List<prism.api.game.TabEntry> tabList();
 
+    /**
+     * One player's tab list entry by their exact name, or null when the server doesn't list them.
+     * Finds players past the 80 that {@link #tabList()} gives, on servers that list everyone online.
+     */
+    default prism.api.game.TabEntry tabEntry(String name) {
+        for (prism.api.game.TabEntry e : tabList()) if (e.name() != null && e.name().equals(name)) return e;
+        return null;
+    }
+
     /** The scoreboard on the right of the screen, or null if there's none. */
     prism.api.game.Sidebar sidebar();
+
+    /**
+     * The numbers the server shows under players' names (often their health), by name as the server
+     * sent it; empty when it shows none. Includes players too far away to see.
+     */
+    default java.util.Map<String, Integer> belowNames() { return java.util.Collections.emptyMap(); }
 
     /** The chest-like menu that's open (a server's shop or menu), or null when there's none. */
     default prism.api.screen.Container container() { return null; }

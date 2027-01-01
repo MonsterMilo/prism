@@ -9,13 +9,15 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import prism.api.Logger;
+import prism.api.tab.TabRow;
 
 /**
  * Draws the tab list the way the game does (header, faces, names, the scoreboard value, ping,
  * footer), with plugins' columns between the names and the ping, a row of their headings on top,
  * and players sorted within each team when a plugin asks. Follows GuiPlayerTabOverlay.renderPlayerlist
  * of 1.8.9 and calls the game's own pieces (its name, ping and score drawing), so names keep whatever
- * the server or the client put in them. Only used while some column has something to show.
+ * the server or the client put in them. Only used while a plugin changes something.
+ * With a plugin's own rows ({@link Model#rows}) only those are drawn, in its order.
  */
 public final class TabRenderer {
     /** What plugins added: column headings, cells and the sort. Read on the client thread. */
@@ -53,6 +55,9 @@ public final class TabRenderer {
         /** Whether this server header line (plain text) is hidden. */
         default boolean hideHeader(String plain) { return false; }
 
+        /** The rows a plugin shows instead of everyone, or null. */
+        default List<TabRow> rows() { return null; }
+
         /** Whether players' heads show (where the game would draw them). */
         default boolean heads() { return true; }
 
@@ -86,10 +91,11 @@ public final class TabRenderer {
     public boolean render(Object overlay, int width, Object scoreboard, Object objective, Model model) {
         if (failed) return false;
         List<String> heads = model.headings();
-        if (heads.isEmpty() && !model.labelled() && model.footer().isEmpty() && !model.styled()
+        List<TabRow> own = model.rows();
+        if (own == null && heads.isEmpty() && !model.labelled() && model.footer().isEmpty() && !model.styled()
                 && !hidesSomething(overlay, model)) return false;
         try {
-            draw(overlay, width, scoreboard, objective, model, heads);
+            draw(overlay, width, scoreboard, objective, model, heads, own);
             return true;
         } catch (Throwable t) {
             failed = true;   // from now on the game's own tab list
@@ -99,6 +105,7 @@ public final class TabRenderer {
     }
 
     private static final class Row {
+        /** The game's tab entry; null for a line of text or a player the server doesn't list now. */
         final Object info;
         final UUID id;
         final String name, shown, team;
@@ -118,7 +125,8 @@ public final class TabRenderer {
         }
     }
 
-    private void draw(Object overlay, int width, Object scoreboard, Object objective, Model model, List<String> heads)
+    private void draw(Object overlay, int width, Object scoreboard, Object objective, Model model, List<String> heads,
+                      List<TabRow> own)
             throws Exception {
         Object mc = minecraft.get();
         Object fr = m.get("Minecraft#fontRendererObj", mc);
@@ -128,14 +136,23 @@ public final class TabRenderer {
         Object ordering = m.getStatic("GuiPlayerTabOverlay#field_175252_a");
         List<?> sorted = (List<?>) sortedCopy.invoke(ordering, (Collection<?>) m.call("NetHandlerPlayClient#getPlayerInfoMap", net));
         List<Row> rows = new ArrayList<>();
-        int nameW = 0, scoreW = 0;
+        int nameW = 0, scoreW = 0, lineW = 0;
+        java.util.Map<UUID, TabRow> wanted = null;
+        java.util.Map<UUID, Row> found = new java.util.HashMap<>();
+        if (own != null) {
+            wanted = new java.util.HashMap<>();
+            for (TabRow r : own) if (r.player() != null) wanted.put(r.player(), r);
+        }
         boolean heartsShown = objective != null && m.call("ScoreObjective#getRenderType", objective) == hearts;
         boolean healthLike = true;   // every value fits a health (0 to 40): coloured by how much is left
         for (Object info : sorted) {
             Object profile = m.call("NetworkPlayerInfo#getGameProfile", info);
             String name = (String) profileName.invoke(profile);
             UUID id = (UUID) profileId.invoke(profile);
-            String shown = (String) m.call("GuiPlayerTabOverlay#getPlayerName", overlay, info);
+            TabRow want = wanted == null || id == null ? null : wanted.get(id);
+            if (wanted != null && want == null) continue;
+            String shown = want != null && want.text() != null ? want.text()
+                    : (String) m.call("GuiPlayerTabOverlay#getPlayerName", overlay, info);
             String label = id == null ? null : model.label(id);
             if (label != null) shown = shown + "§r" + label;
             Object team = m.call("NetworkPlayerInfo#getPlayerTeam", info);
@@ -143,6 +160,7 @@ public final class TabRenderer {
             boolean spectator = gameTypeId(info) == 3;
             Row row = new Row(info, id, name, shown, teamName, spectator, id == null ? Double.NaN : model.score(id));
             rows.add(row);
+            if (wanted != null) found.put(id, row);
             nameW = Math.max(nameW, width(fr, shown));
             if (objective != null && !heartsShown) {
                 Object score = m.call("Scoreboard#getValueFromObjective", scoreboard, name, objective);
@@ -151,7 +169,20 @@ public final class TabRenderer {
                 if (row.points < 0 || row.points > 40) healthLike = false;
             }
         }
-        rows.sort(Comparator.<Row, Boolean>comparing(r -> r.spectator).thenComparing(r -> r.team)
+        if (own != null) {   // the plugin's rows, in its order
+            rows = new ArrayList<>();
+            for (TabRow r : own) {
+                Row row = r.player() == null ? null : found.get(r.player());
+                if (row == null) {
+                    if (r.player() != null && r.text() == null) continue;
+                    String label = r.player() == null ? null : model.label(r.player());
+                    row = new Row(null, r.player(), "", label == null ? r.text() : r.text() + "§r" + label, "", false, Double.NaN);
+                    if (r.player() == null) lineW = Math.max(lineW, width(fr, row.shown));
+                    else nameW = Math.max(nameW, width(fr, row.shown));
+                }
+                rows.add(row);
+            }
+        } else rows.sort(Comparator.<Row, Boolean>comparing(r -> r.spectator).thenComparing(r -> r.team)
                 .thenComparing(r -> Double.isNaN(r.score) ? Double.POSITIVE_INFINITY : -r.score, Comparator.nullsFirst(Comparator.naturalOrder())));
         // a stable sort: ties keep the game's own order (by name)
         if (rows.size() > 80) rows = new ArrayList<>(rows.subList(0, 80));
@@ -180,7 +211,8 @@ public final class TabRenderer {
         boolean ping = model.ping();
         int box = fade(Integer.MIN_VALUE, model.opacity()), rowBack = fade(ROW_BACK, model.opacity());
         int scoreSpace = objective == null ? 0 : heartsShown ? 90 : scoreW;
-        int cellW = Math.min(gridCols * ((faces ? 9 : 0) + nameW + extra + scoreSpace + (ping ? 13 : 2)), width - 50) / gridCols;
+        int wide = Math.max((faces ? 9 : 0) + nameW + extra + scoreSpace + (ping ? 13 : 2), lineW + 2);
+        int cellW = Math.min(gridCols * wide, width - 50) / gridCols;
         int left = width / 2 - (cellW * gridCols + (gridCols - 1) * 5) / 2;
         int y = 10;
         int boxW = cellW * gridCols + (gridCols - 1) * 5;
@@ -224,9 +256,13 @@ public final class TabRenderer {
             m.callStatic("GlStateManager#tryBlendFuncSeparate", 770, 771, 1, 0);
             if (i >= count) continue;
             Row row = rows.get(i);
+            if (row.id == null && row.info == null) {   // a line of text
+                text(fr, row.shown, x, ry, -1);
+                continue;
+            }
             int rowLeft = x;
             if (faces) {
-                face(mc, row, x, ry);
+                if (row.info != null) face(mc, row, x, ry);
                 x += 9;
             }
             if (row.spectator) text(fr, "§o" + row.shown, x, ry, -1862270977);
@@ -237,7 +273,7 @@ public final class TabRenderer {
                 if (s != null && !s.isEmpty()) text(fr, s, cx + colW[c] - width(fr, s), ry, -1);
                 cx += colW[c] + GAP;
             }
-            if (objective != null && !row.spectator) {
+            if (objective != null && !row.spectator && row.info != null) {
                 int from = x + nameW + extra + 1, to = from + scoreSpace;
                 if (to - from > 5) {
                     if (healthLike && row.points != Integer.MIN_VALUE) {
@@ -248,7 +284,7 @@ public final class TabRenderer {
                     }
                 }
             }
-            if (ping) m.call("GuiPlayerTabOverlay#drawPing", overlay, cellW, rowLeft, ry, row.info);
+            if (ping && row.info != null) m.call("GuiPlayerTabOverlay#drawPing", overlay, cellW, rowLeft, ry, row.info);
         }
         if (!footer.isEmpty()) {
             y = top + perCol * ROW + 1;

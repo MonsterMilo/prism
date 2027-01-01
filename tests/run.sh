@@ -416,6 +416,19 @@ say "/tabcol off"
 wait_for "$L" "tab column removed"
 tabkey
 tabframe | grep -q "GAME TAB vanilla" || fail "the game's tab list didn't come back"
+# a plugin's own rows: only those, in its order; someone unlisted stays only with a text; then everyone again
+flag belowname "$(printf '%s\n' "Tester 20" "Bob 9" "FarAway 3")"
+say "/tabrows"
+wait_for "$L" "tab rows set nobody=null below={Bob=9, FarAway=3, Tester=20}"
+tabkey
+F=$(tabframe)
+[ "$(echo "$F" | grep "GAME TAB ping" | awk '{printf "%s ", $4}')" = "Bob Tester " ] || fail "tab rows wrong: $F"
+[ "$(echo "$F" | grep "GAME TEXT" | sed 's/GAME TEXT //; s/ at .*//' | tr '\n' '|')" = "Fake Server|Bob|§7Opponents|§8Gone|§aYou|" ] || fail "tab row texts wrong: $F"
+flag belowname " "
+say "/tabrows off"
+wait_for "$L" "tab rows gone"
+tabkey
+tabframe | grep -q "GAME TAB vanilla" || fail "everyone didn't come back after a plugin's rows"
 # with no columns (a lobby), Prism still draws the tab to take Hypixel's ads out of the header and footer (Visuals, on by default)
 flag tabheader "$(printf '\n§bYou are playing on §e§lMC.HYPIXEL.NET\n')"
 flag tabfooter "$(printf '§eLobby line\n\n§aRanks, Boosters & MORE! §c§lSTORE.HYPIXEL.NET')"

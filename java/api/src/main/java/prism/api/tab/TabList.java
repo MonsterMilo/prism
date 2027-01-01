@@ -70,4 +70,16 @@ public interface TabList {
      * plugins' row shades stay as they are. The last plugin to call this decides.
      */
     default void opacity(int percent) {}
+
+    /**
+     * Shows only these rows, in this order, instead of everyone the server lists (at most 80).
+     * Columns, labels and row shades still apply; {@link #sortBy} doesn't. Null or an empty list
+     * shows everyone again. When two plugins set rows, the last one to call this wins; when it
+     * stops, the one before shows its rows again. Safe to call from any thread.
+     *
+     * <pre>{@code
+     * ctx.tab().rows(Arrays.asList(TabRow.player(me), TabRow.line("§7Opponents"), TabRow.player(them)));
+     * }</pre>
+     */
+    default void rows(java.util.List<TabRow> rows) {}
 }
