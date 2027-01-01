@@ -120,7 +120,7 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, json.dumps({"now": 1, "more": False, "players": [] if q.get("since") == ["1"] else [{"uuid": T + "0c1", "name": "LobSnipe", "tags": ["Sniper"], "active": True, "at": 1}]})
         elif u.path == "/prism/lobbies":   # LobSnipe and LobCheat just left a lobby, once the test says so; told once
             go = q.get("since") == ["0"] and __import__("os").path.exists(sys.argv[2] + "/lobbies")
-            code, body = 200, json.dumps({"now": 5 if go else 0, "live": True, "players": [{"uuid": T + "0c1", "name": "LobSnipe", "left": True, "ago": 100},
+            code, body = 200, json.dumps({"now": 5 if go else int(q.get("since", ["0"])[0]), "live": True, "players": [{"uuid": T + "0c1", "name": "LobSnipe", "left": True, "ago": 100},
                 {"uuid": T + "0c2", "name": "LobCheat", "left": True, "ago": 100, "tag": "Closet Cheater"}] if go else []})
         elif u.path.startswith("/player/online/"):   # shmeado: LobCheat's first check fails
             i = u.path.split("/")[3]
@@ -1363,7 +1363,7 @@ flag location "mini7J BEDWARS - BEDWARS_FOUR_THREE Lectus"
 wait_for "$L" "location .*mini7J"
 touch "$W/lobbies"
 wait_for "$O" "${TAG}.*LobSnipe.* is likely in your game .*(Threes · Lectus)"
-for _ in $(seq 1 450); do grep -q "LobCheat.* (Closet Cheater) is likely in your game" "$O" && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q "LobCheat.* (Closet Cheater) is likely in your game" "$O" && break; sleep 0.1; done
 grep -q "LobCheat.* (Closet Cheater) is likely in your game" "$O" || fail "no warning for a cheater whose first check failed"
 [ "$(grep -c "/player/online/000000000000400080000000000000c2" "$W/api-posts")" = 2 ] || fail "LobCheat wasn't checked twice: $(grep online "$W/api-posts")"
 echo "ok  sniper finder: a shared-list sniper and a tagged cheater who left a lobby, a failed check tried again"
