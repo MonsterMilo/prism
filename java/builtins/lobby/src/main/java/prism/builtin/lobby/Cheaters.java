@@ -30,6 +30,12 @@ final class Cheaters {
     /** Back in a lobby: not in a game. */
     void back(UUID id) { left.remove(id); }
 
+    /** Their check failed: due again {@code wait} later, unless they left another lobby meanwhile. */
+    void failed(Finder.Entry e, long now, long wait) {
+        e.retryAt = now + wait;
+        left.putIfAbsent(e.id, e);
+    }
+
     /** Takes the next one to check, the latest to leave first, or null. Too old to be in your pregame: dropped. */
     Finder.Entry next(long now) {
         Finder.Entry best = null;

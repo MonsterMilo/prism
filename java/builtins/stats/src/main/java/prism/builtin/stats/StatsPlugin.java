@@ -220,10 +220,10 @@ public final class StatsPlugin implements Plugin {
             generation.incrementAndGet();
             looked.clear();
         }
-        if (on && statsFrom() == null) {   // nothing to show without the player's key (or Aurora)
+        if (on && from == null) {   // nothing to show without the player's key (or Aurora), except pings
             noKey();
-            on = false;
-        } else if (on && statsFrom() == aurora) auroraNote();
+            on = tab && shown.stream().anyMatch(c -> c.ping);
+        } else if (on && from == aurora) auroraNote();
         if (on != active) {
             active = on;
             if (!on) clearCells();
@@ -233,7 +233,7 @@ public final class StatsPlugin implements Plugin {
         String prefix = prefix();
         boolean colour = colours.get(), wantGuild = false, wantMonth = false, wantPing = false;
         for (Columns.Col c : shown) {
-            wantGuild |= c.guild;
+            wantGuild |= c.guild && from != null;   // guilds need the key too
             wantMonth |= c.monthly;
             wantPing |= c.ping;
         }
@@ -252,7 +252,7 @@ public final class StatsPlugin implements Plugin {
             String name = plain(e.name());
             if (account == null && replay && !NPC_NAME.matcher(name).matches()) account = accounts.peek(name);
             if (account == null) continue;
-            Looked l = lookUp(account, time);
+            Looked l = from == null ? null : lookUp(account, time);
             boolean known = l != null && l.player != null;
             Columns.View v = new Columns.View();
             if (known) {
@@ -279,7 +279,7 @@ public final class StatsPlugin implements Plugin {
                 for (int c = 0; c < columns.size(); c++) {
                     Columns.Col col = shown.get(c);
                     String text = known || col.guild || col.monthly || col.ping ? col.cell.of(v, colour) : null;
-                    if (text == null) text = !known && (l == null || l.pending) ? WAIT : NONE;
+                    if (text == null) text = from != null && !known && (l == null || l.pending) ? WAIT : NONE;
                     columns.get(c).set(id, text);
                 }
             }

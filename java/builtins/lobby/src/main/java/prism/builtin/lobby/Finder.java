@@ -160,6 +160,16 @@ final class Finder {
         return fresh;
     }
 
+    /**
+     * Met in your game with these sniper tags. A {@link #shared} list's sniper keeps its reason, which
+     * says who put them here: that list can still take them off, and /sniper clear leaves them.
+     */
+    boolean met(UUID id, String name, String tags, long now) {
+        Entry e = entries.get(id);
+        boolean listed = e != null && e.why != null && (e.why.startsWith(URCHIN) || e.why.startsWith(AURORA));
+        return add(id, name, listed ? null : tags, now, true);
+    }
+
     Entry remove(UUID id) { return entries.remove(id); }
 
     /** Why a player is on the list when the shared Urchin list put them there. */

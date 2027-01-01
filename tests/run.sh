@@ -89,6 +89,7 @@ python3 - "$APIPORT" "$W" >/dev/null 2>&1 <<'PY' &
 import http.server, json, sys, time, urllib.parse
 T = "00000000000040008000000000000"   # blacklist test players: T + b1..b5
 class H(http.server.BaseHTTPRequestHandler):
+    online = {}   # status checks so far, by player
     def do_POST(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
         data = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
@@ -98,6 +99,7 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == "/v3/players":
             code, body = 200, json.dumps({"players": {i: [{"tag_type": "sniper", "reason": "queues"}] for i in ids if i == T + "0b1"}})
         elif u.path == "/v3/tags" and self.headers.get("X-API-Key") == "urkey": code, body = 201, '{}'
+        elif u.path == "/prism/pings": code, body = 200, json.dumps({"pings": {i: 87 if i.endswith("0fd") else None for i in ids}})   # Prism's server
         elif u.path == "/api/blacklist/batch" and self.headers.get("X-API-Key") == "aubkey":
             code, body = 200, json.dumps({"success": True, "data": {i: ({"timestamp": 1, "reason": "botting", "comment": "bot"} if i == T + "0b8" else None) for i in ids}})
         elif u.path == "/v4/sessions/custom" and q.get("key", [""])[0] != "aurkey": code, body = 403, '{"success":false}'
@@ -113,7 +115,19 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body.encode())
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query); key = q.get("key", [""])[0]
-        if u.path == "/check": code, body = (200, "ok") if key == "goodkey" else (403, "bad key")
+        if u.path == "/prism/snipers": code, body = 200, '{"now":1,"more":false,"players":[]}'   # Prism's server: the shared lists and the lobby feed
+        elif u.path == "/prism/snipers/aurora":
+            code, body = 200, json.dumps({"now": 1, "more": False, "players": [] if q.get("since") == ["1"] else [{"uuid": T + "0c1", "name": "LobSnipe", "tags": ["Sniper"], "active": True, "at": 1}]})
+        elif u.path == "/prism/lobbies":   # LobSnipe and LobCheat just left a lobby, once the test says so; told once
+            go = q.get("since") == ["0"] and __import__("os").path.exists(sys.argv[2] + "/lobbies")
+            code, body = 200, json.dumps({"now": 5 if go else int(q.get("since", ["0"])[0]), "live": True, "players": [{"uuid": T + "0c1", "name": "LobSnipe", "left": True, "ago": 100},
+                {"uuid": T + "0c2", "name": "LobCheat", "left": True, "ago": 100, "tag": "Closet Cheater"}] if go else []})
+        elif u.path.startswith("/player/online/"):   # shmeado: LobCheat's first check fails
+            i = u.path.split("/")[3]
+            with open(sys.argv[2] + "/api-posts", "a") as f: f.write(self.path + "\n")
+            H.online[i] = H.online.get(i, 0) + 1
+            code, body = (500, "busy") if i == T + "0c2" and H.online[i] == 1 else (200, '{"session":{"online":true,"gameType":"BEDWARS","mode":"BEDWARS_FOUR_THREE","map":"Lectus"}}')
+        elif u.path == "/check": code, body = (200, "ok") if key == "goodkey" else (403, "bad key")
         elif u.path == "/data": code, body = 200, "data x=%s key=%s" % (q.get("x", [""])[0], "good" if key == "goodkey" else "other")
         elif u.path.startswith("/v2/") and self.headers.get("API-Key") != "hypkey": code, body = 403, '{"success":false}'
         elif u.path == "/v2/punishmentstats": code, body = 200, '{"success":true}'
@@ -145,6 +159,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 '{"uuid":"000000000000400080000000000000fd","expHistory":{"a":1200,"b":300}},{"uuid":"000000000000400080000000000000fc","expHistory":{"a":50}}]}}'
         elif u.path == "/users/profiles/minecraft/k3j9x0q2m1": code, body = 200, '{"id":"000000000000400080000000000000fd","name":"k3j9x0q2m1"}'
         elif u.path == "/users/profiles/minecraft/TagGuy": code, body = 200, '{"id":"000000000000400080000000000000b1","name":"TagGuy"}'
+        elif u.path == "/users/profiles/minecraft/BoostGuy": code, body = 200, '{"id":"000000000000400080000000000000bb","name":"BoostGuy"}'
         elif u.path in ("/users/profiles/minecraft/RealGuy", "/users/profiles/minecraft/NumGuy"):
             n = u.path.rsplit("/", 1)[1]
             code, body = 200, '{"id":"0000000000004000800000000000%04x","name":"%s"}' % (len(n), n)
@@ -177,8 +192,10 @@ class H(http.server.BaseHTTPRequestHandler):
             code, body = 200, '{"success":true,"data":[{"name":"NumGuy","distance":0},{"name":"Third","distance":0}]}'
 
         elif u.path == "/api/tricklist/view-tags" and self.headers.get("API-Key") == "trickkey":
+            with open(sys.argv[2] + "/trick", "a") as f: f.write(self.path + "\n")
             code, body = 200, json.dumps([{"mc_uuid": T + "0b3", "tag_type": "Cheating", "reason": "x", "confirmed": 0}]
-                                          if T + "0b3" in q.get("search", [""])[0] else [])
+                                          if T + "0b3" in q.get("search", [""])[0] else [{"mc_uuid": T + "0bb", "tag_type": "Boosted", "reason": "x", "confirmed": 1}]
+                                          if T + "0bb" in q.get("search", [""])[0] else [])
         elif u.path.startswith("/blacklist/tags/") and self.headers.get("API-Key") == "zumokey":
             code, body = 200, json.dumps({"tags": [{"type": "sniper", "reason": "queues"}] if u.path.endswith("0b7") else []})
         elif u.path == "/v1/player/blacklist/tags" and key == "wskey":
@@ -196,7 +213,7 @@ PY
 API=$!
 trap 's=$?; kill $SITE $API 2>/dev/null || true; (exit $s); cleanup' EXIT
 
-mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,api.bordic.xyz=127.0.0.1:$APIPORT,api.urchin.gg=127.0.0.1:$APIPORT,trickapi.duckdns.org=127.0.0.1:$APIPORT,xadia.club=127.0.0.1:$APIPORT,zed.fusion.ac=127.0.0.1:$APIPORT,crash.rip=127.0.0.1:$APIPORT,api.bedlify.xyz=127.0.0.1:$APIPORT,api.winstreak.ws=127.0.0.1:$APIPORT,foo.aurevelle.men=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Dprism.nicks.blockList=1500 -Dprism.nicks.blockAfter=1000 -Dprism.nicks.blockGap=500 -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
+mkdir -p "$W/net"; java -Dprism.sources.http="127.0.0.1:$APIPORT" -Dprism.sources.stand-in="bedwars-backend.onrender.com=127.0.0.1:$APIPORT,www.shmeado.club=127.0.0.1:$APIPORT,api.hypixel.net=127.0.0.1:$APIPORT,api.mojang.com=127.0.0.1:$APIPORT,bordic.xyz=127.0.0.1:$APIPORT,api.bordic.xyz=127.0.0.1:$APIPORT,api.urchin.gg=127.0.0.1:$APIPORT,trickapi.duckdns.org=127.0.0.1:$APIPORT,xadia.club=127.0.0.1:$APIPORT,zed.fusion.ac=127.0.0.1:$APIPORT,crash.rip=127.0.0.1:$APIPORT,api.bedlify.xyz=127.0.0.1:$APIPORT,api.winstreak.ws=127.0.0.1:$APIPORT,foo.aurevelle.men=127.0.0.1:$APIPORT,denicker.ignorelist.com:5025=127.0.0.1:$APIPORT" -Dhooktest.port="$APIPORT" -Dprism.catalog.url="http://127.0.0.1:$PORT/catalog" -Dprism.catalog.downloads="http://127.0.0.1:$PORT/" -Dfake.net="$W/net" -Dfake.keys="$W/keys" -Dprism.menu.debug=true -Dprism.nicks.blockList=1500 -Dprism.nicks.blockAfter=1000 -Dprism.nicks.blockGap=500 -Djava.awt.headless=true -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -XX:+EnableDynamicAgentLoading -cp "$W/classes/launcher" launcher.Launcher "$W/game.jar" "$NETTY" > "$W/out.txt" 2>&1 &
 GAME=$!
 sleep 0.5   # inject while the game is still "loading"
 jcmd $GAME JVMTI.agent_load "$ROOT/target/debug/libprism_agent.so" "$W/home|$W/home/bin/prism-core.jar" >/dev/null
@@ -402,6 +419,14 @@ printf '{"off": ["aurora"]}\n' > "$W/home/config/prism.sources.json"   # Aurora 
 # wait (up to 5 s) until Stats has dropped the columns Aurora filled in, so only /tabcol's column is left
 for _ in $(seq 1 25); do tabkey; tabframe | grep -q "GAME TAB vanilla" && break; sleep 0.2; done
 tabframe | grep -q "GAME TAB vanilla" || fail "Stats kept its columns with Aurora off and no key"
+# Ping needs no key: its column fills on its own, the others stay empty
+say "/prism set stats tab.columns FKDR,Ping"
+for _ in $(seq 1 60); do tabkey; tabframe | grep -q "GAME TEXT §e87 at" && break; sleep 0.2; done
+F=$(tabframe)
+echo "$F" | grep -q "GAME TEXT §e87 at" || fail "no Ping without a Hypixel key: $F"
+echo "$F" | grep -q "GAME TEXT §8… at" && fail "columns that need a key look like they're loading: $F"
+say "/prism set stats tab.columns Stars,FKDR,WLR,Finals,Wins"
+for _ in $(seq 1 25); do tabkey; tabframe | grep -q "GAME TAB vanilla" && break; sleep 0.2; done
 say "/tabcol"
 wait_for "$L" "tab column set"
 tabkey
@@ -1320,7 +1345,29 @@ wait_for "$O" "§.TagGuy §8- .*§8- §cSniper §8(Urchin).*HOVER{§cSniper §8(
 wait_for "$O" "§cDodging §8» §7§.TagGuy §7is tagged §cSniper"
 flag location "mini7I BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
 wait_for "$L" "location .*mini7I"
-say "/prism set lobby dodge.tagged false" "/prism set lobby dodge.nicks true"
+# Tricklist's own name for a booster; its answer can come after Pregame stopped waiting (TrickAPI's turns), so it counts in the next lobby
+hear "[MVP+] BoostGuy: hi"
+for _ in $(seq 1 350); do grep -q "0000000000bb" "$W/trick" 2>/dev/null && break; sleep 0.1; done
+grep -q "0000000000bb" "$W/trick" || fail "Tricklist wasn't asked about a pregame talker"
+sleep 1
+flag location "mini7K BEDWARS - BEDWARS_FOUR_THREE Lighthouse"
+wait_for "$L" "location .*mini7K"
+sleep 1
+hear "[MVP+] BoostGuy: hi"
+wait_for "$O" "§cDodging §8» §7§.BoostGuy §7is tagged §cBoosted"
+say "/prism set lobby dodge.tagged false" "/prism set lobby dodge.nicks false"
+# Sniper finder: a listed sniper and a tagged cheater left a lobby for your mode and map; a failed check is tried again
+say "/prism set lobby snipers.on true"
+sleep 2.5   # the shared list
+flag location "mini7J BEDWARS - BEDWARS_FOUR_THREE Lectus"
+wait_for "$L" "location .*mini7J"
+touch "$W/lobbies"
+wait_for "$O" "${TAG}.*LobSnipe.* is likely in your game .*(Threes · Lectus)"
+for _ in $(seq 1 600); do grep -q "LobCheat.* (Closet Cheater) is likely in your game" "$O" && break; sleep 0.1; done
+grep -q "LobCheat.* (Closet Cheater) is likely in your game" "$O" || fail "no warning for a cheater whose first check failed"
+[ "$(grep -c "/player/online/000000000000400080000000000000c2" "$W/api-posts")" = 2 ] || fail "LobCheat wasn't checked twice: $(grep online "$W/api-posts")"
+echo "ok  sniper finder: a shared-list sniper and a tagged cheater who left a lobby, a failed check tried again"
+say "/prism set lobby snipers.on false" "/prism set lobby dodge.nicks true"
 # /player shows their tags too
 say "/player TagGuy"
 screen_is prism.core.menu.PrismScreen
