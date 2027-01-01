@@ -1165,12 +1165,11 @@ flag location "mini6F BEDWARS - BEDWARS_EIGHT_ONE Lighthouse"
 wait_for "$L" "location .*mini6F"
 # a row's shade: the GAME RECT at the same height as the name's text
 shade() { local y; y=$(echo "$F" | grep "GAME TEXT $1" | head -1 | sed 's/.*,//'); [ -n "$y" ] && echo "$F" | grep -q "GAME RECT $2 at [0-9]*,$y\$"; }
-# a name's icon in tab: a GAME ICON in the colour (a regex) at the name's height, between it and the row's next text (its first column)
-icon() { local p; p=$(echo "$F" | grep "GAME TEXT $1 at" | head -1 | sed 's/.* //'); [ -n "$p" ] && echo "$F" | awk -v c="^$2\$" -v p="$p" '
-  BEGIN{split(p, n, ","); end=99999}
-  $1=="GAME" && $2=="TEXT" {split($NF, a, ","); if (a[2]==n[2] && a[1]+0>n[1]+0 && a[1]+0<end) end=a[1]+0}
-  $1=="GAME" && $2=="ICON" && $3~c {split($5, a, ","); if (a[2]==n[2] && a[1]+0>n[1]+0) x[++k]=a[1]+0}
-  END{for (i=1; i<=k; i++) if (x[i]<end) f=1; exit !f}'; }
+# a name's icon in tab: a GAME ICON in the colour (a regex) in the name's row (its ping line says where that starts and how wide it is)
+icon() { echo "$F" | awk -v c="^$2\$" -v n="$1" '
+  $2=="TAB" && $3=="ping" && $4==n {split($6, r, ","); w=$8}
+  $2=="ICON" && $3~c {at[++k]=$5}
+  END{for (i=1; i<=k; i++) {split(at[i], a, ","); if (w && a[2]==r[2] && a[1]+0>r[1]+0 && a[1]+0<r[1]+w) f=1} exit !f}'; }
 for _ in $(seq 1 60); do tabkey; F=$(tabframe); icon XadGuy 8899aa && shade CleanGuy 70ff8a1f && icon TrickGuy ffa500 && icon CarGuy ff5555 && icon WsGuy ff0000 && break; sleep 0.3; done
 F=$(tabframe)
 icon TagGuy ff0000 || fail "Urchin's Sniper tag didn't show (red icon): $F"
