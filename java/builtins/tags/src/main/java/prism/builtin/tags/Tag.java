@@ -51,28 +51,29 @@ final class Tag {
         PICTURES.putIfAbsent(name, p);
     }
 
+    // the icons are Urchin's own for its tags (sniper, blatant, closet, confirmed, replays needed, caution, account); the others are ours
     static {
-        kind("sniper", "Sniper", "S", "§c", 150, "alert-decagram", 0xFF0000);
-        kind("hacker_or_sniper", "Hacker or Sniper", "HS", "§6", 150, "alert-decagram-outline", 0xFFA500);
-        kind("possible_sniper", "Possible Sniper", "PS", "§e", 100, "alert-decagram-outline", 0xFF0000);
-        kind("legit_sniper", "Legit Sniper", "LS", "§e", 100, "account-alert", 0xFF0000);
+        kind("sniper", "Sniper", "S", "§c", 150, "alert-octagram", 0xFF0000);
+        kind("hacker_or_sniper", "Hacker or Sniper", "HS", "§6", 150, "alert-circle", 0xFFA500);
+        kind("possible_sniper", "Possible Sniper", "PS", "§e", 100, "alert-rhombus-outline", 0xFF0000);
+        kind("legit_sniper", "Legit Sniper", "LS", "§e", 100, "alert-octagram-outline", 0xFF0000);
         kind("confirmed_cheater", "Confirmed Cheater", "CCC", "§5", 150, "alert-decagram-outline", 0xAA00AA);
-        kind("blatant_cheater", "Blatant Cheater", "BC", "§6", 150, "alert-decagram", 0xFFA500);
-        kind("closet_cheater", "Closet Cheater", "CC", "§6", 150, "account-alert", 0xFFA500);
-        kind("cheater", "Cheater", "CH", "§6", 150, "alert-decagram", 0xFFA500);
-        kind("cheating", "Cheater", "CH", "§6", 150, "alert-decagram", 0xFFA500);
-        kind("sniping", "Sniper", "S", "§c", 150, "alert-decagram", 0xFF0000);
+        kind("blatant_cheater", "Blatant Cheater", "BC", "§6", 150, "alert-octagram", 0xFFA500);
+        kind("closet_cheater", "Closet Cheater", "CC", "§6", 150, "alert-octagram-outline", 0xFFA500);
+        kind("cheater", "Cheater", "CH", "§6", 150, "alert-octagram", 0xFFA500);
+        kind("cheating", "Cheater", "CH", "§6", 150, "alert-octagram", 0xFFA500);
+        kind("sniping", "Sniper", "S", "§c", 150, "alert-octagram", 0xFF0000);
         kind("boosting", "Booster", "BO", "§6", 100, "chevron-double-up", 0xFFA500);
         kind("booster", "Booster", "BO", "§6", 100, "chevron-double-up", 0xFFA500);
         kind("botting", "Botting", "BT", "§6", 100, "robot", 0xFFA500);
-        kind("hacker", "Hacker", "H", "§6", 150, "alert-decagram", 0xFFA500);
+        kind("hacker", "Hacker", "H", "§6", 150, "alert-octagram", 0xFFA500);
         kind("risky", "Risky", "R", "§e", 70, "alert", 0xFFFF55);
-        kind("replays_needed", "Replays Needed", "RN", "§7", 60, "help-circle", 0xAAAAAA);
-        kind("caution", "Caution", "C", "§7", 60, "alert", 0xAAAAAA);
-        kind("other", "Caution", "C", "§7", 60, "alert", 0xAAAAAA);
+        kind("replays_needed", "Replays Needed", "RN", "§7", 60, "archive-alert-outline", 0xAAAAAA);
+        kind("caution", "Caution", "C", "§7", 60, "alert-rhombus-outline", 0xFFA500);
+        kind("other", "Caution", "C", "§7", 60, "alert-rhombus-outline", 0xFFA500);
         kind("annoying", "Annoying", "A", "§7", 50, "alert-circle-outline", 0xAAAAAA);
-        kind("info", "Info", "I", "§8", 0, "information", 0x808080);
-        kind("account", "Account", "AC", "§8", 0, "account", 0x808080);
+        kind("info", "Info", "I", "§8", 0, "information", 0xAAAAAA);
+        kind("account", "Account", "AC", "§8", 0, "account-alert", 0xFFA500);
     }
 
     /** A tag of a known kind (or its first letter in grey for one we don't know). Unchecked tags count half. */

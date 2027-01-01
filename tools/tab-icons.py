@@ -12,7 +12,7 @@ import math, os, re, sys
 FAMILIES = ("alert", "account", "alpha", "shield", "target", "crosshairs", "check", "close", "help", "information",
             "eye", "flag", "robot", "sword", "skull", "bug", "numeric", "star", "clock", "cancel", "incognito", "ghost",
             "exclamation", "lightning", "fire", "tag", "emoticon", "minus", "plus", "circle", "heart", "thumb")
-ONE = ("biohazard", "radioactive", "gavel", "hammer", "knife", "bow-arrow", "pistol", "gamepad-variant", "controller", "crown",
+ONE = ("archive-alert", "archive-alert-outline", "biohazard", "radioactive", "gavel", "hammer", "knife", "bow-arrow", "pistol", "gamepad-variant", "controller", "crown",
        "diamond", "cube", "square", "triangle", "hexagon", "octagon", "octagram", "decagram", "decagram-outline", "octagram-outline",
        "lock", "lock-open", "key", "magnify", "bell", "chevron-double-up", "chevron-up", "chevron-down", "trending-up", "movie-open",
        "filmstrip", "video", "history", "timer-sand", "cheese", "duck", "fish", "virus", "virus-outline", "bomb", "snake", "spider", "web",
