@@ -47,6 +47,7 @@ public final class StatsPlugin implements Plugin {
     private static final List<Columns.Col> BEDWARS = Columns.bedwars(), DUELS = Columns.duels(), SKYWARS = Columns.skywars();
     private Guilds guilds;
     private Monthly monthly;
+    private Pings pings;
     private prism.api.settings.Setting<String> period;
     /** The game the columns are for: "bedwars", "duels", "skywars" or null (none). */
     private volatile String game;
@@ -128,6 +129,7 @@ public final class StatsPlugin implements Plugin {
         tagLine = ctx.nametags().line("stats");
         accounts = new Accounts(ctx);
         guilds = new Guilds(hypixel);
+        pings = new Pings(ctx.sources().source("prism", "Prism", "Players' pings", "bedwars-backend.onrender.com"));
         new Lookup(this);
         SessionWindow.register(ctx, new Session(this));
 
@@ -162,6 +164,7 @@ public final class StatsPlugin implements Plugin {
         looked.clear();
         if (guilds != null) guilds.clear();
         if (monthly != null) monthly.clear();
+        if (pings != null) pings.clear();
     }
 
     /** The columns as the settings pick them for the game you're in (all removed and added again, in order). */
@@ -228,10 +231,11 @@ public final class StatsPlugin implements Plugin {
         if (!on) return;
         long time = System.currentTimeMillis();
         String prefix = prefix();
-        boolean colour = colours.get(), wantGuild = false, wantMonth = false;
+        boolean colour = colours.get(), wantGuild = false, wantMonth = false, wantPing = false;
         for (Columns.Col c : shown) {
             wantGuild |= c.guild;
             wantMonth |= c.monthly;
+            wantPing |= c.ping;
         }
         if (wantMonth && tab && !monthly.hasKey()) noMonthKey();
         Games.Game other = now.startsWith(OTHER) ? Games.byType(now.substring(OTHER.length())) : null;
@@ -269,11 +273,12 @@ public final class StatsPlugin implements Plugin {
                 v.month = monthly.of(account);
                 v.prefix = prefix;
             }
+            if (wantPing && tab) v.ping = pings.of(account);
             if (v.bedwars != null) next.put(id, v.bedwars);
             if (tab) {
                 for (int c = 0; c < columns.size(); c++) {
                     Columns.Col col = shown.get(c);
-                    String text = known || col.guild || col.monthly ? col.cell.of(v, colour) : null;
+                    String text = known || col.guild || col.monthly || col.ping ? col.cell.of(v, colour) : null;
                     if (text == null) text = !known && (l == null || l.pending) ? WAIT : NONE;
                     columns.get(c).set(id, text);
                 }
@@ -285,6 +290,7 @@ public final class StatsPlugin implements Plugin {
         }
         current = next;
         if (wantMonth && tab) monthly.flush();
+        if (wantPing && tab) pings.flush();
     }
 
     /** SkyWars stats for a name tag, each with its heading except the level. */
@@ -428,6 +434,8 @@ public final class StatsPlugin implements Plugin {
     Guilds guilds() { return guilds; }
 
     Monthly monthly() { return monthly; }
+
+    Pings pings() { return pings; }
 
     /** The Bed Wars tab columns picked, in order (labels). */
     List<String> bedwarsPicks() { return picks.get(); }

@@ -5,6 +5,7 @@ Keep each line short and about what changes for players or plugin authors. Chang
 next release go under "Unreleased" (main only releases when the version changes).
 
 ## Unreleased
+- Stats: new Ping column for the tab list (Bed Wars, Duels, SkyWars), under Player when you add columns; no key needed
 - Sniper finder: also warns when an Urchin-tagged cheater leaves a lobby and lands on your mode and map ("Cheaters too")
 - Sniper finder: players Aurora tags as snipers are added from every Bed Wars lobby, not only the ones you're in
 - Sniper finder: /sniper says when the Sniper finder is off instead of showing everyone as offline

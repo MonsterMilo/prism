@@ -12,7 +12,7 @@ import prism.api.settings.ColumnOption;
 
 /**
  * Everything a tab list column can show for a game: that game's stats, the player's network info
- * (all from the one player lookup) and their guild (its own lookup, so it asks first).
+ * (all from the one player lookup), their ping (from Prism's server) and their guild (its own lookup, so it asks first).
  */
 final class Columns {
     static final String GUILD_WARNING = "Guild uses an extra Hypixel lookup per player. Add it?";
@@ -34,6 +34,8 @@ final class Columns {
         /** The monthly period's changes: null while unknown, {@link Monthly#NO_KEY} with no key. */
         java.util.Map<String, Object> month;
         String prefix = "";
+        /** Null while unknown; {@link Pings#NONE} when Luna has none. */
+        Integer ping;
     }
 
     interface Cell {
@@ -44,19 +46,20 @@ final class Columns {
     static final class Col {
         final String label, heading, group;
         final Cell cell;
-        final boolean guild, monthly;
+        final boolean guild, monthly, ping;
 
         Col(String label, String heading, String group, Cell cell, boolean guild) {
-            this(label, heading, group, cell, guild, false);
+            this(label, heading, group, cell, guild, false, false);
         }
 
-        Col(String label, String heading, String group, Cell cell, boolean guild, boolean monthly) {
+        Col(String label, String heading, String group, Cell cell, boolean guild, boolean monthly, boolean ping) {
             this.label = label;
             this.heading = heading;
             this.group = group;
             this.cell = cell;
             this.guild = guild;
             this.monthly = monthly;
+            this.ping = ping;
         }
 
         String id(String game) { return game + "_" + label.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_"); }
@@ -121,7 +124,7 @@ final class Columns {
             if (v.month == Monthly.UNKNOWN) return "§8?";
             Bedwars b = Monthly.stats(v.month, v.prefix);
             return b == null ? "§8-" : cell.of(b, c);
-        }, false, true);
+        }, false, true, false);
     }
 
     private static final double[] T_LEVEL = {300, 250, 200, 150, 100, 75, 50, 25, 10};
@@ -141,6 +144,7 @@ final class Columns {
         out.add(new Col("First login", "Joined", "Player", (v, c) -> v.player == null ? null : year(n(v.player, "firstLogin")), false));
         out.add(new Col("Ranks gifted", "Gifted", "Player", (v, c) -> v.player == null ? null
                 : num(n(v.player, Trim.GIFTED), T_QUESTS, c, false), false));
+        out.add(new Col("Ping", "Ping", "Player", (v, c) -> Pings.cell(v.ping, c), false, false, true));
         out.add(new Col("Guild", "Guild", "Guild", (v, c) -> {
             if (v.guild == null) return v.guildPending ? "§8…" : null;
             if (v.guild == Guilds.NONE) return "§8-";
@@ -266,6 +270,7 @@ final class Columns {
             mo.put("beds_broken_bedwars", m[4]);
             mo.put("games_played_bedwars", m[5]);
             v.month = mo;
+            v.ping = new int[] {42, 118, 231}[i];
             out[i] = v;
         }
         return out;
