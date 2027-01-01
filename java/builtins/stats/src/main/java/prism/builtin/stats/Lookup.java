@@ -115,6 +115,10 @@ final class Lookup {
             Columns.View v = new Columns.View();
             v.player = player;
             v.bedwars = all;
+            for (Columns.Col col : more) if (col.ping) {
+                v.ping = stats.pings().of(id);
+                stats.pings().flush();
+            }
             StringBuilder out = new StringBuilder();
             for (Columns.Col col : more) {
                 String cell;
