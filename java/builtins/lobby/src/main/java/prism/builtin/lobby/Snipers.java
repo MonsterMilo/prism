@@ -175,7 +175,7 @@ final class Snipers {
         Set<String> kept = new LinkedHashSet<>();
         for (String t : e.tags()) if (KEEP.contains(t)) kept.add(t);
         if (kept.isEmpty()) return;
-        boolean fresh = finder.add(e.account(), e.name(), String.join(", ", kept), System.currentTimeMillis(), true);
+        boolean fresh = finder.met(e.account(), e.name(), String.join(", ", kept), System.currentTimeMillis());
         if (fresh) urgent.add(e.account());   // in your game right now: one check tells if they hide their status
         dirty = true;
     }
@@ -695,7 +695,8 @@ final class Snipers {
         Object session = r != null && r.ok() ? Json.obj(Json.parse(r.body()), "session") : null;
         if (session == null) {
             if (src == shmeado && r != null && r.status() == 429) shmeadoPausedUntil = now + SHMEADO_PAUSE;
-            finder.failed(e, now, RETRY);
+            if (e.cheat != null) cheaters.failed(e, now, RETRY);
+            else finder.failed(e, now, RETRY);
             return;
         }
         boolean online = Boolean.TRUE.equals(Json.at(session, "online"));

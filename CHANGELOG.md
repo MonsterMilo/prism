@@ -4,12 +4,14 @@ Each version's section becomes its GitHub Release notes, and the app shows them 
 Keep each line short and about what changes for players or plugin authors. Changes waiting for the
 next release go under "Unreleased" (main only releases when the version changes).
 
-## Unreleased
-- Stats: new Ping column for the tab list (Bed Wars, Duels, SkyWars), under Player when you add columns; no key needed
+## 1.3.0
+- Stats: new Ping column for the tab list (Bed Wars, Duels, SkyWars), under Player when you add columns; needs no key
 - Sniper finder: also warns when an Urchin-tagged cheater leaves a lobby and lands on your mode and map ("Cheaters too")
 - Sniper finder: players Aurora tags as snipers are added from every Bed Wars lobby, not only the ones you're in
 - Sniper finder: /sniper says when the Sniper finder is off instead of showing everyone as offline
 - Sniper finder: snipers seen in a Bed Wars lobby stay online in your list even if they hide their status
+- Sniper finder: /sniper clear keeps shared snipers you've met in a game
+- Auto Dodge: Tagged players also leaves for Tricklist's Boosted and Botter tags
 - Blacklist Tags: tags in tab are real icons now instead of letters, with each blacklist's own icon and colour when it sends one
 - Tab list: Player heads and Ping stay off in Visuals when another plugin hides them for a while
 - For plugin authors: `TabList.header` (lines above the players) and `TabList.title` (text left of the column headings), `TabList.icons` (small icons after a name)

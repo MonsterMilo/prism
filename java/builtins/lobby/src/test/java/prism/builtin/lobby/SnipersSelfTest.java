@@ -214,6 +214,17 @@ public final class SnipersSelfTest {
         au.aurora(a3, null, none, false, t);
         check(au.get(a3) != null && "Urchin: Sniper".equals(au.get(a3).why), "Aurora first, then Urchin: stays");
 
+        // met in your game: still the shared list's, so it can take them off and clear leaves them
+        Finder met = new Finder();
+        met.aurora(a1, "Aurora", sn, true, t);
+        met.urchin(a2, "Urchin", sn, true, t);
+        check(!met.met(a1, "Aurora", "Sniper", t) && !met.met(a2, "Urchin", "Sniper", t) && met.met(a3, "New", "Sniper", t), "only the new one is new");
+        check("Sniper".equals(met.get(a3).why) && met.get(a1).inGameAt == t, "met: their tags, seen in your game");
+        check(met.clearOwn() == 1 && met.size() == 2, "clear leaves the shared ones you met");
+        met.aurora(a1, null, none, false, t);
+        met.urchin(a2, null, none, false, t);
+        check(met.size() == 0, "the lists take them off after you met them");
+
         // cheaters who left a lobby: one check each, the latest first, never an old leave or one who came back
         Cheaters ch = new Cheaters();
         ch.left(a1, "Old", "Closet Cheater", t - Finder.BEFORE_YOU - 1);
@@ -227,6 +238,10 @@ public final class SnipersSelfTest {
         check(c1.id.equals(a3) && c2.id.equals(a2) && ch.next(t) == null, "latest first, once each");
         check(ch.next(t + Finder.LEFT_WAIT).id.equals(a4), "2 s after they left");
         check("Confirmed Cheater".equals(c1.cheat), "their tag");
+        ch.failed(c1, t, 30_000);   // no answer: once more, while they can still be in your pregame
+        check(ch.next(t + 29_000) == null && ch.next(t + 30_000) == c1, "a failed check is tried again");
+        ch.failed(c1, t + Finder.BEFORE_YOU, 30_000);
+        check(ch.next(t + Finder.BEFORE_YOU + 30_000) == null, "not once they're too old");
         new Finder().status(c1, true, "BEDWARS", "EIGHT_TWO", "Lectus", t);
         check(Finder.inYourGame(c1, "EIGHT_TWO", "Lectus", t - 60_000), "in your game");
 

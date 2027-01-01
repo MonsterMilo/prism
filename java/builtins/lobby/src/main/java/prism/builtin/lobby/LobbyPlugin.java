@@ -842,7 +842,7 @@ public final class LobbyPlugin implements Plugin {
 
     /** Tags worth leaving for: snipers, cheaters, boosters (not Replays Needed, Caution, Annoying...). */
     private static final Set<String> SERIOUS = new HashSet<>(java.util.Arrays.asList("Sniper", "Possible Sniper", "Legit Sniper",
-            "Confirmed Cheater", "Blatant Cheater", "Closet Cheater", "Cheater", "Hacker", "Hacker or Sniper", "Booster", "Botting"));
+            "Confirmed Cheater", "Blatant Cheater", "Closet Cheater", "Cheater", "Hacker", "Hacker or Sniper", "Booster", "Boosted", "Botting", "Botter"));
 
     /** Blacklist Tags found someone (in pregame: someone who talked). */
     private void onTagged(prism.api.tags.PlayerTaggedEvent e) {
