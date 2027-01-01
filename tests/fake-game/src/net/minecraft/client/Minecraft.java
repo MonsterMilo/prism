@@ -348,11 +348,11 @@ public class Minecraft {
         String title = readFlag("title");   // a title in the middle of the screen
         if (title != null && channel != null) channel.writeInbound(new net.minecraft.network.play.server.S45PacketTitle(
                 net.minecraft.network.play.server.S45PacketTitle.Type.TITLE, new net.minecraft.util.ChatComponentText(title.trim())));
-        String sys = readFlag("system");   // server messages (type 1), one per line, on the network thread
+        String sys = readFlag("system");   // server messages (type 1), one per line (a written \\n starts a new line in one message), on the network thread
         if (sys != null) {
             Thread net = new Thread(() -> {
                 for (String line : sys.split("\n")) if (!line.isEmpty())
-                    netHandler.handleChat(new net.minecraft.network.play.server.S02PacketChat(new net.minecraft.util.ChatComponentText(line), (byte) 1));
+                    netHandler.handleChat(new net.minecraft.network.play.server.S02PacketChat(new net.minecraft.util.ChatComponentText(line.replace("\\n", "\n")), (byte) 1));
             }, "Netty Client IO #0");
             net.start();
             try { net.join(); } catch (InterruptedException e) { throw new RuntimeException(e); }
@@ -664,6 +664,9 @@ public class Minecraft {
                     if (e != theMinecraft.thePlayer) theMinecraft.renderManager.testHitbox((net.minecraft.entity.Entity) e);
             String side = readFlag("sidebar");   // a line added to the sidebar (its score is 2)
             if (side != null && theMinecraft.theWorld != null) theMinecraft.theWorld.getScoreboard().scores.put(side.trim(), 2);
+            String barTitle = readFlag("sidebartitle");   // the sidebar's title
+            if (barTitle != null && theMinecraft.theWorld != null)
+                theMinecraft.theWorld.getScoreboard().sidebar = new net.minecraft.scoreboard.ScoreObjective(barTitle.trim());
             String unside = readFlag("sidebarremove");   // a sidebar line taken away
             if (unside != null && theMinecraft.theWorld != null) theMinecraft.theWorld.getScoreboard().scores.remove(unside.trim());
             String health = readFlag("tabhealth");   // the tab list's values: "name value" per line; empty takes it away
@@ -675,6 +678,16 @@ public class Minecraft {
                     if (f.length == 2) sb.tabScores.put(f[0], Integer.parseInt(f[1]));
                 }
                 sb.tab = sb.tabScores.isEmpty() ? null : new net.minecraft.scoreboard.ScoreObjective("health");
+            }
+            String under = readFlag("belowname");   // the values under players' names: "name value" per line; empty takes them away
+            if (under != null && theMinecraft.theWorld != null) {
+                net.minecraft.scoreboard.Scoreboard sb = theMinecraft.theWorld.getScoreboard();
+                sb.belowScores.clear();
+                for (String l : under.split("\n")) {
+                    String[] f = l.trim().split(" ");
+                    if (f.length == 2) sb.belowScores.put(f[0], Integer.parseInt(f[1]));
+                }
+                sb.below = sb.belowScores.isEmpty() ? null : new net.minecraft.scoreboard.ScoreObjective("\u00a74\u2764");
             }
             if (flag("tab") && theMinecraft.theWorld != null) {   // the tab key held for one frame
                 net.minecraft.client.gui.FontRenderer.logAll = true;

@@ -201,6 +201,19 @@ public class HookTestPlugin implements Plugin {
             ctx.tab().sortBy(id -> id.equals(first) ? 10 : Double.NaN);
             ctx.log().info("tab column set");
         });
+        // tab list rows: only Bob, a line, someone the server doesn't list (with and without a text), and Tester
+        ctx.commands().register("tabrows", "Shows a few tab rows", call -> {
+            if (!call.args().isEmpty()) {
+                ctx.tab().rows(null);
+                ctx.log().info("tab rows gone");
+                return;
+            }
+            prism.api.game.TabEntry bob = ctx.game().tabEntry("Bob");
+            ctx.tab().rows(java.util.Arrays.asList(prism.api.tab.TabRow.player(bob.uuid()), prism.api.tab.TabRow.line("§7Opponents"),
+                    prism.api.tab.TabRow.player(new java.util.UUID(1, 2), "§8Gone"), prism.api.tab.TabRow.player(new java.util.UUID(3, 4)),
+                    prism.api.tab.TabRow.player(ctx.game().tabEntry("Tester").uuid(), "§aYou")));
+            ctx.log().info("tab rows set nobody=" + ctx.game().tabEntry("Nobody") + " below=" + new java.util.TreeMap<>(ctx.game().belowNames()));
+        });
         // Controls: turning, the hotbar, using, clicking an NPC, and a server menu kept off the screen
         ctx.commands().register("ctl", "Tries the controls", call -> {
             prism.api.game.Controls c = ctx.game().controls();

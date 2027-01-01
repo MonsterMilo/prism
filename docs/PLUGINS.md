@@ -346,7 +346,9 @@ On the client thread, each call returns a snapshot:
 - `ctx.game().player()`: you (position, health, food, inventory, armour, held item, team, game mode), or null outside a world.
 - `ctx.game().world()`: players and other entities nearby, and `blockAt(x, y, z)`.
 - `ctx.game().tabList()`: in the order it's shown, with teams, ping and skin (`textures()`, the base64 skin data).
+- `ctx.game().tabEntry(name)`: one player's tab entry, also past the 80 `tabList()` gives (some servers list everyone online).
 - `ctx.game().sidebar()`: the scoreboard's title and lines.
+- `ctx.game().belowNames()`: the numbers under players' names (often their health), by name.
 - `ctx.game().player().effects()`: your potion effects (`id()` like `"speed"`, `amplifier()`, `seconds()` left).
 - `ctx.game().container()`: the chest-like menu that's open (`title()`, `size()`, `item(slot)` with name and lore), or null.
 - `ctx.game().chatBox()`: the chat box. `filter(text -> ...)` hides messages (they come back when you cancel it or call `refresh()`), `heads(text -> name)` draws a player's face before their messages (`headsAvailable()` is false on clients that draw the chat their own way, like Lunar), `open()` and `input()` tell what's typed.
@@ -403,6 +405,14 @@ ctx.tab().opacity(40);                              // background opacity in per
 
 - Cells and headings take `§` colours. Clear a column with `clear()` when the game changes.
 - One plugin sorts the tab list at a time (the last to call `sortBy`).
+- `rows(...)` shows only the rows you give, in your order, instead of everyone; null shows everyone again:
+
+```java
+ctx.tab().rows(Arrays.asList(
+        TabRow.player(me),                        // the way the game shows them; left out while they're not listed
+        TabRow.line("§7Opponents"),                // a line of text
+        TabRow.player(them, "§cSteve")));         // your own text; stays when the server stops listing them
+```
 - `prism.api.json.Json` reads web answers: `Json.parse(body)`, then `Json.at(root, "player.stats.Bedwars")`.
 
 ### Name tags

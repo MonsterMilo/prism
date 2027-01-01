@@ -7,11 +7,14 @@ public class Scoreboard {
     /** The tab list's objective (Hypixel shows health there), and its values. */
     public ScoreObjective tab;
     public final Map<String, Integer> tabScores = new HashMap<>();
-    public ScoreObjective getObjectiveInDisplaySlot(int slot) { return slot == 1 ? sidebar : null; }
+    /** The objective under players' names (a server's hearts), and its values. */
+    public ScoreObjective below;
+    public final Map<String, Integer> belowScores = new HashMap<>();
+    public ScoreObjective getObjectiveInDisplaySlot(int slot) { return slot == 1 ? sidebar : slot == 2 ? below : null; }
     /** Lowest score first, like the game. */
     public Collection<Score> getSortedScores(ScoreObjective o) {
         List<Score> out = new ArrayList<>();
-        for (Map.Entry<String, Integer> e : scores.entrySet()) out.add(new Score(e.getKey(), e.getValue()));
+        for (Map.Entry<String, Integer> e : (o != null && o == below ? belowScores : scores).entrySet()) out.add(new Score(e.getKey(), e.getValue()));
         out.sort(Comparator.comparingInt(Score::getScorePoints));
         return out;
     }

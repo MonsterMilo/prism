@@ -30,6 +30,8 @@ final class TabService implements TabRenderer.Model {
     /** Plugins' sorts, latest last; the latest one sorts, and removing it brings back the one before. */
     private final List<Sorter> sorters = new ArrayList<>();
     private volatile Sorter sorter;
+    /** Plugins showing rows of their own, latest last; the latest one's show. */
+    private final List<Owned> rowers = new CopyOnWriteArrayList<>();
     /** Who last set heads, ping and opacity (null: the game's look), and what they set. */
     private volatile Owned headsBy, pingBy, opacityBy;
     private volatile boolean headsShown = true, pingShown = true;
@@ -98,6 +100,7 @@ final class TabService implements TabRenderer.Model {
         final Map<UUID, String> labels = new ConcurrentHashMap<>();
         final Map<UUID, Integer> colors = new ConcurrentHashMap<>();
         volatile String footer;
+        volatile List<prism.api.tab.TabRow> rows;
         volatile java.util.function.Predicate<String> hide, hideHead;
         private volatile boolean closed;
 
@@ -190,8 +193,24 @@ final class TabService implements TabRenderer.Model {
             opacityBy = this;
         }
 
+        @Override
+        public void rows(List<prism.api.tab.TabRow> list) {
+            List<prism.api.tab.TabRow> copy = new ArrayList<>();
+            if (list != null) for (prism.api.tab.TabRow r : list) if (r != null && copy.size() < 80) copy.add(r);
+            synchronized (rowers) {
+                if (closed) return;
+                rowers.remove(this);
+                rows = copy.isEmpty() ? null : copy;
+                if (rows != null) rowers.add(this);
+            }
+        }
+
         void close() {
-            closed = true;
+            synchronized (rowers) {
+                closed = true;
+                rowers.remove(this);
+                rows = null;
+            }
             if (headsBy == this) {
                 headsBy = null;
                 headsShown = true;
@@ -294,6 +313,16 @@ final class TabService implements TabRenderer.Model {
             }
         }
         return false;
+    }
+
+    @Override
+    public List<prism.api.tab.TabRow> rows() {
+        List<prism.api.tab.TabRow> out = null;
+        for (Owned o : rowers) {
+            List<prism.api.tab.TabRow> r = o.rows;
+            if (r != null) out = r;
+        }
+        return out;
     }
 
     @Override public boolean heads() { return headsShown; }
