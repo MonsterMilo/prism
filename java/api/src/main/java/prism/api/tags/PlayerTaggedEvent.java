@@ -29,7 +29,7 @@ public final class PlayerTaggedEvent {
 
     public String name() { return name; }
 
-    /** Their sniper score (Blacklist Tags shades a row from 50, darker from 150). */
+    /** Their sniper score (Blacklist Tags shades a row from 70, darker from 150). */
     public int points() { return points; }
 
     /** The part of their score from their Hypixel stats alone (not from tags). */

@@ -48,7 +48,7 @@ import prism.api.source.Source;
  */
 public final class TagsPlugin implements Plugin {
     /** Orange from here, dark orange from {@link #DARK}. */
-    static final int RED = 50, DARK = 150;
+    static final int RED = 70, DARK = 150;
     /** The row shades in tab (see-through, so the text stays readable). */
     static final int RED_ROW = 0x70FF8A1F, DARK_ROW = 0x90B34700;   // orange, so it doesn't compete with red stat cells
     /** A lookup that failed is tried again after this long. */
