@@ -32,9 +32,10 @@ final class TabService implements TabRenderer.Model {
     private volatile Sorter sorter;
     /** Plugins showing rows of their own, latest last; the latest one's show. */
     private final List<Owned> rowers = new CopyOnWriteArrayList<>();
-    /** Who last set heads, ping and opacity (null: the game's look), and what they set. */
-    private volatile Owned headsBy, pingBy, opacityBy;
-    private volatile boolean headsShown = true, pingShown = true;
+    /** Plugins hiding the heads or the ping bars: they show once nobody does. */
+    private final List<Owned> headless = new CopyOnWriteArrayList<>(), pingless = new CopyOnWriteArrayList<>();
+    /** Who last set the opacity (null: the game's), and what they set. */
+    private volatile Owned opacityBy;
     private volatile int opacityPercent = 100;
 
     private void sortWith(Owned owner, ToDoubleFunction<UUID> score) {
@@ -175,15 +176,15 @@ final class TabService implements TabRenderer.Model {
         @Override
         public void heads(boolean shown) {
             if (closed) return;
-            headsShown = shown;
-            headsBy = this;
+            headless.remove(this);
+            if (!shown) headless.add(this);
         }
 
         @Override
         public void ping(boolean shown) {
             if (closed) return;
-            pingShown = shown;
-            pingBy = this;
+            pingless.remove(this);
+            if (!shown) pingless.add(this);
         }
 
         @Override
@@ -211,14 +212,8 @@ final class TabService implements TabRenderer.Model {
                 rowers.remove(this);
                 rows = null;
             }
-            if (headsBy == this) {
-                headsBy = null;
-                headsShown = true;
-            }
-            if (pingBy == this) {
-                pingBy = null;
-                pingShown = true;
-            }
+            headless.remove(this);
+            pingless.remove(this);
             if (opacityBy == this) {
                 opacityBy = null;
                 opacityPercent = 100;
@@ -325,8 +320,8 @@ final class TabService implements TabRenderer.Model {
         return out;
     }
 
-    @Override public boolean heads() { return headsShown; }
-    @Override public boolean ping() { return pingShown; }
+    @Override public boolean heads() { return headless.isEmpty(); }
+    @Override public boolean ping() { return pingless.isEmpty(); }
     @Override public int opacity() { return opacityPercent; }
 
     @Override

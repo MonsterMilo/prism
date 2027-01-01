@@ -57,12 +57,11 @@ public interface TabList {
     default void hideHeaderLines(java.util.function.Predicate<String> line) {}
 
     /**
-     * Shows or hides players' heads in the tab list. The last plugin to call this decides; when it
-     * stops, heads show again.
+     * Shows or hides players' heads in the tab list. They're hidden while any plugin hides them.
      */
     default void heads(boolean shown) {}
 
-    /** Shows or hides the ping bars in the tab list. The last plugin to call this decides. */
+    /** Shows or hides the ping bars in the tab list. They're hidden while any plugin hides them. */
     default void ping(boolean shown) {}
 
     /**
