@@ -29,6 +29,8 @@ final class Finder {
         boolean priority;
         /** On Prism's shared list of Aurora snipers. */
         boolean aurora;
+        /** Not a listed sniper but a cheater who left a lobby ({@link Cheaters}): their tag, else null. */
+        String cheat;
         /** Last seen in a Bed Wars lobby and not seen leaving since, 0 when they left (not saved). */
         long lobbyAt;
         /** Offline checks in a row: the more, the less often they're checked. */

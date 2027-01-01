@@ -71,7 +71,7 @@ final class Snipers {
 
     private PluginContext ctx;
     private final Finder finder = new Finder();
-    private Setting<Boolean> on, sayNone, scanLobbies;
+    private Setting<Boolean> on, sayNone, cheatersToo, scanLobbies;
     private Source shmeado, mojang, shared;
     /** A shared list on Prism's server: changes up to {@code to} (its clock) are in. */
     private static final class SharedList {
@@ -89,7 +89,7 @@ final class Snipers {
     /** When /sniper clear last asked to be confirmed. */
     private long clearAskedAt;
     private static final long CLEAR_CONFIRM = 15_000;
-    private AlertKind sniperAlert;
+    private AlertKind sniperAlert, cheaterAlert;
     private Scheduler.Task timer;
     private Path file;
     private boolean dirty;
@@ -123,12 +123,15 @@ final class Snipers {
         this.ctx = ctx;
         on = s.toggle("on", "Sniper finder", false).describe("Warns when a known sniper is likely in your pregame");
         sayNone = s.toggle("none", "Say when none", true).describe("Says when no sniper was found").needs(on);
+        cheatersToo = s.toggle("cheaters", "Cheaters too", true).describe("Also warns about Urchin-tagged cheaters").needs(on);
         scanLobbies = s.toggle("scan", "Scan lobbies", true).describe("Adds Aurora-tagged snipers seen in Bed Wars lobbies").needs(on);
 
         shmeado = ctx.sources().source("shmeado", "Shmeado", "Snipers' online status", "www.shmeado.club").optionalKey();
         mojang = ctx.sources().source("mojang", "Mojang", "Players' names to accounts", "api.mojang.com");
         shared = ctx.sources().source("prism", "Prism", "Urchin sniper tags and lobby sightings", "bedwars-backend.onrender.com");
         sniperAlert = ctx.alerts().kind("sniper", "Sniper", 0xFFFF5555, Route.CARD, Route.CHAT, Route.SOUND).priority(6);
+
+        cheaterAlert = ctx.alerts().kind("lobbycheater", "Cheater in pregame", 0xFFFF5555, Route.CARD, Route.CHAT, Route.SOUND).tag("Cheater").priority(5);
 
         file = ctx.dataFolder().resolve("snipers.json");
         scanFile = ctx.dataFolder().resolve("scanned.json");
@@ -485,14 +488,23 @@ final class Snipers {
             for (Object p : (List<?>) players) {
                 UUID id = uuid(Json.str(p, "uuid"));
                 Finder.Entry e = id == null ? null : finder.get(id);
-                if (e == null) continue;
                 boolean left = Boolean.TRUE.equals(Json.at(p, "left"));
-                if (!finder.inLobby(e, Json.str(p, "name"), left, t - Math.max(0, Json.num(p, "ago", 0).longValue()))) continue;
+                long at = t - Math.max(0, Json.num(p, "ago", 0).longValue());
+                if (e == null) {
+                    String tag = Json.str(p, "tag");
+                    if (id == null || tag == null) continue;
+                    if (left) cheaters.left(id, Json.str(p, "name"), tag, at);
+                    else cheaters.back(id);
+                    continue;
+                }
+                if (!finder.inLobby(e, Json.str(p, "name"), left, at)) continue;
                 dirty = true;
                 if (left) urgentFirst(id);
             }
         }));
     }
+
+    private final Cheaters cheaters = new Cheaters();
 
     private void urgentFirst(UUID id) {
         List<UUID> rest = new ArrayList<>(urgent);
@@ -606,6 +618,14 @@ final class Snipers {
         p.answered.add(e.id);
         if (!Finder.inYourGame(e, p.mode, p.map, p.at) || friendly(e.id, System.currentTimeMillis()) || !p.alerted.add(e.id)) return;
         String where = Finder.mode(e.mode) + " · " + e.map;
+        if (e.cheat != null) {
+            cheaterAlert.alert().player(e.name).text("likely in your game")
+                    .chat(Style.TAG + ctx.game().name(e.name) + Style.TEXT + " (" + e.cheat + ") is likely in your game " + Style.DIM + "(" + where + ")")
+                    .hover(Style.VALUE + e.name + "\n" + Style.HOVER_RULE + "\n" + Style.TEXT + e.why + "\n" + Style.DIM + "Same mode and map as you")
+                    .party(e.name + " (" + e.cheat + ") is likely in this game")
+                    .send();
+            return;
+        }
         sniperAlert.alert().player(e.name).text("likely in your game")
                 .chat(Style.TAG + ctx.game().name(e.name) + Style.TEXT + " is likely in your game " + Style.DIM + "(" + where + ")")
                 .hover(Style.VALUE + e.name + "\n" + Style.HOVER_RULE + "\n" + Style.TEXT + (e.why == null ? "On your sniper list" : e.why)
@@ -645,6 +665,10 @@ final class Snipers {
         if (onHypixel) askLobbies(now);
         if (onHypixel && !shmeadoBusy && now - shmeadoAt >= SHMEADO_GAP && now >= shmeadoPausedUntil && shmeado.usable()) {
             Finder.Entry e = finder.next(now, urgent);
+            if ((e == null || !urgent.contains(e.id)) && pregame != null && !pregame.started && cheatersToo.get()) {
+                Finder.Entry c = cheaters.next(now);   // after this pregame's snipers, before the routine checks
+                if (c != null) e = c;
+            }
             if (e != null) {
                 urgent.remove(e.id);
                 shmeadoBusy = true;
@@ -667,7 +691,7 @@ final class Snipers {
     private void answer(Finder.Entry e, Source src, Reply r, Pregame p) {
         long now = System.currentTimeMillis();
         if (src == shmeado) shmeadoBusy = false;
-        if (finder.get(e.id) != e) return;   // removed meanwhile
+        if (e.cheat == null && finder.get(e.id) != e) return;   // removed meanwhile
         Object session = r != null && r.ok() ? Json.obj(Json.parse(r.body()), "session") : null;
         if (session == null) {
             if (src == shmeado && r != null && r.status() == 429) shmeadoPausedUntil = now + SHMEADO_PAUSE;
@@ -676,7 +700,7 @@ final class Snipers {
         }
         boolean online = Boolean.TRUE.equals(Json.at(session, "online"));
         finder.status(e, online, Json.str(session, "gameType"), Json.str(session, "mode"), Json.str(session, "map"), now);
-        dirty = true;
+        if (e.cheat == null) dirty = true;
         checkPregame(e, p);
     }
 

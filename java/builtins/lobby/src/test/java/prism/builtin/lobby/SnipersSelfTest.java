@@ -214,6 +214,22 @@ public final class SnipersSelfTest {
         au.aurora(a3, null, none, false, t);
         check(au.get(a3) != null && "Urchin: Sniper".equals(au.get(a3).why), "Aurora first, then Urchin: stays");
 
+        // cheaters who left a lobby: one check each, the latest first, never an old leave or one who came back
+        Cheaters ch = new Cheaters();
+        ch.left(a1, "Old", "Closet Cheater", t - Finder.BEFORE_YOU - 1);
+        ch.left(a2, "First", "Blatant Cheater", t - 10_000);
+        ch.left(a3, "Second", "Confirmed Cheater", t - 5_000);
+        UUID a4 = UUID.randomUUID(), a5 = UUID.randomUUID();
+        ch.left(a4, "JustNow", "Closet Cheater", t);
+        ch.left(a5, "Back", "Closet Cheater", t - 3_000);
+        ch.back(a5);
+        Finder.Entry c1 = ch.next(t), c2 = ch.next(t);
+        check(c1.id.equals(a3) && c2.id.equals(a2) && ch.next(t) == null, "latest first, once each");
+        check(ch.next(t + Finder.LEFT_WAIT).id.equals(a4), "2 s after they left");
+        check("Confirmed Cheater".equals(c1.cheat), "their tag");
+        new Finder().status(c1, true, "BEDWARS", "EIGHT_TWO", "Lectus", t);
+        check(Finder.inYourGame(c1, "EIGHT_TWO", "Lectus", t - 60_000), "in your game");
+
         // regular party mates: 3 games in 14 days
         Finder pm = new Finder();
         UUID p1 = UUID.randomUUID();
