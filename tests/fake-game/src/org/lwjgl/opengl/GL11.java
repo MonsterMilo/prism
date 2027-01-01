@@ -15,11 +15,14 @@ public final class GL11 {
         if (net.minecraft.client.gui.GuiNewChat.log && net.minecraft.client.gui.GuiNewChat.drawing && vertices.length() > 0) {
             System.out.println("GAME GLYPHS at " + (int) net.minecraft.client.renderer.GlStateManager.tx + vertices);
         }
+        if (net.minecraft.client.gui.FontRenderer.logAll && corner != null) System.out.println("GAME ICON " + color + " at " + corner);   // the tab list
+        corner = null;
         vertices = new StringBuilder();
     }
+    private static String corner;
     private static StringBuilder vertices = new StringBuilder();
     private static String color = "";
-    public static void glVertex2f(float x, float y) {}
+    public static void glVertex2f(float x, float y) { if (corner == null) corner = (int) x + "," + (int) y; }
     public static void glVertex3f(float x, float y, float z) { vertices.append(' ').append(Math.round(x * 100) / 100f).append('=').append(color); }
     public static void glTexCoord2f(float s, float t) {}
     public static void glColor4f(float r, float g, float b, float a) {

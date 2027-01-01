@@ -25,6 +25,17 @@ public interface TabList {
     void label(UUID player, String text);
 
     /**
+     * Small icons shown after a player's name (and after every plugin's {@link #label}), at most 8;
+     * none takes them away. Names {@link #hasIcon} doesn't know are left out.
+     *
+     * <pre>{@code ctx.tab().icons(uuid, TabIcon.of("alert-decagram", 0xFF0000));}</pre>
+     */
+    default void icons(UUID player, TabIcon... icons) {}
+
+    /** Whether Prism has an icon with this name ({@code mdi-} in front is fine). */
+    default boolean hasIcon(String name) { return false; }
+
+    /**
      * Shades a player's row in the tab list, as an ARGB colour (keep it see-through, like
      * {@code 0x66FF5555}); 0 takes it away. When several plugins shade one row, the first one's shows.
      */

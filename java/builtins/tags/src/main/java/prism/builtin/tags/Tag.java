@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import prism.api.json.Json;
+import prism.api.tab.TabIcon;
 
 /**
  * One blacklist tag: who put it there, what kind, and how it shows (an icon in its colour) and
@@ -15,12 +16,15 @@ import prism.api.json.Json;
  */
 final class Tag {
     final String source, type, icon, color, reason;
+    /** The icon in tab: what the blacklist itself says, or else its kind's. */
+    final TabIcon picture;
     /** Toward the sniper score (orange from 50, dark orange from 150). */
     final int points;
     /** Checked by the blacklist's people (not automatic, confirmed, verified). */
     final boolean checked;
 
-    Tag(String source, String type, String icon, String color, int points, String reason, boolean checked) {
+    Tag(String source, String type, String icon, String color, int points, String reason, boolean checked, TabIcon picture) {
+        this.picture = picture == null ? picture(type) : picture;
         this.source = source;
         this.type = type;
         this.icon = icon;
@@ -30,39 +34,52 @@ final class Tag {
         this.checked = checked;
     }
 
-    /** Kinds of tag the blacklists share (by lowercase name, spaces as _): name, icon, colour, points. */
+    /** Kinds of tag the blacklists share (by lowercase name, spaces as _): name, letters, their colour, points; icon in tab and its colour. */
     private static final Map<String, Object[]> KINDS = new HashMap<>();
 
-    private static void kind(String key, String name, String icon, String color, int points) {
+    /** Each kind's icon in tab, by its name. */
+    private static final Map<String, TabIcon> PICTURES = new HashMap<>();
+
+    static TabIcon picture(String type) {
+        TabIcon p = PICTURES.get(type);
+        return p != null ? p : TabIcon.of("help-circle", 0xAAAAAA);
+    }
+
+    private static void kind(String key, String name, String icon, String color, int points, String picture, int rgb) {
+        TabIcon p = TabIcon.of(picture, rgb);
         KINDS.put(key, new Object[] {name, icon, color, points});
+        PICTURES.putIfAbsent(name, p);
     }
 
     static {
-        kind("sniper", "Sniper", "S", "§c", 150);
-        kind("hacker_or_sniper", "Hacker or Sniper", "HS", "§6", 150);
-        kind("possible_sniper", "Possible Sniper", "PS", "§e", 100);
-        kind("legit_sniper", "Legit Sniper", "LS", "§e", 100);
-        kind("confirmed_cheater", "Confirmed Cheater", "CCC", "§5", 150);
-        kind("blatant_cheater", "Blatant Cheater", "BC", "§6", 150);
-        kind("closet_cheater", "Closet Cheater", "CC", "§6", 150);
-        kind("cheater", "Cheater", "CH", "§6", 150);
-        kind("cheating", "Cheater", "CH", "§6", 150);
-        kind("sniping", "Sniper", "S", "§c", 150);
-        kind("boosting", "Booster", "BO", "§6", 100);
-        kind("booster", "Booster", "BO", "§6", 100);
-        kind("botting", "Botting", "BT", "§6", 100);
-        kind("hacker", "Hacker", "H", "§6", 150);
-        kind("risky", "Risky", "R", "§e", 70);
-        kind("replays_needed", "Replays Needed", "RN", "§7", 60);
-        kind("caution", "Caution", "C", "§7", 60);
-        kind("other", "Caution", "C", "§7", 60);
-        kind("annoying", "Annoying", "A", "§7", 50);
-        kind("info", "Info", "I", "§8", 0);
-        kind("account", "Account", "AC", "§8", 0);
+        kind("sniper", "Sniper", "S", "§c", 150, "alert-decagram", 0xFF0000);
+        kind("hacker_or_sniper", "Hacker or Sniper", "HS", "§6", 150, "alert-decagram-outline", 0xFFA500);
+        kind("possible_sniper", "Possible Sniper", "PS", "§e", 100, "alert-decagram-outline", 0xFF0000);
+        kind("legit_sniper", "Legit Sniper", "LS", "§e", 100, "account-alert", 0xFF0000);
+        kind("confirmed_cheater", "Confirmed Cheater", "CCC", "§5", 150, "alert-decagram-outline", 0xAA00AA);
+        kind("blatant_cheater", "Blatant Cheater", "BC", "§6", 150, "alert-decagram", 0xFFA500);
+        kind("closet_cheater", "Closet Cheater", "CC", "§6", 150, "account-alert", 0xFFA500);
+        kind("cheater", "Cheater", "CH", "§6", 150, "alert-decagram", 0xFFA500);
+        kind("cheating", "Cheater", "CH", "§6", 150, "alert-decagram", 0xFFA500);
+        kind("sniping", "Sniper", "S", "§c", 150, "alert-decagram", 0xFF0000);
+        kind("boosting", "Booster", "BO", "§6", 100, "chevron-double-up", 0xFFA500);
+        kind("booster", "Booster", "BO", "§6", 100, "chevron-double-up", 0xFFA500);
+        kind("botting", "Botting", "BT", "§6", 100, "robot", 0xFFA500);
+        kind("hacker", "Hacker", "H", "§6", 150, "alert-decagram", 0xFFA500);
+        kind("risky", "Risky", "R", "§e", 70, "alert", 0xFFFF55);
+        kind("replays_needed", "Replays Needed", "RN", "§7", 60, "help-circle", 0xAAAAAA);
+        kind("caution", "Caution", "C", "§7", 60, "alert", 0xAAAAAA);
+        kind("other", "Caution", "C", "§7", 60, "alert", 0xAAAAAA);
+        kind("annoying", "Annoying", "A", "§7", 50, "alert-circle-outline", 0xAAAAAA);
+        kind("info", "Info", "I", "§8", 0, "information", 0x808080);
+        kind("account", "Account", "AC", "§8", 0, "account", 0x808080);
     }
 
     /** A tag of a known kind (or its first letter in grey for one we don't know). Unchecked tags count half. */
-    static Tag of(String source, String kind, String reason, boolean checked) {
+    static Tag of(String source, String kind, String reason, boolean checked) { return of(source, kind, reason, checked, null); }
+
+    /** The same with the icon the blacklist gave it (null: its kind's). */
+    static Tag of(String source, String kind, String reason, boolean checked, TabIcon picture) {
         String key = kind == null ? "" : kind.trim().toLowerCase(Locale.ROOT).replace(' ', '_').replace('-', '_');
         Object[] k = KINDS.get(key);
         if (k == null) {   // "Cheater/Risky": the strongest part
@@ -74,10 +91,28 @@ final class Tag {
         if (k == null) {
             String name = kind == null || kind.isEmpty() ? "Tagged" : Character.toUpperCase(kind.charAt(0)) + kind.substring(1).replace('_', ' ');
             String icon = name.replaceAll("[^A-Za-z]", "");   // an icon from its first letter
-            return new Tag(source, name, icon.isEmpty() ? "?" : icon.substring(0, 1).toUpperCase(Locale.ROOT), "§7", checked ? 60 : 30, reason, checked);
+            return new Tag(source, name, icon.isEmpty() ? "?" : icon.substring(0, 1).toUpperCase(Locale.ROOT), "§7", checked ? 60 : 30, reason, checked, picture);
         }
         int points = (Integer) k[3];
-        return new Tag(source, (String) k[0], (String) k[1], (String) k[2], checked ? points : points / 2, reason, checked);
+        return new Tag(source, (String) k[0], (String) k[1], (String) k[2], checked ? points : points / 2, reason, checked, picture);
+    }
+
+    /**
+     * The icon a source's answer gives a tag ({@code icon: "mdi-..."}, or a Cubelify bubble's letter in
+     * {@code text}) in its {@code color} (a number or "#rrggbb"); null when it gives none Prism can draw.
+     */
+    private static TabIcon given(Object tag) {
+        String icon = Json.str(tag, "icon"), text = Json.str(tag, "text");
+        if (icon == null || !icon.trim().matches("(?i)(mdi-)?[a-z0-9]+(-[a-z0-9]+)*")) {
+            if (text == null || !text.trim().matches("[A-Za-z]")) return null;
+            icon = "alpha-" + text.trim().toLowerCase(Locale.ROOT) + "-circle";
+        }
+        Object c = Json.at(tag, "color");
+        int rgb;
+        if (c instanceof Number) rgb = ((Number) c).intValue();
+        else if (c instanceof String && ((String) c).trim().matches("#?[0-9a-fA-F]{6}")) rgb = Integer.parseInt(((String) c).trim().replace("#", ""), 16);
+        else return null;
+        return TabIcon.of(icon, rgb);
     }
 
     // ------------------------------------------------------------------ each source's answer
@@ -163,7 +198,7 @@ final class Tag {
             if (type == null) type = Json.str(t, "label");
             if (type == null) continue;
             boolean checked = Boolean.TRUE.equals(Json.at(t, "verified")) || Boolean.TRUE.equals(Json.at(t, "staff_added"));
-            tags.add(of("Xadia", type, Json.str(t, "reason"), checked));
+            tags.add(of("Xadia", type, Json.str(t, "reason"), checked, given(t)));
         }
         return tags;
     }
@@ -238,7 +273,7 @@ final class Tag {
             String kind = line.substring(0, cut).trim();
             if (FINE.matcher(kind).matches()) continue;
             String reason = line.substring(cut).replaceFirst("^[:(\\s-]+", "").replaceFirst("\\)$", "").trim();
-            tags.add(of(source, kind, reason, true));
+            tags.add(of(source, kind, reason, true, given(t)));
         }
         return tags;
     }

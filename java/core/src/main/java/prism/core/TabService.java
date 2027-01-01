@@ -10,8 +10,10 @@ import java.util.function.ToDoubleFunction;
 
 import prism.api.Logger;
 import prism.api.tab.TabColumn;
+import prism.api.tab.TabIcon;
 import prism.api.tab.TabList;
 import prism.core.game.TabRenderer;
+import prism.core.menu.TabIcons;
 
 /**
  * Plugins' tab list columns and sort, which {@link TabRenderer} draws. Each plugin gets an
@@ -102,6 +104,7 @@ final class TabService implements TabRenderer.Model {
         final String plugin;
         final Map<UUID, String> labels = new ConcurrentHashMap<>();
         final Map<UUID, Integer> colors = new ConcurrentHashMap<>();
+        final Map<UUID, List<TabIcon>> icons = new ConcurrentHashMap<>();
         volatile String footer, header, title;
         volatile List<prism.api.tab.TabRow> rows;
         volatile java.util.function.Predicate<String> hide, hideHead;
@@ -134,6 +137,24 @@ final class TabService implements TabRenderer.Model {
                 labels.put(player, text.length() > 48 ? text.substring(0, 48) : text);
                 if (!labellers.contains(this)) labellers.add(this);
             }
+        }
+
+        @Override
+        public void icons(UUID player, TabIcon... list) {
+            if (player == null) throw new IllegalArgumentException("player is null");
+            if (closed) return;
+            List<TabIcon> known = new ArrayList<>();
+            if (list != null) for (TabIcon i : list) if (i != null && known.size() < 8 && TabIcons.has(i.name())) known.add(i);
+            if (known.isEmpty()) icons.remove(player);
+            else {
+                icons.put(player, known);
+                if (!labellers.contains(this)) labellers.add(this);
+            }
+        }
+
+        @Override
+        public boolean hasIcon(String name) {
+            return name != null && !name.trim().isEmpty() && TabIcons.has(TabIcon.of(name, 0).name());
         }
 
         @Override
@@ -255,6 +276,7 @@ final class TabService implements TabRenderer.Model {
             titlers.remove(this);
             labels.clear();
             colors.clear();
+            icons.clear();
             labellers.remove(this);
             for (Col c : columns) if (c.owner == this) c.remove();
             sortWith(this, null);
@@ -286,6 +308,21 @@ final class TabService implements TabRenderer.Model {
             if (l != null) out = out == null ? l : out + l;
         }
         return out;
+    }
+
+    @Override
+    public List<TabIcon> icons(UUID player) {
+        List<TabIcon> out = null;
+        for (Owned o : labellers) {
+            List<TabIcon> i = o.icons.get(player);
+            if (i == null) continue;
+            if (out == null) out = i;
+            else {
+                out = new ArrayList<>(out);
+                out.addAll(i);
+            }
+        }
+        return out == null ? java.util.Collections.emptyList() : out;
     }
 
     @Override
@@ -375,7 +412,7 @@ final class TabService implements TabRenderer.Model {
 
     @Override
     public boolean labelled() {
-        for (Owned o : labellers) if (!o.labels.isEmpty() || !o.colors.isEmpty()) return true;
+        for (Owned o : labellers) if (!o.labels.isEmpty() || !o.colors.isEmpty() || !o.icons.isEmpty()) return true;
         return false;
     }
 
